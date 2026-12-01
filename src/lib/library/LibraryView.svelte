@@ -107,7 +107,8 @@
 		deep,
 		q: debounced || undefined,
 		flag: flag === 'all' || !c.flag ? undefined : c.flag,
-		sort: sort === 'name' ? 'name' : undefined,
+		// Workflows' default is "Last run": the server sorts A–Z unless asked for that.
+		sort: sort === 'name' ? 'name' : kind === 'workflows' ? 'lastRun' : undefined,
 		size
 	});
 	const liveTopic = $derived(

@@ -380,6 +380,8 @@ describe('LibraryView (M2)', () => {
 		await expect
 			.element(screen.getByTestId('library-empty'))
 			.toHaveTextContent('No workflows in Marketing yet.');
+		// "Last run" is the default, and the server is asked for it by name.
+		expect(wfSpy.mock.calls.at(-1)?.[0]?.sort).toBe('lastRun');
 
 		wfSpy.mockClear();
 		await screen.getByRole('radio', { name: 'Needs attention' }).click();
