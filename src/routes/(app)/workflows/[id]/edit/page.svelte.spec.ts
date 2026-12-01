@@ -29,7 +29,8 @@ const mockPageState = {
 };
 
 vi.mock('$app/navigation', () => ({
-	goto: (...args: unknown[]) => mockGoto(...args)
+	goto: (...args: unknown[]) => mockGoto(...args),
+	beforeNavigate: () => {}
 }));
 
 vi.mock('$app/state', () => ({

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { tick, untrack, type Snippet } from 'svelte';
+	import { beforeNavigate, goto } from '$app/navigation';
 	import { core } from '#lib/api/client.js';
 	import type { RunStep, RunSummary } from '#lib/api/types.js';
 	import Button from '#lib/ui/Button.svelte';
@@ -197,6 +198,32 @@
 	let runLabelError = $state<string | null>(null);
 
 	let statusBanner = $state<string | null>(null);
+
+	// An edit that cannot be saved yet (it does not parse, or has an error) lives only here:
+	// leaving would lose it, so the person is asked first.
+	const unsavable = $derived(
+		!readonly &&
+			activeStore.dirty &&
+			(activeStore.hasErrorDiagnostics || activeStore.hasSyntaxError)
+	);
+	let leaveTo = $state<URL | null>(null);
+	let leaving = false;
+	beforeNavigate((nav) => {
+		if (!unsavable || leaving || !nav.to || nav.type === 'leave') return;
+		nav.cancel();
+		leaveTo = nav.to.url;
+	});
+	function onBeforeUnload(e: BeforeUnloadEvent) {
+		if (!unsavable && !(activeStore.dirty && !readonly)) return;
+		e.preventDefault();
+	}
+	function leaveAnyway() {
+		const to = leaveTo;
+		leaveTo = null;
+		if (!to) return;
+		leaving = true;
+		void goto(to);
+	}
 
 	const activeFlowGraph = $derived(activeStore.flowGraph ?? activeStore.lastValidFlowGraph);
 	const runLabelAsk = $derived(testRunLabel(activeFlowGraph?.config));
@@ -566,7 +593,11 @@
 	}
 </script>
 
-<svelte:window onpointermove={handleWindowPointerMove} onpointerup={handleWindowPointerUp} />
+<svelte:window
+	onpointermove={handleWindowPointerMove}
+	onpointerup={handleWindowPointerUp}
+	onbeforeunload={onBeforeUnload}
+/>
 
 <div
 	data-testid="studio-workspace"
@@ -1180,6 +1211,24 @@
 		onconfirm={() => void handlePublish()}
 	/>
 
+	<Dialog
+		open={leaveTo !== null}
+		title="Leave without your changes?"
+		width={420}
+		onclose={() => (leaveTo = null)}
+	>
+		<p class="mt-2 text-support text-secondary" data-testid="unsaved-leave">
+			Your last changes have a problem, so they are not saved yet. Leave now and they are lost.
+		</p>
+		<div class="mt-5 flex items-center justify-end gap-2">
+			<Button type="button" variant="secondary" onclick={() => (leaveTo = null)}>
+				Keep editing
+			</Button>
+			<Button type="button" variant="danger" onclick={leaveAnyway} testid="leave-unsaved">
+				Leave
+			</Button>
+		</div>
+	</Dialog>
 	<Dialog bind:open={discardOpen} title="Discard the draft?" width={420}>
 		<p class="mt-2 text-support text-secondary">
 			The editor goes back to version {liveVersion}, the live one. Your changes since then are
