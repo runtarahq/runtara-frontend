@@ -991,6 +991,7 @@
 					/>
 				</div>
 			{:else}
+				<!-- Split opens fitted to its narrower pane: a viewport saved in Flow would cut it off. -->
 				<div class="studio-split-panes" style:--split-ratio={splitPercent}>
 					<div class="min-h-48 min-w-0 flex-1 overflow-hidden lg:min-h-0">
 						<StudioCanvas
@@ -1001,7 +1002,7 @@
 							showNotes={activeStore.showNotes}
 							hasSyntaxError={activeStore.hasSyntaxError}
 							readonly={editLocked}
-							initialViewport={activeStore.layoutSidecar.viewport}
+							initialViewport={undefined}
 							runSteps={effectiveRunSteps}
 							runMode={inRunMode}
 							{runFinished}
