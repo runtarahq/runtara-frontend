@@ -6,7 +6,7 @@ test.describe('Baseline', () => {
 		await open(page, '/settings');
 		await expect(page.getByTestId('save-workspace')).toBeDisabled();
 		await page.getByTestId('workspace-name').fill('Acme GmbH');
-		await page.getByTestId('time-zone').selectOption('Europe/Lisbon');
+		await page.getByTestId('time-zone').fill('Europe/Lisbon');
 		await page.getByTestId('save-workspace').click();
 		await expect(page.getByTestId('saved')).toHaveText('Saved.');
 		await page.goto('/');
@@ -48,12 +48,15 @@ test.describe('Baseline', () => {
 		await page.getByTestId('invite-role').selectOption('viewer');
 		await page.getByTestId('send-invites').click();
 		await expect(page.getByTestId('invite-result')).toHaveText(
-			'Invited 1 person. lena.fischer@acme.example is already in. nope is not an email address.'
+			'Invited 1 person. lena.fischer@acme.example is already in.'
 		);
-		await expect(page.getByTestId('invite-emails')).toHaveValue('lena.fischer@acme.example, nope');
+		// What is not an address stays to be fixed, and says so; who is already in does not.
+		await expect(page.getByTestId('invite-emails')).toHaveValue('nope');
+		await expect(page.getByTestId('not-emails')).toHaveText('nope is not an email address.');
 		await expect(page.getByTestId('invitation').first()).toContainText('new.person@acme.example');
 		await expect(page.getByTestId('invitation').first()).toContainText('Viewer');
 		await page.getByTestId('invitation').first().getByTestId('revoke-invitation').click();
+		await page.getByTestId('confirm-action').click();
 		await expect(page.getByTestId('invitation')).toHaveCount(2);
 	});
 
@@ -188,7 +191,7 @@ test.describe('Baseline', () => {
 		await expect(page.getByTestId('save-workspace')).toBeDisabled();
 
 		await page.getByTestId('workspace-name').fill('Acme');
-		await page.getByTestId('time-zone').selectOption('Europe/London');
+		await page.getByTestId('time-zone').fill('Europe/London');
 		await interceptApiStatus(
 			page,
 			'/api/runtime/workspace',
@@ -281,20 +284,54 @@ test.describe('Baseline', () => {
 		await expect(page.getByTestId('ai-status')).toHaveCount(0);
 	});
 
-	test('TeamView mixed 4-type batch retains all 3 unsent addresses with combined explanation', async ({
+	test('TeamView mixed 4-type batch: only real addresses are sent, the rest explained', async ({
 		page
 	}) => {
 		await open(page, '/settings/members');
 		await page
 			.getByTestId('invite-emails')
 			.fill('good@acme.example, lena.fischer@acme.example, priya.shah@acme.example, bad-addr');
-		await expect(page.getByTestId('send-invites')).toHaveText('Send 4 invitations');
+		// The button counts only what can be sent; what is not an address is said at once.
+		await expect(page.getByTestId('send-invites')).toHaveText('Send 3 invitations');
+		await expect(page.getByTestId('not-emails')).toHaveText('bad-addr is not an email address.');
 		await page.getByTestId('send-invites').click();
 		await expect(page.getByTestId('invite-result')).toHaveText(
-			'Invited 1 person. lena.fischer@acme.example is already in. priya.shah@acme.example was already invited. bad-addr is not an email address.'
+			'Invited 1 person. lena.fischer@acme.example is already in. priya.shah@acme.example was already invited.'
 		);
-		await expect(page.getByTestId('invite-emails')).toHaveValue(
-			'lena.fischer@acme.example, priya.shah@acme.example, bad-addr'
-		);
+		await expect(page.getByTestId('invite-emails')).toHaveValue('bad-addr');
 	});
+});
+
+test('UTC can always be picked again, an unknown zone or an empty name is said, and leaving unsaved asks', async ({
+	page
+}) => {
+	await open(page, '/settings');
+	const zone = page.getByTestId('time-zone');
+	await zone.fill('Europe/Lisbon');
+	await page.getByTestId('save-workspace').click();
+	await expect(page.getByTestId('saved')).toHaveText('Saved.');
+	await zone.fill('UTC');
+	await expect(page.getByTestId('save-workspace')).toBeEnabled();
+	await zone.fill('Mars/Olympus');
+	await expect(page.getByText('Pick a time zone from the list')).toBeVisible();
+	await expect(page.getByTestId('save-workspace')).toBeDisabled();
+	await zone.fill('UTC');
+	await page.getByTestId('workspace-name').fill('');
+	await expect(page.getByTestId('name-problem')).toHaveText('Give the workspace a name.');
+	await page.getByTestId('workspace-name').fill('Acme Two');
+	await page.getByTestId('open-team').click();
+	await expect(page.getByTestId('unsaved-settings')).toBeVisible();
+	await page.getByTestId('leave-unsaved').click();
+	await expect(page).toHaveURL('/settings/members');
+});
+
+test('a viewer is told API keys are for owners and admins, not shown an empty list', async ({
+	page
+}) => {
+	await open(page, '/');
+	await sim(page, 'setPermissions', 'viewer');
+	await reload(page);
+	await page.goto('/settings');
+	await expect(page.getByTestId('keys-admin-only')).toBeVisible();
+	await expect(page.getByText('No keys yet.')).toHaveCount(0);
 });
