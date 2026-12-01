@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { beforeNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
+	import { answerWords } from '#lib/domain/decision-words.js';
 	import { onDestroy, untrack } from 'svelte';
 	import { ApiRequestError, authHeaders, core, url } from '#lib/api/client.js';
 	import type { AnswerManyRequest, Decision, DecisionQuestion, Id } from '#lib/api/types.js';
@@ -988,12 +989,14 @@
 									{#if resolved}
 										<span class="inline-flex items-center gap-1 font-medium text-ok-text">
 											<span aria-hidden="true">✓</span>
-											{resolved.decision.answered?.label ?? 'Answered'} · just now
+											{resolved.decision.answered
+												? answerWords(resolved.decision.answered).label
+												: 'Answered'} · just now
 										</span>
 									{:else if d.status === 'answered' && d.answered}
 										<span class="inline-flex items-center gap-1 font-medium text-ok-text">
 											<span aria-hidden="true">✓</span>
-											{d.answered.label}
+											{answerWords(d.answered).label}
 										</span>
 									{:else}
 										{shortAge(d.askedAt)}

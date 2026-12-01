@@ -47,3 +47,22 @@ export function tidyQuestion(q: DecisionQuestion): DecisionQuestion {
 		facts: q.facts.map((f) => ({ ...f, label: factLabel(f.label) }))
 	};
 }
+
+/**
+ * What an answer was, in words: the chosen value ("Rejected") and its reason. Older answers
+ * are labelled only "Answered": the value they carry says more.
+ */
+export function answerWords(a: NonNullable<Decision['answered']>): {
+	label: string;
+	note: string | null;
+} {
+	const v = a.value && typeof a.value === 'object' ? (a.value as Record<string, unknown>) : null;
+	let label = a.label;
+	if ((!label || label === 'Answered') && v) {
+		const pick = v.decision ?? v.answer ?? v.choice;
+		if (typeof pick === 'string' || typeof pick === 'boolean') label = humanise(pick);
+	}
+	const text = (x: unknown) => (typeof x === 'string' && x.trim() ? x.trim() : null);
+	const note = a.note ?? (v ? (text(v.reason) ?? text(v.note) ?? text(v.comment)) : null);
+	return { label: label || 'Answered', note };
+}

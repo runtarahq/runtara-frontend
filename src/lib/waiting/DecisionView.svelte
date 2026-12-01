@@ -2,6 +2,9 @@
 	import { untrack } from 'svelte';
 	import { can } from '#lib/app/session.svelte.js';
 	import type { Decision } from '#lib/api/types.js';
+	import { personName } from '#lib/app/people.svelte.js';
+	import { answerWords } from '#lib/domain/decision-words.js';
+	import { ago } from '#lib/domain/format.js';
 	import {
 		buildFormPayload,
 		deadlineLine,
@@ -176,14 +179,21 @@
 {/if}
 
 {#if decision.status === 'answered' && decision.answered}
+	{@const said = answerWords(decision.answered)}
 	<div
 		class="mt-6 rounded-container border border-ok-border bg-ok-surface p-4"
 		role="status"
 		data-testid="answered"
 	>
 		<p class="text-ok-text">
-			<strong class="font-semibold">{decision.answered.label}.</strong> The run carried on from where
-			it was waiting.
+			<strong class="font-semibold" data-testid="answered-label">{said.label}.</strong> The run carried
+			on from where it was waiting.
+		</p>
+		{#if said.note}<p class="mt-1.5 text-support text-ink" data-testid="answered-note">
+				“{said.note}”
+			</p>{/if}
+		<p class="mt-1.5 text-meta text-secondary" data-testid="answered-by">
+			{personName(decision.answered.by) ?? 'Someone'} · {ago(decision.answered.at)}
 		</p>
 		{#if !preview}
 			<div class="mt-3"><Button href="/runs/{decision.runId}">Open the run</Button></div>
