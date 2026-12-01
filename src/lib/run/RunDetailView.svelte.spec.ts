@@ -1,0 +1,690 @@
+import { userEvent } from 'vitest/browser';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { render } from 'vitest-browser-svelte';
+import { ApiRequestError, core, live as liveApi } from '#lib/api/client.js';
+import type { Dimension, RunDetail, RunStep, Space } from '#lib/api/types.js';
+import { app, reloadSpaces } from '#lib/app/app.svelte.js';
+import { session } from '#lib/app/session.svelte.js';
+import { createLiveClient } from '#lib/live/live.js';
+import { installLiveClient } from '#lib/live/use-live.svelte.js';
+import RunDetailView from './RunDetailView.svelte';
+
+const mockGoto = vi.fn<(...args: unknown[]) => Promise<void>>().mockResolvedValue(undefined);
+vi.mock('$app/navigation', () => ({
+	goto: (...args: unknown[]) => mockGoto(...args)
+}));
+
+const DIMENSIONS: Dimension[] = [
+	{
+		id: 'dim_fn',
+		key: 'function',
+		name: 'Function',
+		noun: 'function',
+		noneLabel: 'No function',
+		position: 0
+	}
+];
+
+const SPACES: Space[] = [
+	{
+		id: 'sp_top',
+		name: 'Acme',
+		slug: 'acme',
+		parentId: null,
+		dimensionId: null,
+		path: [],
+		icon: null,
+		createdAt: '2026-01-01T00:00:00Z'
+	}
+];
+
+function makeRun(over: Partial<RunDetail> = {}): RunDetail {
+	return {
+		id: 'run_1',
+		workflowId: 'wf_1',
+		workflowName: 'Order Sync',
+		spaceId: 'sp_top',
+		spacePath: '',
+		startedBy: 'Every hour',
+		startedByAt: 'Every hour · 10:00',
+		startedAt: '2026-11-27T10:00:00Z',
+		durationMs: null,
+		status: 'running',
+		statusText: 'Running step 1',
+		decisionId: null,
+		runLabel: null,
+		version: 1,
+		failedStep: null,
+		retriedAt: null,
+		retriedFromStep: null,
+		parentInstanceId: null,
+		executionPhase: 'running',
+		suspensionReason: null,
+		terminationType: null,
+		queueDurationSeconds: 0.2,
+		processingOverheadSeconds: 0.1,
+		maxMemoryMb: 32,
+		guestOutput: null,
+		state: null,
+		stateUpdatedAt: null,
+		...over
+	};
+}
+
+const STEPS: RunStep[] = [
+	{
+		stepId: 's1',
+		number: 1,
+		stepName: 'Fetch orders',
+		stepType: 'http',
+		kindLabel: 'HTTP',
+		status: 'running',
+		startedAt: '2026-11-27T10:00:00Z',
+		durationMs: null,
+		inputs: { page: 1 },
+		outputs: null,
+		error: null,
+		connection: null,
+		attempts: []
+	}
+];
+
+describe('RunDetailView (M2)', () => {
+	let liveClient: ReturnType<typeof createLiveClient>;
+
+	beforeEach(async () => {
+		vi.restoreAllMocks();
+		mockGoto.mockClear();
+		mockGoto.mockResolvedValue(undefined);
+		session.me = {
+			org_id: 'org_acme',
+			tenant_slug: 'acme',
+			user_id: 'u1',
+			email: 'ada@acme.example',
+			name: 'Ada',
+			role: 'owner',
+			scope: 'all',
+			permissions: {}
+		};
+		app.workspace = {
+			tenantId: 'org_acme',
+			name: 'Acme',
+			description: '',
+			topSpaceId: 'sp_top',
+			timeZone: 'Europe/Berlin',
+			host: 'runtara.local',
+			me: { id: 'u1', name: 'Ada', initials: 'AD', teamIds: [] }
+		};
+		vi.spyOn(core, 'spaces').mockResolvedValue({
+			data: { spaces: SPACES, dimensions: DIMENSIONS },
+			cursor: '1'
+		});
+		await reloadSpaces();
+		vi.spyOn(liveApi, 'setTopics').mockResolvedValue({
+			data: { topics: [], cursor: '1' },
+			cursor: '1'
+		});
+		liveClient = createLiveClient({ fetch: () => new Promise(() => {}) });
+		installLiveClient(liveClient);
+		liveClient.manager.handleReady({ clientId: 'c1', cursor: '1', resumed: false, topics: [] });
+		vi.spyOn(core, 'runs').mockResolvedValue({
+			data: {
+				content: [],
+				number: 0,
+				size: 50,
+				totalElements: 0,
+				totalPages: 0,
+				first: true,
+				last: true,
+				numberOfElements: 0
+			},
+			cursor: '1'
+		});
+	});
+
+	afterEach(() => {
+		liveClient.stop();
+	});
+
+	it('resets confirmation Dialog on Escape so it can reopen, shows mid-step pause notice while running (hidden when paused), and gives Copy feedback', async () => {
+		vi.spyOn(core, 'run').mockResolvedValue({ data: makeRun(), cursor: '1' });
+		vi.spyOn(core, 'steps').mockResolvedValue({
+			data: {
+				count: 1,
+				instanceId: 'run_1',
+				workflowId: 'wf_1',
+				limit: 50,
+				offset: 0,
+				totalCount: 1,
+				steps: STEPS
+			},
+			cursor: '1'
+		});
+		vi.spyOn(core, 'pause').mockResolvedValue({ data: { outcome: 'requested' }, cursor: '2' });
+
+		const screen = await render(RunDetailView, { runId: 'run_1' });
+		await expect.element(screen.getByTestId('pause')).toBeVisible();
+
+		// Open Pause dialog, press Escape, reopen Pause dialog
+		await screen.getByTestId('pause').click();
+		const dialog = screen.container.querySelector('dialog')!;
+		expect(dialog.open).toBe(true);
+		await userEvent.keyboard('{Escape}');
+		await expect.poll(() => dialog.open).toBe(false);
+
+		await screen.getByTestId('pause').click();
+		await expect.poll(() => dialog.open).toBe(true);
+		await screen.getByTestId('confirm').click();
+
+		// Still running -> pause-requested notice is visible
+		await expect
+			.element(screen.getByTestId('pause-requested'))
+			.toHaveTextContent('It pauses before its next step.');
+
+		// Once transitioned to paused, mid-step pause notice hides
+		vi.spyOn(core, 'run').mockResolvedValue({ data: makeRun({ status: 'paused' }), cursor: '3' });
+		liveClient.manager.handleEvent({
+			cursor: '4',
+			type: 'run.changed',
+			at: '2026-11-27T10:01:00Z',
+			topics: ['run:run_1'],
+			data: {
+				run: makeRun({ status: 'paused', statusText: 'Paused' })
+			}
+		});
+		await expect.element(screen.getByTestId('pause-requested')).not.toBeInTheDocument();
+
+		// Copy button shows "Copied"
+		Object.defineProperty(navigator, 'clipboard', {
+			configurable: true,
+			value: { writeText: vi.fn().mockResolvedValue(undefined) }
+		});
+		const copyBtn = screen.getByTestId('copy-run-id');
+		await copyBtn.click();
+		await expect.element(copyBtn).toHaveTextContent('Copied');
+		await screen.unmount();
+	});
+
+	it('gates Answer it behind mayRun (workflow:execute)', async () => {
+		session.me = {
+			org_id: 'org_acme',
+			tenant_slug: 'acme',
+			user_id: 'u2',
+			email: 'viewer@acme.example',
+			name: 'Viewer',
+			role: 'viewer',
+			scope: 'all',
+			permissions: { 'workflow:read': 'allow', 'invocation_history:read': 'allow' }
+		};
+		vi.spyOn(core, 'run').mockResolvedValue({
+			data: makeRun({ status: 'waiting', decisionId: 'dec_1' }),
+			cursor: '1'
+		});
+		vi.spyOn(core, 'steps').mockResolvedValue({
+			data: {
+				count: 1,
+				instanceId: 'run_1',
+				workflowId: 'wf_1',
+				limit: 50,
+				offset: 0,
+				totalCount: 1,
+				steps: STEPS
+			},
+			cursor: '1'
+		});
+
+		const screen = await render(RunDetailView, { runId: 'run_1' });
+		await expect.element(screen.getByTestId('run-detail')).toBeVisible();
+		await expect.element(screen.getByTestId('answer')).not.toBeInTheDocument();
+		await screen.unmount();
+	});
+
+	it('shows what a finished run returned, as fields, with the version it ran', async () => {
+		vi.spyOn(core, 'run').mockResolvedValue({
+			data: makeRun({
+				status: 'finished',
+				outputs: { sku: 'SKU-1', reorderedQty: 5 },
+				usedVersion: 3,
+				// The server leaves empty fields out entirely.
+				state: undefined,
+				stateUpdatedAt: undefined,
+				parentInstanceId: undefined
+			}),
+			cursor: '1'
+		});
+		vi.spyOn(core, 'steps').mockResolvedValue({
+			data: {
+				count: 0,
+				instanceId: 'run_1',
+				workflowId: 'wf_1',
+				limit: 50,
+				offset: 0,
+				totalCount: 0,
+				steps: []
+			},
+			cursor: '1'
+		});
+
+		const screen = await render(RunDetailView, { runId: 'run_1' });
+		const result = screen.getByTestId('run-result');
+		await expect.element(result).toBeVisible();
+		await expect.poll(() => result.element().textContent ?? '').toMatch(/version\s*3/);
+		await expect.poll(() => result.element().textContent ?? '').toContain('SKU-1');
+		await expect
+			.poll(() => screen.getByTestId('run-state').element().textContent ?? '')
+			.toContain('published no state');
+		await screen.unmount();
+	});
+
+	it('says why a run stopped when no step did (outlived its :max-lifetime)', async () => {
+		vi.spyOn(core, 'run').mockResolvedValue({
+			data: makeRun({
+				status: 'failed',
+				terminationType: 'system_error',
+				error: "the run outlived its workflow's :max-lifetime and was stopped"
+			}),
+			cursor: '1'
+		});
+		vi.spyOn(core, 'steps').mockResolvedValue({
+			data: {
+				count: 0,
+				instanceId: 'run_1',
+				workflowId: 'wf_1',
+				limit: 50,
+				offset: 0,
+				totalCount: 0,
+				steps: []
+			},
+			cursor: '1'
+		});
+
+		const screen = await render(RunDetailView, { runId: 'run_1' });
+		await expect
+			.poll(() => screen.getByTestId('stop-reason').element().textContent ?? '')
+			.toContain('It ran longer than its workflow lets a run live');
+		expect(document.body.textContent).not.toContain(':max-lifetime');
+		await screen.unmount();
+	});
+
+	it('resumes a paused run, refreshes to running, and shows error alert on resume failure', async () => {
+		const runSpy = vi
+			.spyOn(core, 'run')
+			.mockResolvedValueOnce({
+				data: makeRun({ status: 'paused', suspensionReason: 'paused', statusText: 'Paused' }),
+				cursor: '1'
+			})
+			.mockResolvedValueOnce({
+				data: makeRun({ status: 'running', statusText: 'Running step 2' }),
+				cursor: '2'
+			});
+		vi.spyOn(core, 'steps').mockResolvedValue({
+			data: {
+				count: 1,
+				instanceId: 'run_1',
+				workflowId: 'wf_1',
+				limit: 50,
+				offset: 0,
+				totalCount: 1,
+				steps: STEPS
+			},
+			cursor: '1'
+		});
+		const resumeSpy = vi
+			.spyOn(core, 'resume')
+			.mockRejectedValueOnce(new ApiRequestError(409, 'BAD_STATE', 'Cannot resume right now.'))
+			.mockResolvedValueOnce({ data: undefined, cursor: '2' });
+
+		const screen = await render(RunDetailView, { runId: 'run_1' });
+		await expect.element(screen.getByTestId('wait-reason')).toHaveTextContent('Paused by a person');
+		const resumeBtn = screen.getByTestId('resume');
+		await expect.element(resumeBtn).toBeVisible();
+
+		await resumeBtn.click();
+		await expect.element(screen.getByRole('alert')).toHaveTextContent('Cannot resume right now.');
+
+		await resumeBtn.click();
+		expect(resumeSpy).toHaveBeenCalledWith('run_1');
+		await expect.poll(() => runSpy.mock.calls.length).toBe(2);
+		await expect
+			.element(screen.getByTestId('run-detail'))
+			.toHaveAttribute('data-status', 'running');
+		await expect.element(screen.getByTestId('resume')).not.toBeInTheDocument();
+		await expect.element(screen.getByTestId('pause')).toBeVisible();
+		await screen.unmount();
+	});
+
+	it('handles Stop dialog Escape cancellation and confirm -> stopped by a person', async () => {
+		const runSpy = vi
+			.spyOn(core, 'run')
+			.mockResolvedValueOnce({ data: makeRun({ status: 'running' }), cursor: '1' })
+			.mockResolvedValueOnce({
+				data: makeRun({
+					status: 'stopped',
+					terminationType: 'user_initiated',
+					statusText: 'Stopped'
+				}),
+				cursor: '2'
+			});
+		vi.spyOn(core, 'steps').mockResolvedValue({
+			data: {
+				count: 1,
+				instanceId: 'run_1',
+				workflowId: 'wf_1',
+				limit: 50,
+				offset: 0,
+				totalCount: 1,
+				steps: STEPS
+			},
+			cursor: '1'
+		});
+		const stopSpy = vi.spyOn(core, 'stop').mockResolvedValue({ data: undefined, cursor: '2' });
+
+		const screen = await render(RunDetailView, { runId: 'run_1' });
+		await screen.getByTestId('stop').click();
+		const dialog = screen.container.querySelector('dialog')!;
+		expect(dialog.open).toBe(true);
+		await userEvent.keyboard('{Escape}');
+		await expect.poll(() => dialog.open).toBe(false);
+		expect(stopSpy).not.toHaveBeenCalled();
+
+		await screen.getByTestId('stop').click();
+		await expect.poll(() => dialog.open).toBe(true);
+		await screen.getByTestId('confirm').click();
+		expect(stopSpy).toHaveBeenCalledWith('run_1');
+		await expect.poll(() => runSpy.mock.calls.length).toBe(2);
+		await expect.element(screen.getByTestId('end-reason')).toHaveTextContent('Stopped by a person');
+		await expect.element(screen.getByTestId('stop')).not.toBeInTheDocument();
+		await expect.element(screen.getByTestId('run-again')).toBeVisible();
+		await screen.unmount();
+	});
+
+	it('retries from failedStep, replays via Run again dialog, and inspects step I/O & error', async () => {
+		const failedSteps: RunStep[] = [
+			{
+				stepId: 's1',
+				number: 1,
+				stepName: 'Charge card',
+				stepType: 'http',
+				kindLabel: 'HTTP',
+				status: 'finished',
+				startedAt: '2026-11-27T10:00:00Z',
+				durationMs: 120,
+				inputs: { amount: 42 },
+				outputs: { chargeId: 'ch_1' },
+				error: null,
+				connection: { id: 'cn_1', title: 'Stripe' },
+				attempts: []
+			},
+			{
+				stepId: 's2',
+				number: 2,
+				stepName: 'Create invoice',
+				stepType: 'http',
+				kindLabel: 'HTTP',
+				status: 'failed',
+				startedAt: '2026-11-27T10:00:01Z',
+				durationMs: 80,
+				inputs: { customerId: 'cus_9' },
+				outputs: null,
+				error: '402 Payment Required',
+				connection: null,
+				attempts: [
+					{
+						at: '2026-11-27T10:00:01Z',
+						outcome: 'failed',
+						durationMs: 40,
+						waitedMsBefore: null,
+						manual: false,
+						text: 'Timeout'
+					},
+					{
+						at: '2026-11-27T10:00:02Z',
+						outcome: 'failed',
+						durationMs: 40,
+						waitedMsBefore: 1000,
+						manual: false,
+						text: '402 Payment Required'
+					}
+				]
+			}
+		];
+		const runSpy = vi
+			.spyOn(core, 'run')
+			.mockResolvedValueOnce({
+				data: makeRun({ status: 'failed', failedStep: 2, statusText: 'Failed at step 2' }),
+				cursor: '1'
+			})
+			.mockResolvedValueOnce({
+				data: makeRun({ status: 'finished', failedStep: null, statusText: 'Finished' }),
+				cursor: '2'
+			});
+		vi.spyOn(core, 'steps').mockResolvedValue({
+			data: {
+				count: 2,
+				instanceId: 'run_1',
+				workflowId: 'wf_1',
+				limit: 50,
+				offset: 0,
+				totalCount: 2,
+				steps: failedSteps
+			},
+			cursor: '1'
+		});
+		const retrySpy = vi
+			.spyOn(core, 'retry')
+			.mockRejectedValueOnce(new Error('Retry failed'))
+			.mockResolvedValueOnce({ data: makeRun({ status: 'running' }), cursor: '2' });
+		const replaySpy = vi
+			.spyOn(core, 'replay')
+			.mockRejectedValueOnce(new ApiRequestError(500, 'ERR', 'Replay unavailable.'))
+			.mockResolvedValueOnce({
+				data: { instanceId: 'run_replay_2', status: 'running' },
+				cursor: '3'
+			});
+
+		const screen = await render(RunDetailView, { runId: 'run_1' });
+
+		// Step 2 (failed) is selected by default
+		const stepBtns = screen.getByTestId('step');
+		await expect.element(stepBtns.nth(1)).toHaveAttribute('aria-current', 'step');
+		const detail = screen.getByTestId('step-detail');
+		await expect.element(detail).toMatchTextContent(/Create invoice/);
+		await expect.element(screen.getByRole('region', { name: 'Input' })).toMatchTextContent(/cus_9/);
+		await expect
+			.element(screen.getByTestId('step-error'))
+			.toMatchTextContent(/402 Payment Required/);
+		await expect.element(screen.getByTestId('attempts')).toBeVisible();
+		await expect.element(screen.getByRole('region', { name: 'Output' })).not.toBeInTheDocument();
+
+		// Switch to step 1 -> Input, Output, sealed connection copy
+		await stepBtns.nth(0).click();
+		await expect.element(stepBtns.nth(0)).toHaveAttribute('aria-current', 'step');
+		await expect.element(detail).toMatchTextContent(/Charge card/);
+		await expect.element(screen.getByRole('region', { name: 'Output' })).toMatchTextContent(/ch_1/);
+		await expect.element(screen.getByTestId('step-error')).not.toBeInTheDocument();
+		await expect
+			.element(detail)
+			.toMatchTextContent(/Called through Stripe · the key stayed sealed/);
+
+		// Retry from step 2 (error then success)
+		const retryBtn = screen.getByTestId('retry');
+		await expect.element(retryBtn).toHaveTextContent('Retry from step 2');
+		await retryBtn.click();
+		await expect
+			.element(screen.getByRole('alert'))
+			.toHaveTextContent('The run could not be retried.');
+
+		await retryBtn.click();
+		expect(retrySpy).toHaveBeenCalledWith('run_1', 2);
+		await expect.poll(() => runSpy.mock.calls.length).toBe(2);
+
+		// Run again (error then success -> mockGoto)
+		await screen.getByTestId('run-again').click();
+		await screen.getByTestId('confirm').click();
+		await expect.element(screen.getByRole('alert')).toHaveTextContent('Replay unavailable.');
+
+		await screen.getByTestId('run-again').click();
+		await screen.getByTestId('confirm').click();
+		expect(replaySpy).toHaveBeenCalledWith('run_1');
+		await expect.poll(() => mockGoto.mock.calls.length).toBe(1);
+		expect(mockGoto).toHaveBeenCalledWith('/runs/run_replay_2');
+		await screen.unmount();
+	});
+
+	describe('records (16)', () => {
+		const noSteps = {
+			data: {
+				count: 0,
+				instanceId: 'run_1',
+				workflowId: 'wf_1',
+				limit: 50,
+				offset: 0,
+				totalCount: 0,
+				steps: []
+			},
+			cursor: '1'
+		};
+		const HOLDER = makeRun({
+			id: 'run_holder',
+			startedBy: 'Shopify',
+			startedAt: '2026-11-27T09:58:00Z',
+			status: 'running',
+			runLabel: 'order-4711'
+		});
+
+		it('explains a run waiting its turn, names the run it waits for and offers its actions', async () => {
+			const waiting = makeRun({
+				startedAt: '2026-11-27T10:00:00Z',
+				runLabel: 'order-4711',
+				executionPhase: 'waiting_for_label',
+				waitingFor: { label: 'order-4711', holder: 'run_holder', ahead: 0 }
+			});
+			vi.spyOn(core, 'run').mockImplementation((id: string) =>
+				Promise.resolve({
+					data: id === 'run_holder' ? HOLDER : waiting,
+					cursor: '1'
+				})
+			);
+			vi.spyOn(core, 'steps').mockResolvedValue(noSteps);
+
+			const screen = await render(RunDetailView, { runId: 'run_1' });
+			await expect.element(screen.getByTestId('run-status')).toMatchTextContent('Waiting its turn');
+			await expect
+				.element(screen.getByTestId('run-explanation'))
+				.toHaveTextContent(
+					'Waiting its turn: order-4711 is being worked on by the run Shopify started on 27 Nov at 10:58. This run is next. It starts when they finish, with the data they leave. Waiting has no time limit.'
+				);
+			await expect
+				.element(screen.getByTestId('waiting-for'))
+				.toHaveTextContent('The run Shopify started on 27 Nov at 10:58, still running');
+			await expect
+				.element(screen.getByTestId('ahead-of-it'))
+				.toHaveTextContent('No one. It is next.');
+			await expect.element(screen.getByTestId('wait-reason')).toHaveTextContent('Waiting its turn');
+			await expect
+				.element(screen.getByTestId('see-holder'))
+				.toHaveAttribute('href', '/runs/run_holder');
+			await expect
+				.element(screen.getByTestId('open-record'))
+				.toHaveAttribute('href', '/workflows/wf_1/records/order-4711');
+			await expect.element(screen.getByTestId('stop')).toBeVisible();
+			await expect.element(screen.getByTestId('pause')).not.toBeInTheDocument();
+			await expect
+				.element(screen.getByTestId('run-label'))
+				.toHaveAttribute('href', '/workflows/wf_1/records/order-4711');
+			expect(screen.getByTestId('run-explanation').element().textContent).not.toContain(
+				'run_holder'
+			);
+			await screen.unmount();
+		});
+
+		it('shows a start turned away as not a failure, with the run that had the label', async () => {
+			const away = makeRun({
+				status: 'failed',
+				runLabel: 'order-4706',
+				executionPhase: null,
+				terminationType: 'label_refused',
+				statusText:
+					"The run never started: run label 'order-4706' is held by run run_holder, and this workflow does not start another run for a label while one holds it"
+			});
+			vi.spyOn(core, 'run').mockImplementation((id: string) =>
+				Promise.resolve({
+					data: id === 'run_holder' ? { ...HOLDER, startedAt: '2026-11-27T09:52:00Z' } : away,
+					cursor: '1'
+				})
+			);
+			vi.spyOn(core, 'steps').mockResolvedValue(noSteps);
+
+			const screen = await render(RunDetailView, { runId: 'run_1' });
+			const status = screen.getByTestId('run-status');
+			await expect.element(status).toMatchTextContent('Turned away');
+			expect(status.element().querySelector('[data-tone="failed"]')).toBeNull();
+			await expect
+				.element(screen.getByTestId('run-explanation'))
+				.toHaveTextContent(
+					'Turned away because order-4706 was already being worked on, by a run Shopify started on 27 Nov at 10:52. This workflow turns away a second run for the same label while one is in progress. Nothing ran and nothing changed. This is not a failure of the workflow.'
+				);
+			await expect
+				.element(screen.getByTestId('end-reason'))
+				.toHaveTextContent('Turned away: label in use');
+			await expect
+				.element(screen.getByTestId('see-holder'))
+				.toHaveTextContent('See the run that was working on it');
+			await expect.element(screen.getByTestId('start-again')).toBeVisible();
+			await expect.element(screen.getByTestId('retry')).not.toBeInTheDocument();
+			await expect.element(screen.getByTestId('run-again')).not.toBeInTheDocument();
+			await screen.unmount();
+		});
+
+		it('offers no Start it again for Only once, and points at the run from that day', async () => {
+			const away = makeRun({
+				status: 'failed',
+				runLabel: 'welcome-c-2291',
+				terminationType: 'label_refused',
+				statusText:
+					"The run never started: a run with label 'welcome-c-2291' has completed, and this workflow completes each label once"
+			});
+			vi.spyOn(core, 'run').mockResolvedValue({ data: away, cursor: '1' });
+			vi.spyOn(core, 'steps').mockResolvedValue(noSteps);
+			const used = makeRun({
+				id: 'run_used',
+				status: 'finished',
+				startedAt: '2026-11-12T09:00:00Z',
+				runLabel: 'welcome-c-2291'
+			});
+			const runsSpy = vi.spyOn(core, 'runs').mockResolvedValue({
+				data: {
+					content: [used],
+					number: 0,
+					size: 1,
+					totalElements: 1,
+					totalPages: 1,
+					first: true,
+					last: true,
+					numberOfElements: 1
+				},
+				cursor: '1'
+			});
+
+			const screen = await render(RunDetailView, { runId: 'run_1' });
+			await expect
+				.element(screen.getByTestId('see-holder'))
+				.toHaveTextContent('See the run from 12 Nov');
+			await expect
+				.element(screen.getByTestId('see-holder'))
+				.toHaveAttribute('href', '/runs/run_used');
+			await expect
+				.element(screen.getByTestId('end-reason'))
+				.toHaveTextContent('Turned away: label already done');
+			await expect.element(screen.getByTestId('start-again')).not.toBeInTheDocument();
+			expect(runsSpy).toHaveBeenCalledWith(
+				expect.objectContaining({
+					workflowId: 'wf_1',
+					runLabel: 'welcome-c-2291',
+					show: 'finished'
+				})
+			);
+			await screen.unmount();
+		});
+	});
+});

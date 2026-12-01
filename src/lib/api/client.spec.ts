@@ -1,0 +1,889 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+	ApiRequestError,
+	access,
+	configureRequests,
+	core,
+	live,
+	management,
+	runtimeApi,
+	setApiBase,
+	url
+} from './client';
+import type { Decision } from './types';
+
+describe('API client security and contracts', () => {
+	beforeEach(() => {
+		setApiBase('https://api.example.com');
+		configureRequests({
+			tenant: 'org_acme',
+			strip: false,
+			token: () => Promise.resolve('tok_initial'),
+			onUnauthorized: undefined,
+			onUnavailable: undefined,
+			onDenied: undefined
+		});
+	});
+
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		vi.restoreAllMocks();
+	});
+
+	it('encodes interpolated path parameters and skips tenant prefix when noTenant is true', () => {
+		expect(url('/api/runtime/spaces/a/b?x', undefined, false)).toBe(
+			'https://api.example.com/api/runtime/org_acme/spaces/a/b?x'
+		);
+		expect(url('/api/runtime/me/tenants', undefined, true)).toBe(
+			'https://api.example.com/api/runtime/me/tenants'
+		);
+	});
+
+	it('routes access.myTenants through send() without tenant prefix and handles 503', async () => {
+		const onUnavailable = vi.fn();
+		configureRequests({ onUnavailable });
+		const fetchMock = vi
+			.fn()
+			.mockResolvedValueOnce(
+				new Response(JSON.stringify({ tenants: [{ id: 'org_acme', role: 'owner' }] }), {
+					status: 200
+				})
+			)
+			.mockResolvedValueOnce(new Response('unavailable', { status: 503 }));
+		vi.stubGlobal('fetch', fetchMock);
+
+		const res = await access.myTenants();
+		expect(res.tenants).toEqual([{ id: 'org_acme', role: 'owner' }]);
+		expect(fetchMock.mock.calls[0][0]).toBe('https://api.example.com/api/runtime/me/tenants');
+
+		await expect(access.myTenants()).rejects.toMatchObject({ status: 503, code: 'unavailable' });
+		expect(onUnavailable).toHaveBeenCalledTimes(1);
+	});
+
+	it('retries once on 401 when onUnauthorized succeeds, and throws 401 when it fails', async () => {
+		let currentToken = 'expired';
+		const onUnauthorized = vi.fn(() => {
+			currentToken = 'fresh';
+			return Promise.resolve(true);
+		});
+		configureRequests({
+			token: () => Promise.resolve(currentToken),
+			onUnauthorized
+		});
+		const fetchMock = vi
+			.fn()
+			.mockResolvedValueOnce(new Response('unauthorized', { status: 401 }))
+			.mockResolvedValueOnce(
+				new Response(JSON.stringify({ success: true, data: { spaces: [], dimensions: [] } }), {
+					status: 200
+				})
+			);
+		vi.stubGlobal('fetch', fetchMock);
+
+		const r = await core.spaces();
+		expect(r.data).toEqual({ spaces: [], dimensions: [] });
+		expect(onUnauthorized).toHaveBeenCalledTimes(1);
+		expect(fetchMock).toHaveBeenCalledTimes(2);
+		expect((fetchMock.mock.calls[1][1] as RequestInit).headers).toMatchObject({
+			Authorization: 'Bearer fresh'
+		});
+
+		const failAuth = vi.fn(() => Promise.resolve(false));
+		configureRequests({ onUnauthorized: failAuth });
+		fetchMock.mockResolvedValueOnce(new Response('unauthorized', { status: 401 }));
+		await expect(core.spaces()).rejects.toThrow(ApiRequestError);
+	});
+
+	it('encodes path parameters like spaceId, id, and clientId', async () => {
+		const fetchMock = vi.fn((...args: [string | URL | Request, RequestInit?]) => {
+			void args;
+			return Promise.resolve(
+				new Response(JSON.stringify({ success: true, data: { topics: ['a'], cursor: '0001' } }), {
+					status: 200
+				})
+			);
+		});
+		vi.stubGlobal('fetch', fetchMock);
+
+		await live.setTopics('cid/1?x', ['a']);
+		expect(fetchMock.mock.calls[0][0]).toBe(
+			'https://api.example.com/api/live/org_acme/clients/cid%2F1%3Fx/topics'
+		);
+
+		fetchMock.mockResolvedValueOnce(
+			new Response(JSON.stringify({ topics: ['b'], cursor: '0002' }), { status: 200 })
+		);
+		const plainRes = await live.setTopics('cid2', ['b']);
+		expect(plainRes.data).toEqual({ topics: ['b'], cursor: '0002' });
+		expect(plainRes.cursor).toBe('0002');
+	});
+
+	it('core.decisions posts to /api/runtime/operations/requests/query with structured body', async () => {
+		const fetchMock = vi.fn((...args: [string | URL | Request, RequestInit?]) => {
+			void args;
+			return Promise.resolve(
+				new Response(
+					JSON.stringify({ success: true, data: { items: [], counts: { me: 0, team: 0 } } }),
+					{ status: 200 }
+				)
+			);
+		});
+		vi.stubGlobal('fetch', fetchMock);
+
+		await core.decisions('me', 'open', {
+			question: 'wf_1/q',
+			sort: 'asked',
+			filters: {
+				'f.Amount.min': 100
+			}
+		});
+
+		expect(fetchMock.mock.calls[0][0]).toBe(
+			'https://api.example.com/api/runtime/org_acme/operations/requests/query'
+		);
+		const init = fetchMock.mock.calls[0][1] as RequestInit;
+		expect(init.method).toBe('POST');
+		expect(JSON.parse(init.body as string)).toEqual({
+			for: 'me',
+			status: 'open',
+			question: 'wf_1/q',
+			filters: { 'f.Amount.min': 100 },
+			sort: 'asked'
+		});
+	});
+
+	it('maps network rejection to ApiRequestError(0, "network")', async () => {
+		vi.stubGlobal('fetch', vi.fn().mockRejectedValueOnce(new TypeError('Failed to fetch')));
+		await expect(core.spaces()).rejects.toMatchObject({
+			status: 0,
+			code: 'network',
+			message: 'Runtara cannot be reached right now.'
+		});
+	});
+
+	it('invokes onDenied for 403/429 entitlement denials and ignores plain 403', async () => {
+		const onDenied = vi.fn();
+		configureRequests({ onDenied });
+		const fetchMock = vi
+			.fn()
+			.mockResolvedValueOnce(
+				new Response(
+					JSON.stringify({
+						code: 'ENTITLEMENT_REQUIRED',
+						feature: 'mcp',
+						message: 'MCP not included'
+					}),
+					{ status: 403 }
+				)
+			)
+			.mockResolvedValueOnce(
+				new Response(
+					JSON.stringify({
+						code: 'ENTITLEMENT_LIMIT_EXCEEDED',
+						limit: 'runs',
+						maximum: 100
+					}),
+					{ status: 429 }
+				)
+			)
+			.mockResolvedValueOnce(
+				new Response(JSON.stringify({ success: false, error: 'forbidden', message: 'Denied' }), {
+					status: 403
+				})
+			);
+		vi.stubGlobal('fetch', fetchMock);
+
+		await expect(core.spaces()).rejects.toMatchObject({
+			status: 403,
+			code: 'ENTITLEMENT_REQUIRED',
+			message: 'MCP not included'
+		});
+		expect(onDenied).toHaveBeenCalledTimes(1);
+		expect(onDenied).toHaveBeenCalledWith({
+			code: 'ENTITLEMENT_REQUIRED',
+			feature: 'mcp',
+			message: 'MCP not included'
+		});
+
+		await expect(core.spaces()).rejects.toMatchObject({
+			status: 429,
+			code: 'ENTITLEMENT_LIMIT_EXCEEDED',
+			message: 'Not enabled for this workspace.'
+		});
+		expect(onDenied).toHaveBeenCalledTimes(2);
+
+		await expect(core.spaces()).rejects.toMatchObject({
+			status: 403,
+			code: 'forbidden',
+			message: 'Denied'
+		});
+		expect(onDenied).toHaveBeenCalledTimes(2);
+	});
+
+	it('handles 202/204 empty and JSON bodies and extracts Live-Cursor', async () => {
+		const fetchMock = vi
+			.fn()
+			.mockResolvedValueOnce(
+				new Response(null, { status: 204, headers: { 'Live-Cursor': '000000000099' } })
+			)
+			.mockResolvedValueOnce(
+				new Response(JSON.stringify({ success: true, data: { paused: true } }), {
+					status: 202,
+					headers: { 'Live-Cursor': '000000000100' }
+				})
+			)
+			.mockResolvedValueOnce(
+				new Response(JSON.stringify({ success: true, data: { spaces: [], dimensions: [] } }), {
+					status: 200
+				})
+			);
+		vi.stubGlobal('fetch', fetchMock);
+
+		const r204 = await core.sendSample('tr_1');
+		expect(r204).toEqual({ data: undefined, cursor: '000000000099' });
+
+		const r202 = await core.pause('run_1');
+		expect(r202).toEqual({ data: { paused: true }, cursor: '000000000100' });
+
+		const r200 = await core.spaces();
+		expect(r200.cursor).toBe('');
+	});
+
+	it('handles plain() and getPlain() for management.*, connection*, and access.me', async () => {
+		const fetchMock = vi
+			.fn()
+			.mockResolvedValueOnce(new Response(null, { status: 204 }))
+			.mockResolvedValueOnce(
+				new Response(JSON.stringify({ error: 'invalid_name', message: 'Bad key name' }), {
+					status: 422
+				})
+			)
+			.mockResolvedValueOnce(
+				new Response(JSON.stringify({ error: 'missing_field', message: 'API key is needed.' }), {
+					status: 422
+				})
+			)
+			.mockResolvedValueOnce(
+				new Response(JSON.stringify({ org_id: 'org_acme', role: 'owner', permissions: {} }), {
+					status: 200
+				})
+			)
+			.mockResolvedValueOnce(new Response('oops', { status: 500 }));
+		vi.stubGlobal('fetch', fetchMock);
+
+		expect(await management.revokeApiKey('key/1')).toBeUndefined();
+		expect(fetchMock.mock.calls[0][0]).toBe(
+			'https://api.example.com/api/runtime/org_acme/api-keys/key%2F1'
+		);
+		expect((fetchMock.mock.calls[0][1] as RequestInit).method).toBe('DELETE');
+
+		await expect(management.createApiKey('CI')).rejects.toMatchObject({
+			status: 422,
+			code: 'invalid_name',
+			message: 'Bad key name'
+		});
+		expect(fetchMock.mock.calls[1][0]).toBe(
+			'https://api.example.com/api/runtime/org_acme/api-keys'
+		);
+
+		await expect(
+			core.connectionOffer({
+				title: 'Stripe',
+				integrationId: 'stripe',
+				connectionParameters: {}
+			})
+		).rejects.toMatchObject({
+			status: 422,
+			code: 'missing_field',
+			message: 'API key is needed.'
+		});
+		expect(fetchMock.mock.calls[2][0]).toBe(
+			'https://api.example.com/api/runtime/org_acme/connections/offer'
+		);
+
+		const me = await access.me();
+		expect(me).toMatchObject({ org_id: 'org_acme', role: 'owner' });
+		expect(fetchMock.mock.calls[3][0]).toBe('https://api.example.com/api/runtime/org_acme/me');
+
+		await expect(access.me()).rejects.toMatchObject({
+			status: 500,
+			code: 'unknown',
+			message: 'Something went wrong.'
+		});
+	});
+
+	it('core.answer sends a fresh UUID operationId and trims optional note', async () => {
+		const fetchMock = vi.fn((...args: [string | URL | Request, RequestInit?]) => {
+			void args;
+			return Promise.resolve(
+				new Response(JSON.stringify({ success: true, data: { status: 'accepted' } }), {
+					status: 200
+				})
+			);
+		});
+		vi.stubGlobal('fetch', fetchMock);
+
+		const decision = {
+			id: 'act/1',
+			requestId: 'req_1',
+			runId: 'run/1',
+			workflowId: 'wf/1'
+		} as Decision;
+
+		await core.answer(decision, { decision: 'approve' }, '  looks good  ');
+		await core.answer(decision, { decision: 'reject' }, '   ');
+
+		expect(fetchMock.mock.calls[0][0]).toBe(
+			'https://api.example.com/api/runtime/org_acme/workflows/wf%2F1/instances/run%2F1/actions/act%2F1/submit'
+		);
+		const body1 = JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string) as Record<
+			string,
+			unknown
+		>;
+		const body2 = JSON.parse((fetchMock.mock.calls[1][1] as RequestInit).body as string) as Record<
+			string,
+			unknown
+		>;
+
+		expect(body1.operationId).toMatch(
+			/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+		);
+		expect(body2.operationId).toMatch(
+			/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+		);
+		expect(body1.operationId).not.toBe(body2.operationId);
+		expect(body1).toMatchObject({
+			requestId: 'req_1',
+			payload: { decision: 'approve' },
+			note: 'looks good'
+		});
+		expect('note' in body2).toBe(false);
+	});
+
+	it('enforces method, encoded URL, and body contracts for Spec 11/14/15 endpoints and source editing', async () => {
+		const fetchMock = vi.fn(() =>
+			Promise.resolve(
+				new Response(JSON.stringify({ success: true, data: {} }), {
+					status: 200
+				})
+			)
+		);
+		vi.stubGlobal('fetch', fetchMock);
+
+		await core.updateWorkspace({ name: 'Acme', description: 'Widgets' });
+		await core.answerMany({
+			operationId: 'op_1',
+			answers: [{ decisionId: 'd1', value: 'yes' }],
+			note: 'batch'
+		});
+		await core.workflowSource('wf/1', { includeSidecar: true });
+		await core.saveWorkflowSource('wf/1', {
+			source: '(ns x)',
+			base: { version: 2, checksum: 'abc' }
+		});
+
+		const calls = fetchMock.mock.calls.map((c) => {
+			const init = (c as unknown[])[1] as RequestInit;
+			return {
+				url: (c as unknown[])[0] as string,
+				method: init.method,
+				body: init.body ? (JSON.parse(init.body as string) as unknown) : undefined
+			};
+		});
+
+		expect(calls).toEqual([
+			{
+				method: 'PATCH',
+				url: 'https://api.example.com/api/runtime/org_acme/workspace',
+				body: { name: 'Acme', description: 'Widgets' }
+			},
+			{
+				method: 'POST',
+				url: 'https://api.example.com/api/runtime/org_acme/operations/requests/submit-batch',
+				body: {
+					operationId: 'op_1',
+					answers: [{ decisionId: 'd1', value: 'yes' }],
+					note: 'batch'
+				}
+			},
+			{
+				method: 'GET',
+				url: 'https://api.example.com/api/runtime/org_acme/workflows/wf%2F1/source?includeSidecar=true',
+				body: undefined
+			},
+			{
+				method: 'PUT',
+				url: 'https://api.example.com/api/runtime/org_acme/workflows/wf%2F1/source',
+				body: { source: '(ns x)', base: { version: 2, checksum: 'abc' } }
+			}
+		]);
+	});
+
+	it('reads server error envelopes using code and falls back to error when message is omitted or null', async () => {
+		const fetchMock = vi
+			.fn()
+			.mockResolvedValueOnce(
+				new Response(
+					JSON.stringify({
+						success: false,
+						code: 'INPUT_ALREADY_ANSWERED',
+						error: 'Conflict'
+					}),
+					{ status: 409 }
+				)
+			)
+			.mockResolvedValueOnce(
+				new Response(
+					JSON.stringify({
+						success: false,
+						error: 'Request timed out'
+					}),
+					{ status: 504 }
+				)
+			)
+			.mockResolvedValueOnce(
+				new Response(
+					JSON.stringify({
+						code: 'INVITATION_EXISTS',
+						error: 'Already invited',
+						message: null
+					}),
+					{ status: 409 }
+				)
+			);
+		vi.stubGlobal('fetch', fetchMock);
+
+		await expect(core.decision('req_1')).rejects.toMatchObject({
+			status: 409,
+			code: 'INPUT_ALREADY_ANSWERED',
+			message: 'Conflict'
+		});
+
+		await expect(core.decision('req_2')).rejects.toMatchObject({
+			status: 504,
+			code: 'Request timed out',
+			message: 'Request timed out'
+		});
+
+		await expect(
+			management.invite({ emails: ['ada@acme.test'], role: 'member' })
+		).rejects.toMatchObject({
+			status: 409,
+			code: 'INVITATION_EXISTS',
+			message: 'Already invited'
+		});
+	});
+
+	it('uses aligned /api/runtime paths for people, operations, triggers, and run records', async () => {
+		const fetchMock = vi.fn(() =>
+			Promise.resolve(
+				new Response(JSON.stringify({ success: true, data: {} }), {
+					status: 200
+				})
+			)
+		);
+		vi.stubGlobal('fetch', fetchMock);
+
+		await management.people();
+		await management.invite({ emails: ['ada@acme.test'], role: 'admin' });
+		await management.revokeInvitation('inv/1');
+		await core.decisionQuestions('team');
+		await core.decision('req/1');
+		await core.issueStart({ source: 'request', name: 'Orders', spaceId: 'sp_1' });
+		await core.pendingStart('trig/1');
+		await core.sendSample('trig/1');
+		await core.createFromStart('trig/1', { name: 'Handle order', open: true });
+		await core.cancelStart('trig/1');
+		await core.runStates();
+		await core.queryRuns({
+			workflow: 'wf_1',
+			query: { limit: 20, offset: 0, latestPerLabel: true }
+		});
+
+		const calls = fetchMock.mock.calls.map((c) => {
+			const init = (c as unknown[])[1] as RequestInit;
+			return {
+				url: (c as unknown[])[0] as string,
+				method: init.method ?? 'GET',
+				body: init.body ? (JSON.parse(init.body as string) as unknown) : undefined
+			};
+		});
+
+		expect(calls).toEqual([
+			{
+				method: 'GET',
+				url: 'https://api.example.com/api/runtime/org_acme/people',
+				body: undefined
+			},
+			{
+				method: 'POST',
+				url: 'https://api.example.com/api/runtime/org_acme/people/invitations',
+				body: { emails: ['ada@acme.test'], role: 'admin' }
+			},
+			{
+				method: 'DELETE',
+				url: 'https://api.example.com/api/runtime/org_acme/people/invitations/inv%2F1',
+				body: undefined
+			},
+			{
+				method: 'GET',
+				url: 'https://api.example.com/api/runtime/org_acme/operations/queues?for=team',
+				body: undefined
+			},
+			{
+				method: 'GET',
+				url: 'https://api.example.com/api/runtime/org_acme/operations/requests/req%2F1',
+				body: undefined
+			},
+			{
+				method: 'POST',
+				url: 'https://api.example.com/api/runtime/org_acme/triggers',
+				body: { source: 'request', name: 'Orders', spaceId: 'sp_1' }
+			},
+			{
+				method: 'GET',
+				url: 'https://api.example.com/api/runtime/org_acme/triggers/trig%2F1',
+				body: undefined
+			},
+			{
+				method: 'POST',
+				url: 'https://api.example.com/api/runtime/org_acme/triggers/trig%2F1/sample',
+				body: {}
+			},
+			{
+				method: 'POST',
+				url: 'https://api.example.com/api/runtime/org_acme/triggers/trig%2F1/workflow',
+				body: { name: 'Handle order', open: true }
+			},
+			{
+				method: 'DELETE',
+				url: 'https://api.example.com/api/runtime/org_acme/triggers/trig%2F1',
+				body: undefined
+			},
+			{
+				method: 'GET',
+				url: 'https://api.example.com/api/runtime/org_acme/runs/state',
+				body: undefined
+			},
+			{
+				method: 'POST',
+				url: 'https://api.example.com/api/runtime/org_acme/runs/query',
+				body: {
+					workflow: 'wf_1',
+					query: { limit: 20, offset: 0, latestPerLabel: true }
+				}
+			}
+		]);
+	});
+
+	it('routes OpenAPI-generated runtimeApi calls through tenant prefixing, 401 retry, 403 denials, and 204 handling', async () => {
+		let tok = 'expired';
+		const onUnauthorized = vi.fn(() => {
+			tok = 'refreshed';
+			return true;
+		});
+		const onDenied = vi.fn();
+		configureRequests({
+			token: () => Promise.resolve(tok),
+			onUnauthorized,
+			onDenied
+		});
+
+		const fetchMock = vi
+			.fn()
+			.mockResolvedValueOnce(new Response('unauthorized', { status: 401 }))
+			.mockResolvedValueOnce(
+				new Response(JSON.stringify({ tier: 'starter', features: { api: true } }), { status: 200 })
+			)
+			.mockResolvedValueOnce(
+				new Response(
+					JSON.stringify({
+						code: 'ENTITLEMENT_REQUIRED',
+						feature: 'api',
+						message: 'API access required'
+					}),
+					{ status: 403 }
+				)
+			)
+			.mockResolvedValueOnce(
+				new Response(null, { status: 204, headers: { 'Live-Cursor': '000000000777' } })
+			)
+			.mockResolvedValueOnce(
+				new Response(JSON.stringify([{ workflowId: 'wf_1', stateSchema: {} }]), {
+					status: 200,
+					headers: { 'Live-Cursor': '000000000778' }
+				})
+			);
+		vi.stubGlobal('fetch', fetchMock);
+
+		const ent = await access.entitlements();
+		expect(ent).toMatchObject({ tier: 'starter' });
+		expect(onUnauthorized).toHaveBeenCalledTimes(1);
+		expect(fetchMock.mock.calls[1][0]).toBe(
+			'https://api.example.com/api/runtime/org_acme/entitlements'
+		);
+		expect((fetchMock.mock.calls[1][1] as RequestInit).headers).toMatchObject({
+			Authorization: 'Bearer refreshed'
+		});
+
+		await expect(management.apiKeys()).rejects.toMatchObject({
+			status: 403,
+			code: 'ENTITLEMENT_REQUIRED',
+			message: 'API access required'
+		});
+		expect(onDenied).toHaveBeenCalledTimes(1);
+
+		const resumed = await core.resume('run/1');
+		expect(resumed).toEqual({ data: undefined, cursor: '000000000777' });
+		expect(fetchMock.mock.calls[3][0]).toBe(
+			'https://api.example.com/api/runtime/org_acme/workflows/instances/run%2F1/resume'
+		);
+
+		const states = await core.runStates();
+		expect(states).toEqual({
+			data: [{ workflowId: 'wf_1', stateSchema: {} }],
+			cursor: '000000000778'
+		});
+		expect(typeof runtimeApi.api.listApiKeys).toBe('function');
+	});
+
+	it('routes DSL 4.0 Studio, Agent catalog, workflow CRUD/compile/execute, and REPL eval with exact envelopes', async () => {
+		const fetchMock = vi
+			.fn()
+			.mockResolvedValueOnce(
+				new Response(
+					JSON.stringify({
+						agents: [
+							{
+								id: 'http',
+								name: 'HTTP',
+								description: 'HTTP client',
+								componentBacked: true,
+								supportsConnections: true,
+								integrationIds: ['http_bearer']
+							}
+						]
+					}),
+					{ status: 200 }
+				)
+			)
+			.mockResolvedValueOnce(
+				new Response(
+					JSON.stringify({
+						id: 'http',
+						name: 'HTTP',
+						description: 'HTTP client',
+						hasSideEffects: true,
+						supportsConnections: true,
+						integrationIds: ['http_bearer'],
+						capabilities: []
+					}),
+					{ status: 200 }
+				)
+			)
+			.mockResolvedValueOnce(
+				new Response(
+					JSON.stringify({
+						success: true,
+						data: {
+							id: 'wf/1',
+							name: 'Lisp Flow',
+							description: '',
+							created: '2026-11-29T00:00:00Z',
+							updated: '2026-11-29T00:00:00Z',
+							currentVersionNumber: 1,
+							lastVersionNumber: 1,
+							lispSource: '(ns a) (defn run [d] d)',
+							layoutSidecar: null
+						}
+					}),
+					{ status: 200 }
+				)
+			)
+			.mockResolvedValueOnce(
+				new Response(
+					JSON.stringify({
+						success: true,
+						workflowId: 'wf/1',
+						version: '2',
+						compilation: { status: 'queued' }
+					}),
+					{ status: 200 }
+				)
+			)
+			.mockResolvedValueOnce(
+				new Response(
+					JSON.stringify({
+						success: true,
+						workflowId: 'wf/1',
+						version: '2',
+						recompiled: true
+					}),
+					{ status: 200 }
+				)
+			)
+			.mockResolvedValueOnce(
+				new Response(
+					JSON.stringify({
+						success: true,
+						data: { instanceId: 'run_1', status: 'running' }
+					}),
+					{ status: 200 }
+				)
+			)
+			.mockResolvedValueOnce(
+				new Response(
+					JSON.stringify({
+						success: true,
+						value: 42,
+						compileMs: 1,
+						execMs: 1,
+						stdlibMode: 'linked'
+					}),
+					{ status: 200 }
+				)
+			)
+			.mockResolvedValueOnce(
+				new Response(
+					JSON.stringify({
+						success: false,
+						diagnostics: [{ code: 'L001', severity: 'error', message: 'Syntax error' }],
+						error: 'Syntax error',
+						compileMs: 1,
+						execMs: 0,
+						stdlibMode: 'linked'
+					}),
+					{ status: 200 }
+				)
+			);
+		vi.stubGlobal('fetch', fetchMock);
+
+		const catalog = await core.agentCatalog();
+		expect(catalog).toHaveLength(1);
+		expect(catalog[0]).toMatchObject({ id: 'http', hasSideEffects: true });
+		expect(fetchMock.mock.calls[0][0]).toBe('https://api.example.com/api/runtime/org_acme/agents');
+		expect(fetchMock.mock.calls[1][0]).toBe(
+			'https://api.example.com/api/runtime/org_acme/agents/http'
+		);
+
+		const wf = await core.workflowDetail('wf/1');
+		expect(wf.lispSource).toContain('(defn run');
+		expect(fetchMock.mock.calls[2][0]).toBe(
+			'https://api.example.com/api/runtime/org_acme/workflows/wf%2F1'
+		);
+
+		const upd = await core.updateWorkflow('wf/1', { lispSource: '(ns a)' });
+		expect(upd.version).toBe('2');
+		expect(fetchMock.mock.calls[3][0]).toBe(
+			'https://api.example.com/api/runtime/org_acme/workflows/wf%2F1/update'
+		);
+
+		// Must interpolate wf%2F1 and version 2 cleanly (avoiding generated 3-arg compileWorkflowHandler bug)
+		const comp = await core.compileWorkflow('wf/1', 2);
+		expect(comp.recompiled).toBe(true);
+		expect(fetchMock.mock.calls[4][0]).toBe(
+			'https://api.example.com/api/runtime/org_acme/workflows/wf%2F1/versions/2/compile'
+		);
+
+		const execRes = await core.executeWorkflow('wf/1', {
+			inputs: { data: { amount: 50 }, variables: {} }
+		});
+		expect(execRes).toEqual({ instanceId: 'run_1', status: 'running' });
+
+		const replOk = await core.replEval({ source: '(+ 10 32)' });
+		expect(replOk.success).toBe(true);
+		expect(replOk.value).toBe(42);
+		expect(replOk.stdlibMode).toBe('linked');
+
+		// HTTP 200 { success: false, diagnostics } must NOT throw
+		const replErr = await core.replEval({ source: '(+ 1' });
+		expect(replErr.success).toBe(false);
+		expect(replErr.error).toBe('Syntax error');
+		expect(replErr.diagnostics).toHaveLength(1);
+	});
+
+	it('core.agentCatalog skips individual 403/404 agents while propagating list failures', async () => {
+		const fetchMock = vi
+			.fn()
+			.mockResolvedValueOnce(
+				new Response(
+					JSON.stringify({
+						agents: [
+							{
+								id: 'http',
+								name: 'HTTP',
+								description: 'HTTP client',
+								componentBacked: true,
+								supportsConnections: true,
+								integrationIds: []
+							},
+							{
+								id: 'slack',
+								name: 'Slack',
+								description: 'Disabled Slack',
+								componentBacked: true,
+								supportsConnections: true,
+								integrationIds: []
+							},
+							{
+								id: 'missing',
+								name: 'Missing',
+								description: 'Gone',
+								componentBacked: true,
+								supportsConnections: false,
+								integrationIds: []
+							}
+						]
+					}),
+					{ status: 200 }
+				)
+			)
+			.mockResolvedValueOnce(
+				new Response(
+					JSON.stringify({
+						id: 'http',
+						name: 'HTTP',
+						description: 'HTTP client',
+						hasSideEffects: true,
+						supportsConnections: true,
+						integrationIds: [],
+						capabilities: []
+					}),
+					{ status: 200 }
+				)
+			)
+			.mockResolvedValueOnce(
+				new Response(
+					JSON.stringify({
+						code: 'AGENT_NOT_ENABLED',
+						message: 'Slack is disabled'
+					}),
+					{ status: 403 }
+				)
+			)
+			.mockResolvedValueOnce(
+				new Response(
+					JSON.stringify({
+						error: 'not_found',
+						message: 'Missing agent'
+					}),
+					{ status: 404 }
+				)
+			)
+			.mockResolvedValueOnce(
+				new Response(JSON.stringify({ error: 'internal', message: 'Catalog unavailable' }), {
+					status: 500
+				})
+			);
+		vi.stubGlobal('fetch', fetchMock);
+
+		const catalog = await core.agentCatalog();
+		expect(catalog).toHaveLength(1);
+		expect(catalog[0].id).toBe('http');
+
+		await expect(core.agentCatalog()).rejects.toMatchObject({
+			status: 500,
+			code: 'internal'
+		});
+	});
+});

@@ -1,10 +1,10 @@
-dist
-dev-dist
-storybook-static
-e2e-report
-e2e-results
-playwright-report
-coverage
-src/generated
-*.tsbuildinfo
+# Package Managers
 package-lock.json
+pnpm-lock.yaml
+yarn.lock
+bun.lock
+bun.lockb
+
+# Miscellaneous
+/static/
+/src/lib/api/generated/

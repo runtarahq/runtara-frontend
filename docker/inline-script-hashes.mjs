@@ -3,29 +3,21 @@
 //
 //   node docker/inline-script-hashes.mjs dist/index.html
 //
-// index.html has one, the pre-paint theme script; config.js is a file, so
-// 'self' covers it. Fails on any other count, so a new inline script cannot
-// ship without the policy being told about it.
+// The build moves SvelteKit's bootstrap into a file (vite.config.ts,
+// externalizeBootScript), so index.html has none and this prints nothing;
+// config.js is a file, so 'self' covers it. Any inline script that appears
+// gets its hash into the policy here.
 
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 const file = process.argv[2];
 if (!file) {
-  console.error('usage: inline-script-hashes.mjs INDEX_HTML');
-  process.exit(2);
+	console.error('usage: inline-script-hashes.mjs INDEX_HTML');
+	process.exit(2);
 }
 const html = readFileSync(file, 'utf8');
-const hashes = [
-  ...html.matchAll(/<script(?![^>]*\ssrc=)[^>]*>([\s\S]*?)<\/script>/g),
-].map(
-  (match) =>
-    `'sha256-${createHash('sha256').update(match[1]).digest('base64')}'`
+const hashes = [...html.matchAll(/<script(?![^>]*\ssrc=)[^>]*>([\s\S]*?)<\/script>/g)].map(
+	(match) => `'sha256-${createHash('sha256').update(match[1]).digest('base64')}'`
 );
-if (hashes.length !== 1) {
-  console.error(
-    `${file} has ${hashes.length} inline scripts, not just the theme script`
-  );
-  process.exit(1);
-}
-console.log(hashes.join('\n'));
+if (hashes.length) console.log(hashes.join('\n'));

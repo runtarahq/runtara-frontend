@@ -19,6 +19,9 @@
 #   RUNTARA_UI_PLAUSIBLE_DOMAIN   turns analytics on
 #   RUNTARA_UI_PLAUSIBLE_HOST     default https://plausible.io
 #   RUNTARA_UI_MOUNT_PATH         where the console's pages are, default /ui/
+#   RUNTARA_UI_USER_MANAGEMENT_URL where "Manage users" leads, default /ui/management/
+#   RUNTARA_UI_HEADLESS           "true" when the server has no spaces of its own
+#   RUNTARA_UI_VERSION            the console's release, when not the one built in
 set -eu
 
 out=${RUNTARA_UI_RUNTIME_DIR:-/tmp/runtara}
@@ -79,6 +82,9 @@ add oidcOrganizations "${RUNTARA_UI_OIDC_ORGANIZATIONS:-}"
 add plausibleDomain "${RUNTARA_UI_PLAUSIBLE_DOMAIN:-}"
 add plausibleHost "${RUNTARA_UI_PLAUSIBLE_HOST:-}"
 add mountPath "${RUNTARA_UI_MOUNT_PATH:-}"
+add userManagementUrl "${RUNTARA_UI_USER_MANAGEMENT_URL:-}"
+add headless "${RUNTARA_UI_HEADLESS:-}"
+add version "${RUNTARA_UI_VERSION:-}"
 printf 'window.__RUNTARA_CONFIG__ = {%s};\n' "$config" > "$out/config.js.tmp"
 mv "$out/config.js.tmp" "$out/config.js"
 
@@ -90,16 +96,22 @@ fi
 # API, the IdP and, with analytics on, Plausible.
 scripts="'self'"
 connects="'self'"
+frames="'self'"
 [ -n "${RUNTARA_UI_API_BASE_URL:-}" ] && connects="$connects $(origin "$RUNTARA_UI_API_BASE_URL" RUNTARA_UI_API_BASE_URL)"
-[ -n "${RUNTARA_UI_OIDC_AUTHORITY:-}" ] && connects="$connects $(origin "$RUNTARA_UI_OIDC_AUTHORITY" RUNTARA_UI_OIDC_AUTHORITY)"
+if [ -n "${RUNTARA_UI_OIDC_AUTHORITY:-}" ]; then
+    idp=$(origin "$RUNTARA_UI_OIDC_AUTHORITY" RUNTARA_UI_OIDC_AUTHORITY)
+    connects="$connects $idp"
+    # Silent sign-in renews the session in a hidden frame on the IdP.
+    frames="$frames $idp"
+fi
 if [ -n "${RUNTARA_UI_PLAUSIBLE_DOMAIN:-}" ]; then
     plausible=$(origin "${RUNTARA_UI_PLAUSIBLE_HOST:-https://plausible.io}" RUNTARA_UI_PLAUSIBLE_HOST)
     scripts="$scripts $plausible"
     connects="$connects $plausible"
 fi
-scripts="$scripts 'wasm-unsafe-eval' $(tr '\n' ' ' < "$hashes")"
+scripts="$scripts 'wasm-unsafe-eval' $(tr '\n' ' ' < "$hashes" 2>/dev/null || true)"
 
-csp="default-src 'self'; script-src ${scripts% }; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src $connects; manifest-src 'self'; worker-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'self'"
+csp="default-src 'self'; script-src ${scripts% }; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src $connects; frame-src $frames; manifest-src 'self'; worker-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'self'"
 cat > "$out/security-headers.conf.tmp" <<CONF
 add_header Content-Security-Policy "$csp" always;
 add_header X-Content-Type-Options nosniff always;

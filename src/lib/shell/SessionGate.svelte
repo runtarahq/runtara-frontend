@@ -1,0 +1,88 @@
+<script lang="ts">
+	import RuntaraLogo from '#lib/ui/RuntaraLogo.svelte';
+	import {
+		pickWorkspace,
+		resolveWorkspace,
+		session,
+		sessionAuth,
+		signOut
+	} from '#lib/app/session.svelte.js';
+	import Button from '#lib/ui/Button.svelte';
+
+	// What shows instead of the app while the session is not ready (03).
+	const auth = $derived(sessionAuth());
+	const canSignOut = $derived(auth?.mode === 'oidc');
+</script>
+
+<div class="min-h-screen bg-white">
+	<header class="flex h-13 items-center px-3 sm:px-5">
+		<RuntaraLogo size={22} />
+	</header>
+	<main class="mx-auto max-w-145 px-6 pt-12" data-testid="session-gate" data-phase={session.phase}>
+		{#if session.phase === 'misconfigured'}
+			<h1 class="page-heading">Sign-in is not set up for this console.</h1>
+			<p class="mt-2.5 text-secondary">
+				Whoever runs Runtara here needs to give it the sign-in settings.
+			</p>
+		{:else if session.phase === 'maintenance'}
+			<h1 class="page-heading">Runtara is being updated.</h1>
+			<p class="mt-2.5 text-secondary">This page reloads on its own when it's back.</p>
+		{:else if session.phase === 'pick'}
+			<h1 class="page-heading">Choose a workspace</h1>
+			<p class="mt-2.5 text-secondary">You can switch later from the menu under your initials.</p>
+			<ul class="mt-6 rounded-container border border-hairline">
+				{#each session.tenants as t (t.id)}
+					<li>
+						<button
+							type="button"
+							class="flex w-full items-center justify-between border-t border-row px-4 py-3 text-left first:border-t-0 hover:bg-tint"
+							onclick={() => pickWorkspace(t.id)}
+							data-testid="workspace-option"
+						>
+							<span class="mono">{t.id}</span>
+							{#if t.role}<span class="text-support text-muted">{t.role}</span>{/if}
+						</button>
+					</li>
+				{/each}
+			</ul>
+			{#if session.tenant || canSignOut}<div class="mt-6 flex items-center gap-2">
+					{#if session.tenant}
+						<Button
+							variant="secondary"
+							onclick={() => (session.phase = 'ready')}
+							testid="cancel-switch"
+						>
+							Cancel
+						</Button>
+					{/if}
+					{#if canSignOut}<Button variant="text" onclick={() => void signOut()}>
+							Sign out
+						</Button>{/if}
+				</div>{/if}
+		{:else if session.phase === 'no-access'}
+			<h1 class="page-heading">You don't have a workspace here.</h1>
+			<p class="mt-2.5 text-secondary">
+				Ask an owner to invite you, or sign in with another account.
+			</p>
+			{#if canSignOut}<div class="mt-8">
+					<Button variant="primary" onclick={() => void signOut()}>Sign out</Button>
+				</div>{/if}
+		{:else if session.phase === 'lookup-failed'}
+			<h1 class="page-heading">Your workspaces could not be loaded right now.</h1>
+			<p class="mt-2.5 text-secondary">Check your connection and try again.</p>
+			<div class="mt-8 flex items-center gap-2">
+				<Button variant="primary" onclick={() => void resolveWorkspace()}>Try again</Button>
+				{#if session.tenant}
+					<Button
+						variant="secondary"
+						onclick={() => (session.phase = 'ready')}
+						testid="cancel-switch"
+					>
+						Cancel
+					</Button>
+				{/if}
+				{#if canSignOut}<Button variant="text" onclick={() => void signOut()}>Sign out</Button>{/if}
+			</div>
+		{/if}
+	</main>
+</div>

@@ -1,0 +1,1174 @@
+import { getContext, setContext } from 'svelte';
+import { ApiRequestError, core, sourceConflictOf } from '#lib/api/client.js';
+import type {
+	CompileWorkflowResult,
+	ExecuteWorkflowPayload,
+	SaveSourceResult,
+	SourceBase,
+	SourceConflict,
+	WorkflowSource
+} from '#lib/api/types.js';
+import type {
+	DiagnosticView,
+	FlowGraphView,
+	FlowNode,
+	FlowProjectionOptions,
+	LayoutSidecar,
+	UiEdit,
+	Viewport
+} from './types';
+import { diffDraft, type DraftChange } from './draft-diff';
+import {
+	applyLispUiEdit,
+	ensureAgentCatalogLoaded,
+	ensureWasmLoaded,
+	formatLispWorkflow,
+	isAgentCatalogLoaded,
+	isWasmLoaded,
+	normalizeLayoutSidecar,
+	projectLispFlowGraphSync,
+	pruneLispLayoutSidecar,
+	validateLispWorkflow
+} from './wasm';
+
+export type StudioViewMode = 'flow' | 'split' | 'code';
+
+export interface UndoSnapshot {
+	lispSource: string;
+	layoutSidecar: LayoutSidecar;
+	selectedNodeId: string | null;
+}
+
+export const STUDIO_CONTEXT_KEY = Symbol('runtara-lisp-studio-store');
+
+const MAX_UNDO_DEPTH = 100;
+
+/** How long after the last edit the draft is saved (spec 15: every change goes to a draft). */
+export const AUTOSAVE_DELAY_MS = 1000;
+
+/** Live and draft are projected the same way for the change count, whatever the view shows. */
+const DIFF_OPTIONS: FlowProjectionOptions = { includePureBindings: true, includeHelpers: true };
+
+function projectForDiff(source: string): FlowGraphView | null {
+	if (!isWasmLoaded()) return null;
+	try {
+		const res = projectLispFlowGraphSync(source, null, DIFF_OPTIONS);
+		return res.success ? res.flowGraph : null;
+	} catch {
+		return null;
+	}
+}
+
+export function defaultLispTemplate(name = 'Untitled Workflow'): string {
+	const safeName = JSON.stringify(name.trim() || 'Untitled Workflow');
+	return `(ns workflow.main
+  (:require [runtara.core :as wf]))
+
+(def config
+  {:name ${safeName}})
+
+(defn run [data]
+  {:ok true})
+`;
+}
+
+function errorMessage(err: unknown): string {
+	if (err instanceof Error && err.message) return err.message;
+	return String(err);
+}
+
+export class LispStudioState {
+	workflowId = $state<string>('');
+	workflowName = $state<string>('');
+	spaceId = $state<string | null>(null);
+	/** The version being edited: the latest. Compile and test runs use it by number. */
+	version = $state<number>(1);
+	/** The live (current) version new runs get, when known; below `version` while drafting. */
+	publishedVersion = $state<number | null>(null);
+	lispSource = $state<string>('');
+	/** The stored version and checksum the source was read at; sent as `base` on save. */
+	sourceBase = $state.raw<SourceBase | null>(null);
+	/** A save collided with a newer stored version: resolve with takeTheirs() or overwrite(). */
+	conflict = $state.raw<SourceConflict | null>(null);
+	layoutSidecar = $state.raw<LayoutSidecar>({ schemaVersion: 1, nodes: {} });
+	flowGraph = $state.raw<FlowGraphView | null>(null);
+	lastValidFlowGraph = $state.raw<FlowGraphView | null>(null);
+	diagnostics = $state.raw<DiagnosticView[]>([]);
+	hasSyntaxError = $state<boolean>(false);
+	selectedNodeId = $state<string | null>(null);
+	hoveredNodeId = $state<string | null>(null);
+	viewMode = $state<StudioViewMode>('flow');
+	showBindings = $state<boolean>(true);
+	/** Note cards beside their nodes on the canvas (a view preference, not saved). */
+	showNotes = $state<boolean>(true);
+	undoStack = $state.raw<UndoSnapshot[]>([]);
+	redoStack = $state.raw<UndoSnapshot[]>([]);
+	dirty = $state<boolean>(false);
+	saving = $state<boolean>(false);
+	compiling = $state<boolean>(false);
+	running = $state<boolean>(false);
+	lastError = $state<string | null>(null);
+	activeRunId = $state<string | null>(null);
+	freshlyStartedRunId = $state<string | null>(null);
+	/** Publish in progress: save, compile, then make the draft live. */
+	publishing = $state<boolean>(false);
+	/** The last save went through and nothing changed since ("Saved" in the header). */
+	justSaved = $state<boolean>(false);
+	/** The live version's source and sidecar (cached per load); what Discard draft returns to. */
+	liveSource = $state<string | null>(null);
+	liveSidecar = $state.raw<LayoutSidecar | null>(null);
+	/** Save the draft by itself after edits; off for read-only views. */
+	autosaveEnabled = $state<boolean>(true);
+	/** Delay before an autosave; tests shorten it. */
+	autosaveDelayMs = AUTOSAVE_DELAY_MS;
+
+	private liveGraph = $derived<FlowGraphView | null>(
+		this.liveSource === null ? null : projectForDiff(this.liveSource)
+	);
+	/** Changes against the live version; null while unknown (no live source, or it does not parse). */
+	draftChanges = $derived.by<DraftChange[] | null>(() => {
+		const liveGraph = this.liveGraph;
+		const live = this.liveSource;
+		if (!liveGraph || live === null) return null;
+		if (live === this.lispSource) return [];
+		const draftGraph = projectForDiff(this.lispSource);
+		if (!draftGraph) return null;
+		return diffDraft(
+			{ graph: liveGraph, source: live },
+			{ graph: draftGraph, source: this.lispSource }
+		);
+	});
+	changeCount = $derived<number | null>(this.draftChanges?.length ?? null);
+
+	canUndo = $derived(this.undoStack.length > 0);
+	canRedo = $derived(this.redoStack.length > 0);
+	selectedNode = $derived<FlowNode | null>(
+		this.flowGraph?.nodes.find((n) => n.id === this.selectedNodeId) ?? null
+	);
+	downstreamConsumers = $derived<string[]>(
+		this.selectedNodeId ? this.getDownstreamConsumers(this.selectedNodeId) : []
+	);
+	hasErrorDiagnostics = $derived<boolean>(
+		this.hasSyntaxError || this.diagnostics.some((d) => d.severity === 'error')
+	);
+
+	private validateSeq = 0;
+	private sourceSeq = 0;
+	private loadSeq = 0;
+	private fetchSeq = 0;
+	private hasViewportBaseline = false;
+
+	private collectLiveNodeIds(flowGraph: FlowGraphView): Record<string, true> {
+		const liveNodeIds: Record<string, true> = {};
+		for (const node of flowGraph.nodes) {
+			liveNodeIds[node.id] = true;
+		}
+		for (const edge of flowGraph.edges) {
+			for (const cb of edge.collapsedBindings ?? []) {
+				liveNodeIds[cb.nodeId] = true;
+			}
+		}
+		return liveNodeIds;
+	}
+
+	private projectionOptions(): FlowProjectionOptions {
+		return {
+			includePureBindings: this.showBindings,
+			includeHelpers: true
+		};
+	}
+
+	private pushUndoSnapshot(): void {
+		const snapshot: UndoSnapshot = {
+			lispSource: this.lispSource,
+			layoutSidecar: normalizeLayoutSidecar(this.layoutSidecar),
+			selectedNodeId: this.selectedNodeId
+		};
+		const next = [...this.undoStack, snapshot];
+		this.undoStack = next.length > MAX_UNDO_DEPTH ? next.slice(next.length - MAX_UNDO_DEPTH) : next;
+		this.redoStack = [];
+	}
+
+	private syncFlowGraphSidecar(flowGraph: FlowGraphView, sidecar: LayoutSidecar): FlowGraphView {
+		const synced: FlowGraphView = {
+			...flowGraph,
+			nodes: flowGraph.nodes.map((node) => {
+				const entry = sidecar.nodes[node.id];
+				if (entry?.collapsed !== undefined && entry.collapsed !== node.collapsed) {
+					return { ...node, collapsed: entry.collapsed };
+				}
+				if (entry?.collapsed === undefined && node.collapsed === true) {
+					return { ...node, collapsed: false };
+				}
+				return node;
+			})
+		};
+		if (sidecar.viewport) {
+			synced.viewport = { ...sidecar.viewport };
+		} else {
+			delete synced.viewport;
+		}
+		return synced;
+	}
+
+	private applyMonotonicVersion(rawVersion: string | number | undefined): void {
+		const parsedVer = Number(rawVersion);
+		if (Number.isFinite(parsedVer) && parsedVer > this.version) {
+			this.version = parsedVer;
+		}
+	}
+
+	private async reproject(source: string, sidecar: LayoutSidecar): Promise<boolean> {
+		const seq = ++this.validateSeq;
+		const res = await validateLispWorkflow(source, sidecar, this.projectionOptions());
+		if (seq !== this.validateSeq || source !== this.lispSource) return false;
+
+		this.diagnostics = res.diagnostics;
+		if (res.success && res.flowGraph) {
+			const syncedFlowGraph =
+				this.layoutSidecar === sidecar
+					? res.flowGraph
+					: this.syncFlowGraphSidecar(res.flowGraph, this.layoutSidecar);
+			this.flowGraph = syncedFlowGraph;
+			this.lastValidFlowGraph = syncedFlowGraph;
+			this.hasSyntaxError = false;
+			if (syncedFlowGraph.workflowName) {
+				this.workflowName = syncedFlowGraph.workflowName;
+			}
+			return true;
+		}
+
+		this.hasSyntaxError = true;
+		this.flowGraph = this.lastValidFlowGraph;
+		if (!res.success) {
+			this.lastError = res.error;
+		}
+		return false;
+	}
+
+	async load(workflowId: string): Promise<void> {
+		const myFetchSeq = ++this.fetchSeq;
+		let wf: Awaited<ReturnType<typeof core.workflowDetail>>;
+		let stored: WorkflowSource | null;
+		try {
+			await ensureWasmLoaded();
+			if (myFetchSeq !== this.fetchSeq) return;
+			if (!isAgentCatalogLoaded()) {
+				await ensureAgentCatalogLoaded().catch(() => undefined);
+				if (myFetchSeq !== this.fetchSeq) return;
+			}
+			[wf, stored] = await Promise.all([
+				core.workflowDetail(workflowId),
+				readStoredSource(workflowId)
+			]);
+			if (myFetchSeq !== this.fetchSeq) return;
+		} catch (err) {
+			if (myFetchSeq === this.fetchSeq) {
+				this.lastError = errorMessage(err);
+			}
+			throw err;
+		}
+		// The Studio edits the latest version (a draft once something newer than the live
+		// version exists); compile and test runs target it by number, never "current".
+		const parsedVer = Number(
+			stored?.version ?? wf.lastVersionNumber ?? wf.currentVersionNumber ?? wf.version ?? 1
+		);
+		const storedSource = stored?.source || wf.lispSource;
+		const source =
+			typeof storedSource === 'string' && storedSource.length > 0
+				? storedSource
+				: defaultLispTemplate(wf.name);
+		const sidecar = normalizeLayoutSidecar(stored?.layoutSidecarJson ?? wf.layoutSidecar);
+
+		this.loadSeq += 1;
+		this.sourceSeq += 1;
+		this.validateSeq += 1;
+		this.workflowId = wf.id;
+		this.workflowName = wf.name;
+		this.spaceId = wf.spaceId ?? null;
+		this.version = Number.isFinite(parsedVer) && parsedVer > 0 ? parsedVer : 1;
+		this.publishedVersion = stored?.currentVersion ?? wf.currentVersionNumber ?? null;
+		this.lispSource = source;
+		this.sourceBase = stored ? { version: stored.version, checksum: stored.checksum } : null;
+		this.conflict = null;
+		this.layoutSidecar = sidecar;
+		this.flowGraph = null;
+		this.lastValidFlowGraph = null;
+		this.diagnostics = [];
+		this.hasSyntaxError = false;
+		this.selectedNodeId = null;
+		this.hoveredNodeId = null;
+		this.undoStack = [];
+		this.redoStack = [];
+		this.dirty = false;
+		this.saving = false;
+		this.compiling = false;
+		this.running = false;
+		this.lastError = null;
+		this.activeRunId = null;
+		this.freshlyStartedRunId = null;
+		this.hasViewportBaseline = Boolean(sidecar.viewport);
+		this.resetDraftState();
+		if (stored && this.publishedVersion !== null && this.publishedVersion < this.version) {
+			void this.loadLiveSource(wf.id, this.publishedVersion, this.loadSeq);
+		} else {
+			this.liveSource = source;
+			this.liveSidecar = sidecar;
+		}
+
+		await this.reproject(source, sidecar);
+	}
+
+	private resetDraftState(): void {
+		this.cancelAutosave();
+		this.publishing = false;
+		this.justSaved = false;
+		this.liveSource = null;
+		this.liveSidecar = null;
+	}
+
+	/** The live version's source, for the change count and Discard draft. */
+	private async loadLiveSource(workflowId: string, version: number, expectedLoadSeq: number) {
+		const live = await core
+			.workflowSource(workflowId, { version, includeSidecar: true })
+			.catch(() => null);
+		if (!live || expectedLoadSeq !== this.loadSeq || workflowId !== this.workflowId) return;
+		this.liveSource = live.source;
+		this.liveSidecar = normalizeLayoutSidecar(live.layoutSidecarJson);
+	}
+
+	async initFromSource(
+		source: string,
+		sidecar?: LayoutSidecar | null,
+		meta?: {
+			workflowId?: string;
+			workflowName?: string;
+			spaceId?: string | null;
+			version?: number;
+			sourceBase?: SourceBase | null;
+		}
+	): Promise<void> {
+		const myFetchSeq = ++this.fetchSeq;
+		try {
+			await ensureWasmLoaded();
+			if (myFetchSeq !== this.fetchSeq) return;
+		} catch (err) {
+			if (myFetchSeq === this.fetchSeq) {
+				this.lastError = errorMessage(err);
+			}
+			throw err;
+		}
+		const normalizedSidecar = normalizeLayoutSidecar(sidecar);
+		this.loadSeq += 1;
+		this.sourceSeq += 1;
+		this.validateSeq += 1;
+		this.workflowId = meta?.workflowId ?? '';
+		this.workflowName = meta?.workflowName ?? '';
+		this.spaceId = meta?.spaceId ?? null;
+		this.version = meta?.version ?? 1;
+		this.publishedVersion = null;
+		this.lispSource = source;
+		this.sourceBase = meta?.sourceBase ?? null;
+		this.conflict = null;
+		this.layoutSidecar = normalizedSidecar;
+		this.flowGraph = null;
+		this.lastValidFlowGraph = null;
+		this.diagnostics = [];
+		this.hasSyntaxError = false;
+		this.selectedNodeId = null;
+		this.hoveredNodeId = null;
+		this.undoStack = [];
+		this.redoStack = [];
+		this.dirty = false;
+		this.saving = false;
+		this.compiling = false;
+		this.running = false;
+		this.lastError = null;
+		this.activeRunId = null;
+		this.freshlyStartedRunId = null;
+		this.hasViewportBaseline = Boolean(normalizedSidecar.viewport);
+		this.resetDraftState();
+		this.liveSource = source;
+		this.liveSidecar = normalizedSidecar;
+
+		await this.reproject(source, normalizedSidecar);
+	}
+
+	async setSource(src: string, opts?: { recordUndo?: boolean }): Promise<void> {
+		if (src === this.lispSource) return;
+		this.sourceSeq += 1;
+		if (opts?.recordUndo !== false) {
+			this.pushUndoSnapshot();
+		}
+		this.lispSource = src;
+		this.markEdited();
+		this.lastError = null;
+		await this.reproject(src, this.layoutSidecar);
+	}
+
+	async applyEdit(edit: UiEdit): Promise<boolean> {
+		const baseSource = this.lispSource;
+		const baseSidecar = this.layoutSidecar;
+		const baseShowBindings = this.showBindings;
+		const editSeq = ++this.sourceSeq;
+		let res: Awaited<ReturnType<typeof applyLispUiEdit>>;
+		try {
+			res = await applyLispUiEdit(baseSource, edit, baseSidecar, this.projectionOptions());
+		} catch (err) {
+			if (this.lispSource === baseSource && editSeq === this.sourceSeq) {
+				this.lastError = errorMessage(err);
+			}
+			return false;
+		}
+		if (this.lispSource !== baseSource || editSeq !== this.sourceSeq) {
+			return false;
+		}
+		if (!res.success) {
+			this.diagnostics = res.diagnostics ?? (res.diagnostic ? [res.diagnostic] : this.diagnostics);
+			this.lastError = res.error;
+			return false;
+		}
+
+		let nextSidecar = this.layoutSidecar;
+		if (this.layoutSidecar === baseSidecar && res.sidecarJson) {
+			nextSidecar = normalizeLayoutSidecar(JSON.parse(res.sidecarJson) as LayoutSidecar);
+		} else {
+			const MAX_PRUNE_ATTEMPTS = 8;
+			let converged = false;
+			let lastPruneInput: LayoutSidecar | null = null;
+			let lastPrunedLayout: LayoutSidecar | null = null;
+			const liveNodeIds = this.collectLiveNodeIds(res.flowGraph);
+			try {
+				for (let attempt = 0; attempt < MAX_PRUNE_ATTEMPTS; attempt++) {
+					const sidecarToPrune = this.layoutSidecar;
+					const pruned = await pruneLispLayoutSidecar(res.source, sidecarToPrune);
+					if (this.lispSource !== baseSource || editSeq !== this.sourceSeq) {
+						return false;
+					}
+					if (pruned.success) {
+						lastPruneInput = sidecarToPrune;
+						lastPrunedLayout = normalizeLayoutSidecar(pruned.layout);
+					}
+					if (this.layoutSidecar === sidecarToPrune) {
+						nextSidecar = pruned.success
+							? normalizeLayoutSidecar(pruned.layout)
+							: normalizeLayoutSidecar(sidecarToPrune);
+						converged = true;
+						break;
+					}
+				}
+				if (!converged) {
+					const latest = normalizeLayoutSidecar(this.layoutSidecar);
+					const removedKeys: Record<string, true> = {};
+					if (lastPruneInput && lastPrunedLayout) {
+						const prunedNodes = lastPrunedLayout.nodes;
+						for (const k of Object.keys(lastPruneInput.nodes)) {
+							if (!(k in prunedNodes)) {
+								removedKeys[k] = true;
+							}
+						}
+					}
+					const mergedNodes: LayoutSidecar['nodes'] = {};
+					for (const [k, v] of Object.entries(latest.nodes)) {
+						if (!removedKeys[k] && liveNodeIds[k]) {
+							mergedNodes[k] = v;
+						}
+					}
+					nextSidecar = normalizeLayoutSidecar({ ...latest, nodes: mergedNodes });
+				}
+			} catch {
+				if (this.lispSource !== baseSource || editSeq !== this.sourceSeq) {
+					return false;
+				}
+				const latest = normalizeLayoutSidecar(this.layoutSidecar);
+				const mergedNodes: LayoutSidecar['nodes'] = {};
+				for (const [k, v] of Object.entries(latest.nodes)) {
+					if (liveNodeIds[k]) {
+						mergedNodes[k] = v;
+					}
+				}
+				nextSidecar = normalizeLayoutSidecar({ ...latest, nodes: mergedNodes });
+			}
+		}
+
+		const needsReproject =
+			this.layoutSidecar !== baseSidecar || this.showBindings !== baseShowBindings;
+
+		this.pushUndoSnapshot();
+		this.validateSeq += 1;
+		this.lispSource = res.source;
+		this.layoutSidecar = nextSidecar;
+		this.markEdited();
+		this.lastError = null;
+		if (needsReproject) {
+			await this.reproject(res.source, nextSidecar);
+		} else {
+			this.flowGraph = res.flowGraph;
+			this.lastValidFlowGraph = res.flowGraph;
+			this.diagnostics = res.diagnostics;
+			this.hasSyntaxError = false;
+			if (res.flowGraph.workflowName) {
+				this.workflowName = res.flowGraph.workflowName;
+			}
+		}
+		return true;
+	}
+
+	async format(): Promise<boolean> {
+		const baseSource = this.lispSource;
+		const seq = this.sourceSeq;
+		const res = await formatLispWorkflow(baseSource);
+		if (seq !== this.sourceSeq || this.lispSource !== baseSource) {
+			return false;
+		}
+		if (!res.success) {
+			this.diagnostics = res.diagnostics;
+			this.lastError = res.error;
+			return false;
+		}
+		if (res.formatted !== baseSource) {
+			await this.setSource(res.formatted, { recordUndo: true });
+		}
+		return true;
+	}
+
+	async validate(): Promise<boolean> {
+		await this.reproject(this.lispSource, this.layoutSidecar);
+		return !this.hasSyntaxError && this.diagnostics.every((d) => d.severity !== 'error');
+	}
+
+	async undo(): Promise<boolean> {
+		if (this.undoStack.length === 0) return false;
+		this.sourceSeq += 1;
+		const prev = this.undoStack[this.undoStack.length - 1];
+		const current: UndoSnapshot = {
+			lispSource: this.lispSource,
+			layoutSidecar: normalizeLayoutSidecar(this.layoutSidecar),
+			selectedNodeId: this.selectedNodeId
+		};
+		this.undoStack = this.undoStack.slice(0, -1);
+		this.redoStack = [...this.redoStack, current];
+		this.lispSource = prev.lispSource;
+		this.layoutSidecar = normalizeLayoutSidecar(prev.layoutSidecar);
+		this.selectedNodeId = prev.selectedNodeId;
+		this.markEdited();
+		this.lastError = null;
+		await this.reproject(this.lispSource, this.layoutSidecar);
+		return true;
+	}
+
+	async redo(): Promise<boolean> {
+		if (this.redoStack.length === 0) return false;
+		this.sourceSeq += 1;
+		const next = this.redoStack[this.redoStack.length - 1];
+		const current: UndoSnapshot = {
+			lispSource: this.lispSource,
+			layoutSidecar: normalizeLayoutSidecar(this.layoutSidecar),
+			selectedNodeId: this.selectedNodeId
+		};
+		this.redoStack = this.redoStack.slice(0, -1);
+		this.undoStack = [...this.undoStack, current];
+		this.lispSource = next.lispSource;
+		this.layoutSidecar = normalizeLayoutSidecar(next.layoutSidecar);
+		this.selectedNodeId = next.selectedNodeId;
+		this.markEdited();
+		this.lastError = null;
+		await this.reproject(this.lispSource, this.layoutSidecar);
+		return true;
+	}
+
+	async toggleShowBindings(enabled?: boolean): Promise<void> {
+		this.showBindings = enabled ?? !this.showBindings;
+		await this.reproject(this.lispSource, this.layoutSidecar);
+	}
+
+	toggleNotes(enabled?: boolean): void {
+		this.showNotes = enabled ?? !this.showNotes;
+	}
+
+	setViewport(viewport: Viewport): void {
+		if (
+			!Number.isFinite(viewport.x) ||
+			!Number.isFinite(viewport.y) ||
+			!Number.isFinite(viewport.zoom)
+		) {
+			return;
+		}
+		const prev = this.layoutSidecar.viewport;
+		const changed =
+			!prev ||
+			Math.abs(prev.x - viewport.x) > 0.5 ||
+			Math.abs(prev.y - viewport.y) > 0.5 ||
+			Math.abs(prev.zoom - viewport.zoom) > 0.005;
+		if (!changed) return;
+
+		this.layoutSidecar = normalizeLayoutSidecar({
+			...this.layoutSidecar,
+			viewport
+		});
+		// Where the person is looking is a view preference, not a change to the workflow: it
+		// rides along with the next save and never starts a draft on its own.
+		this.hasViewportBaseline = true;
+	}
+
+	async toggleContainerCollapsed(nodeId: string): Promise<void> {
+		this.pushUndoSnapshot();
+		const current = Boolean(this.layoutSidecar.nodes[nodeId]?.collapsed);
+		const existingNode = this.layoutSidecar.nodes[nodeId] ?? {};
+		const nextSidecar = normalizeLayoutSidecar({
+			...this.layoutSidecar,
+			nodes: {
+				...this.layoutSidecar.nodes,
+				[nodeId]: { ...existingNode, collapsed: !current }
+			}
+		});
+		this.layoutSidecar = nextSidecar;
+		this.dirty = true;
+		await this.reproject(this.lispSource, nextSidecar);
+	}
+
+	getDownstreamConsumers(nodeId: string): string[] {
+		const edges = this.flowGraph?.dataFlowEdges ?? [];
+		if (edges.length === 0) return [];
+		const result: string[] = [];
+		const visited: Record<string, true> = {};
+		const seen: Record<string, true> = { [nodeId]: true };
+		const queue: string[] = [nodeId];
+
+		while (queue.length > 0) {
+			const cur = queue.shift()!;
+			for (const edge of edges) {
+				if (edge.fromNodeId !== cur) continue;
+				if (!visited[edge.toNodeId] && edge.toNodeId !== nodeId) {
+					visited[edge.toNodeId] = true;
+					result.push(edge.toNodeId);
+				}
+				if (!seen[edge.toNodeId]) {
+					seen[edge.toNodeId] = true;
+					queue.push(edge.toNodeId);
+				}
+			}
+		}
+
+		return result;
+	}
+
+	private async prepareSidecarForSave(
+		expectedLoadSeq: number,
+		expectedWorkflowId: string
+	): Promise<LayoutSidecar | null> {
+		const MAX_PRUNE_ATTEMPTS = 8;
+		let lastPruneSource: string | null = null;
+		let lastPruneInput: LayoutSidecar | null = null;
+		let lastPrunedLayout: LayoutSidecar | null = null;
+
+		for (let attempt = 0; attempt < MAX_PRUNE_ATTEMPTS; attempt++) {
+			const sourceSnapshot = this.lispSource;
+			const sidecarSnapshot = this.layoutSidecar;
+			const normalizedSnapshot = normalizeLayoutSidecar(sidecarSnapshot);
+			try {
+				const pruned = await pruneLispLayoutSidecar(sourceSnapshot, normalizedSnapshot);
+				if (expectedLoadSeq !== this.loadSeq || expectedWorkflowId !== this.workflowId) {
+					return null;
+				}
+				if (pruned.success) {
+					lastPruneSource = sourceSnapshot;
+					lastPruneInput = normalizedSnapshot;
+					lastPrunedLayout = normalizeLayoutSidecar(pruned.layout);
+				}
+				if (this.lispSource === sourceSnapshot && this.layoutSidecar === sidecarSnapshot) {
+					const nextSidecar = pruned.success
+						? normalizeLayoutSidecar(pruned.layout)
+						: normalizedSnapshot;
+					if (pruned.success) {
+						this.layoutSidecar = nextSidecar;
+					}
+					return nextSidecar;
+				}
+			} catch {
+				if (expectedLoadSeq !== this.loadSeq || expectedWorkflowId !== this.workflowId) {
+					return null;
+				}
+				if (this.lispSource === sourceSnapshot && this.layoutSidecar === sidecarSnapshot) {
+					return normalizedSnapshot;
+				}
+			}
+		}
+
+		if (expectedLoadSeq !== this.loadSeq || expectedWorkflowId !== this.workflowId) {
+			return null;
+		}
+
+		const latest = normalizeLayoutSidecar(this.layoutSidecar);
+		if (lastPruneSource === this.lispSource && lastPruneInput && lastPrunedLayout) {
+			const prunedNodes = lastPrunedLayout.nodes;
+			const removedKeys: Record<string, true> = {};
+			for (const k of Object.keys(lastPruneInput.nodes)) {
+				if (!(k in prunedNodes)) {
+					removedKeys[k] = true;
+				}
+			}
+			const mergedNodes: LayoutSidecar['nodes'] = {};
+			for (const [k, v] of Object.entries(latest.nodes)) {
+				if (!removedKeys[k]) {
+					mergedNodes[k] = v;
+				}
+			}
+			const merged = normalizeLayoutSidecar({ ...latest, nodes: mergedNodes });
+			this.layoutSidecar = merged;
+			return merged;
+		}
+
+		const finalSource = this.lispSource;
+		const finalSidecarSnapshot = this.layoutSidecar;
+		const finalNormalized = latest;
+		try {
+			const [finalPruned, finalValidated] = await Promise.all([
+				pruneLispLayoutSidecar(finalSource, finalNormalized).catch(() => null),
+				validateLispWorkflow(finalSource, finalNormalized, this.projectionOptions()).catch(
+					() => null
+				)
+			]);
+			if (expectedLoadSeq !== this.loadSeq || expectedWorkflowId !== this.workflowId) {
+				return null;
+			}
+			const currentSource = this.lispSource;
+			let postAwaitLatest = normalizeLayoutSidecar(this.layoutSidecar);
+			if (currentSource === finalSource && this.layoutSidecar === finalSidecarSnapshot) {
+				if (finalPruned?.success) {
+					const chosen = normalizeLayoutSidecar(finalPruned.layout);
+					this.layoutSidecar = chosen;
+					return chosen;
+				}
+				if (finalValidated?.success && finalValidated.flowGraph) {
+					const liveNodeIds = this.collectLiveNodeIds(finalValidated.flowGraph);
+					const filteredNodes: LayoutSidecar['nodes'] = {};
+					for (const [k, v] of Object.entries(postAwaitLatest.nodes)) {
+						if (liveNodeIds[k]) {
+							filteredNodes[k] = v;
+						}
+					}
+					const chosen = normalizeLayoutSidecar({ ...postAwaitLatest, nodes: filteredNodes });
+					this.layoutSidecar = chosen;
+					return chosen;
+				}
+				return postAwaitLatest;
+			}
+
+			let fg: FlowGraphView | null =
+				currentSource === finalSource && finalValidated?.success && finalValidated.flowGraph
+					? finalValidated.flowGraph
+					: null;
+			let lastRevalidatedFg: FlowGraphView | null = fg;
+			for (let retry = 0; retry < MAX_PRUNE_ATTEMPTS && !fg; retry++) {
+				const checkedSource = this.lispSource;
+				const revalidated = await validateLispWorkflow(
+					checkedSource,
+					postAwaitLatest,
+					this.projectionOptions()
+				).catch(() => null);
+				if (expectedLoadSeq !== this.loadSeq || expectedWorkflowId !== this.workflowId) {
+					return null;
+				}
+				postAwaitLatest = normalizeLayoutSidecar(this.layoutSidecar);
+				if (revalidated?.success && revalidated.flowGraph) {
+					lastRevalidatedFg = revalidated.flowGraph;
+					if (this.lispSource === checkedSource) {
+						fg = revalidated.flowGraph;
+					}
+				}
+			}
+			const pruneGraph = fg ?? this.flowGraph ?? lastRevalidatedFg ?? this.lastValidFlowGraph;
+			if (pruneGraph) {
+				const liveNodeIds = this.collectLiveNodeIds(pruneGraph);
+				const filteredNodes: LayoutSidecar['nodes'] = {};
+				for (const [k, v] of Object.entries(postAwaitLatest.nodes)) {
+					if (liveNodeIds[k]) {
+						filteredNodes[k] = v;
+					}
+				}
+				const filtered = normalizeLayoutSidecar({ ...postAwaitLatest, nodes: filteredNodes });
+				this.layoutSidecar = filtered;
+				return filtered;
+			}
+			return postAwaitLatest;
+		} catch {
+			if (expectedLoadSeq !== this.loadSeq || expectedWorkflowId !== this.workflowId) {
+				return null;
+			}
+			return normalizeLayoutSidecar(this.layoutSidecar);
+		}
+	}
+
+	/**
+	 * PUT the source against `sourceBase`. On success the saved version becomes the new base;
+	 * on 409 source_conflict, `conflict` holds what is stored now and nothing is overwritten.
+	 */
+	private async writeSource(
+		targetWorkflowId: string,
+		expectedLoadSeq: number,
+		sidecarToSave: LayoutSidecar
+	): Promise<SaveSourceResult | null> {
+		if (!(await this.pinLiveVersion(targetWorkflowId, expectedLoadSeq))) return null;
+		const sentSource = this.lispSource;
+		const sentSidecar = this.layoutSidecar;
+		let res: SaveSourceResult;
+		try {
+			res = await core.saveWorkflowSource(targetWorkflowId, {
+				source: sentSource,
+				base: this.sourceBase,
+				layoutSidecar: sidecarToSave
+			});
+		} catch (err) {
+			const current = sourceConflictOf(err);
+			if (current && expectedLoadSeq === this.loadSeq && targetWorkflowId === this.workflowId) {
+				this.conflict = current;
+				this.lastError = `Version ${current.version} was saved by someone else since you opened it. Load theirs, or overwrite it with yours.`;
+				return null;
+			}
+			throw err;
+		}
+		if (expectedLoadSeq !== this.loadSeq || targetWorkflowId !== this.workflowId) {
+			return null;
+		}
+		this.sourceBase = { version: res.version, checksum: res.checksum };
+		this.conflict = null;
+		this.applyMonotonicVersion(res.version);
+		if (res.createdVersion) void this.refreshPublishedVersion(targetWorkflowId, expectedLoadSeq);
+		if (this.lispSource === sentSource && this.layoutSidecar === sentSidecar) {
+			this.dirty = false;
+			this.justSaved = true;
+		}
+		return res;
+	}
+
+	/**
+	 * Before the first write with no draft yet, make the live version explicitly current, so the
+	 * write makes a new version (the draft) instead of changing what new runs get. Older
+	 * workflows have no current version set and the server follows the latest until it is.
+	 */
+	private async pinLiveVersion(workflowId: string, expectedLoadSeq: number): Promise<boolean> {
+		const live = this.publishedVersion;
+		if (live === null || live !== this.version || live < 1) return true;
+		try {
+			await core.setCurrentVersion(workflowId, live);
+		} catch (err) {
+			if (expectedLoadSeq === this.loadSeq && workflowId === this.workflowId) {
+				this.lastError = `Could not keep version ${live} live while you edit, so nothing was saved: ${errorMessage(err)}`;
+			}
+			return false;
+		}
+		return expectedLoadSeq === this.loadSeq && workflowId === this.workflowId;
+	}
+
+	// ------------------------------------------------------------------ draft, autosave, publish
+
+	private autosaveTimer: ReturnType<typeof setTimeout> | null = null;
+	private inflightSave: Promise<SaveSourceResult | null> | null = null;
+
+	/** An edit to the source or steps: mark dirty and save the draft a moment later. */
+	private markEdited(): void {
+		this.dirty = true;
+		this.justSaved = false;
+		this.scheduleAutosave();
+	}
+
+	/** (Re)start the autosave countdown. */
+	scheduleAutosave(): void {
+		this.cancelAutosave();
+		if (!this.autosaveEnabled || !this.workflowId) return;
+		this.autosaveTimer = setTimeout(() => {
+			this.autosaveTimer = null;
+			void this.autosave();
+		}, this.autosaveDelayMs);
+	}
+
+	cancelAutosave(): void {
+		if (this.autosaveTimer !== null) {
+			clearTimeout(this.autosaveTimer);
+			this.autosaveTimer = null;
+		}
+	}
+
+	/** True while an autosave is waiting to fire. */
+	get autosavePending(): boolean {
+		return this.autosaveTimer !== null;
+	}
+
+	/** Errors keep the draft unsaved (the header says so); a conflict waits for the person. */
+	private async autosave(): Promise<void> {
+		if (!this.dirty || this.conflict || this.publishing) return;
+		if (this.saving || this.compiling) {
+			this.scheduleAutosave();
+			return;
+		}
+		if (this.hasErrorDiagnostics) return;
+		await this.save();
+	}
+
+	/** Save now (Cmd/Ctrl+S, or leaving the editor): same rules as autosave, without the wait. */
+	async saveNow(): Promise<SaveSourceResult | null> {
+		this.cancelAutosave();
+		if (this.inflightSave) await this.inflightSave;
+		if (!this.dirty || this.conflict || this.hasErrorDiagnostics) return null;
+		return this.save();
+	}
+
+	/** Make the draft live: save what is unsaved, compile it, then set it current. */
+	async publish(): Promise<boolean> {
+		if (this.publishing || !this.workflowId) return false;
+		if (this.hasErrorDiagnostics) {
+			this.lastError = 'Fix the problems before publishing.';
+			return false;
+		}
+		const loadSeq = this.loadSeq;
+		const workflowId = this.workflowId;
+		this.publishing = true;
+		this.cancelAutosave();
+		try {
+			if (this.inflightSave) await this.inflightSave;
+			if (loadSeq !== this.loadSeq || workflowId !== this.workflowId) return false;
+			if (this.dirty) {
+				const saved = await this.save();
+				if (!saved || this.dirty) return false;
+			}
+			if (this.conflict) return false;
+			const compiled = await this.compile();
+			if (!compiled || compiled.success === false) return false;
+			if (loadSeq !== this.loadSeq || workflowId !== this.workflowId) return false;
+			const version = this.version;
+			await core.setCurrentVersion(workflowId, version);
+			if (loadSeq !== this.loadSeq || workflowId !== this.workflowId) return false;
+			this.publishedVersion = version;
+			this.liveSource = this.lispSource;
+			this.liveSidecar = normalizeLayoutSidecar(this.layoutSidecar);
+			return true;
+		} catch (err) {
+			if (loadSeq === this.loadSeq && workflowId === this.workflowId) {
+				this.lastError = errorMessage(err);
+			}
+			return false;
+		} finally {
+			if (loadSeq === this.loadSeq && workflowId === this.workflowId) {
+				this.publishing = false;
+			}
+		}
+	}
+
+	/**
+	 * Return to the live version: its source is saved over the draft (against the base), and
+	 * undo starts over. Unsaved edits with no draft on the server are simply dropped.
+	 */
+	async discardDraft(): Promise<boolean> {
+		if (this.publishing || !this.workflowId) return false;
+		const loadSeq = this.loadSeq;
+		const workflowId = this.workflowId;
+		this.cancelAutosave();
+		if (this.inflightSave) await this.inflightSave;
+		if (loadSeq !== this.loadSeq || workflowId !== this.workflowId) return false;
+		let liveSource = this.liveSource;
+		let liveSidecar = this.liveSidecar;
+		if (liveSource === null && this.publishedVersion !== null) {
+			const live = await core
+				.workflowSource(workflowId, { version: this.publishedVersion, includeSidecar: true })
+				.catch((err: unknown) => {
+					this.lastError = errorMessage(err);
+					return null;
+				});
+			if (!live || loadSeq !== this.loadSeq || workflowId !== this.workflowId) return false;
+			liveSource = this.liveSource = live.source;
+			liveSidecar = this.liveSidecar = normalizeLayoutSidecar(live.layoutSidecarJson);
+		}
+		if (liveSource === null) return false;
+
+		this.pushUndoSnapshot();
+		this.sourceSeq += 1;
+		this.lispSource = liveSource;
+		if (liveSidecar) this.layoutSidecar = normalizeLayoutSidecar(liveSidecar);
+		this.lastError = null;
+		this.dirty = true;
+		await this.reproject(this.lispSource, this.layoutSidecar);
+		if (loadSeq !== this.loadSeq || workflowId !== this.workflowId) return false;
+
+		if (this.isDraft) {
+			const res = await this.save();
+			if (!res) return false;
+		} else {
+			this.dirty = false;
+		}
+		this.undoStack = [];
+		this.redoStack = [];
+		return true;
+	}
+
+	/** A new version may or may not be live (the server's current may follow the latest). */
+	private async refreshPublishedVersion(workflowId: string, expectedLoadSeq: number) {
+		const stored = await readStoredSource(workflowId).catch(() => null);
+		if (stored && expectedLoadSeq === this.loadSeq && workflowId === this.workflowId) {
+			this.publishedVersion = stored.currentVersion;
+		}
+	}
+
+	/** Editing a version newer than the live one: new runs still get the live version. */
+	get isDraft(): boolean {
+		return this.publishedVersion !== null && this.publishedVersion < this.version;
+	}
+
+	/** Resolve a save conflict by taking the stored source; Undo brings yours back. */
+	async takeTheirs(): Promise<void> {
+		const current = this.conflict;
+		if (!current) return;
+		this.cancelAutosave();
+		this.pushUndoSnapshot();
+		this.conflict = null;
+		this.lastError = null;
+		this.sourceBase = { version: current.version, checksum: current.checksum };
+		this.sourceSeq += 1;
+		this.lispSource = current.source;
+		this.version = current.version;
+		this.dirty = false;
+		await this.reproject(this.lispSource, this.layoutSidecar);
+	}
+
+	/** Resolve a save conflict by writing your source over the stored one. */
+	async overwrite(): Promise<SaveSourceResult | null> {
+		const current = this.conflict;
+		if (!current) return null;
+		this.sourceBase = { version: current.version, checksum: current.checksum };
+		this.conflict = null;
+		return this.save();
+	}
+
+	async save(): Promise<SaveSourceResult | null> {
+		if (this.saving || this.compiling || !this.workflowId) return null;
+		this.cancelAutosave();
+		const run = this.runSave();
+		this.inflightSave = run;
+		try {
+			return await run;
+		} finally {
+			if (this.inflightSave === run) this.inflightSave = null;
+		}
+	}
+
+	private async runSave(): Promise<SaveSourceResult | null> {
+		this.saving = true;
+		this.lastError = null;
+		const saveLoadSeq = this.loadSeq;
+		const targetWorkflowId = this.workflowId;
+		try {
+			const sidecarToSave = await this.prepareSidecarForSave(saveLoadSeq, targetWorkflowId);
+			if (!sidecarToSave || saveLoadSeq !== this.loadSeq || targetWorkflowId !== this.workflowId) {
+				return null;
+			}
+			return await this.writeSource(targetWorkflowId, saveLoadSeq, sidecarToSave);
+		} catch (err) {
+			if (saveLoadSeq === this.loadSeq && targetWorkflowId === this.workflowId) {
+				this.lastError = errorMessage(err);
+			}
+			return null;
+		} finally {
+			if (saveLoadSeq === this.loadSeq && targetWorkflowId === this.workflowId) {
+				this.saving = false;
+			}
+		}
+	}
+
+	async compile(): Promise<CompileWorkflowResult | null> {
+		if (this.compiling || this.saving || !this.workflowId) return null;
+		this.compiling = true;
+		this.lastError = null;
+		const compileLoadSeq = this.loadSeq;
+		const targetWorkflowId = this.workflowId;
+		try {
+			if (this.dirty) {
+				this.cancelAutosave();
+				const sidecarToSave = await this.prepareSidecarForSave(compileLoadSeq, targetWorkflowId);
+				if (
+					!sidecarToSave ||
+					compileLoadSeq !== this.loadSeq ||
+					targetWorkflowId !== this.workflowId
+				) {
+					return null;
+				}
+				const saved = await this.writeSource(targetWorkflowId, compileLoadSeq, sidecarToSave);
+				if (!saved) return null;
+			}
+			const compileRes = await core.compileWorkflow(targetWorkflowId, this.version);
+			if (compileLoadSeq !== this.loadSeq || targetWorkflowId !== this.workflowId) {
+				return null;
+			}
+			if (compileRes.success === false) {
+				this.lastError = compileRes.error ?? compileRes.message ?? 'Compile failed';
+			}
+			return compileRes;
+		} catch (err) {
+			if (compileLoadSeq === this.loadSeq && targetWorkflowId === this.workflowId) {
+				this.lastError = errorMessage(err);
+			}
+			return null;
+		} finally {
+			if (compileLoadSeq === this.loadSeq && targetWorkflowId === this.workflowId) {
+				this.compiling = false;
+			}
+		}
+	}
+
+	async run(inputs?: {
+		data?: Record<string, unknown>;
+		variables?: Record<string, unknown>;
+		debug?: boolean;
+		runLabel?: string;
+	}): Promise<string | null> {
+		if (this.running || !this.workflowId) return null;
+		this.running = true;
+		this.lastError = null;
+		const runLoadSeq = this.loadSeq;
+		const targetWorkflowId = this.workflowId;
+		try {
+			const payload: ExecuteWorkflowPayload = {
+				inputs: {
+					data: inputs?.data ?? {},
+					variables: inputs?.variables ?? {}
+				},
+				...(inputs?.debug !== undefined ? { debug: inputs.debug } : {}),
+				...(inputs?.runLabel !== undefined ? { runLabel: inputs.runLabel } : {})
+			};
+			const res = await core.executeWorkflow(targetWorkflowId, payload, this.version);
+			if (runLoadSeq !== this.loadSeq || targetWorkflowId !== this.workflowId) {
+				return null;
+			}
+			this.freshlyStartedRunId = res.instanceId;
+			this.activeRunId = res.instanceId;
+			return res.instanceId;
+		} catch (err) {
+			if (runLoadSeq === this.loadSeq && targetWorkflowId === this.workflowId) {
+				this.lastError = errorMessage(err);
+			}
+			return null;
+		} finally {
+			if (runLoadSeq === this.loadSeq && targetWorkflowId === this.workflowId) {
+				this.running = false;
+			}
+		}
+	}
+}
+
+/** The latest stored source, or null when the workflow has none yet (404). */
+async function readStoredSource(workflowId: string): Promise<WorkflowSource | null> {
+	try {
+		return await core.workflowSource(workflowId, { includeSidecar: true });
+	} catch (err) {
+		if (err instanceof ApiRequestError && err.status === 404) return null;
+		throw err;
+	}
+}
+
+export function createStudioStore(store = new LispStudioState()): LispStudioState {
+	setContext(STUDIO_CONTEXT_KEY, store);
+	return store;
+}
+
+export function useStudioStore(): LispStudioState {
+	return getContext<LispStudioState>(STUDIO_CONTEXT_KEY);
+}

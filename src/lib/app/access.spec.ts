@@ -1,0 +1,121 @@
+import { describe, expect, it } from 'vitest';
+import {
+	can,
+	canManageWorkspace,
+	chooseWorkspace,
+	isCompatibleServer,
+	safePath,
+	withTenant
+} from './access';
+import { resolveConfig } from './config';
+
+describe('the workspace in API paths (13, 0.3)', () => {
+	it('goes after the area for runtime, onboarding and live', () => {
+		expect(withTenant('/api/runtime/workflows', 'org_abc', false)).toBe(
+			'/api/runtime/org_abc/workflows'
+		);
+		expect(withTenant('/api/onboarding/setup', 'org_abc', false)).toBe(
+			'/api/onboarding/org_abc/setup'
+		);
+		expect(withTenant('/api/live/stream', 'org_abc', false)).toBe('/api/live/org_abc/stream');
+	});
+	it('is left out for a single-tenant server, without a tenant, and for anything that is not a tenant id', () => {
+		expect(withTenant('/api/runtime/workflows', 'org_abc', true)).toBe('/api/runtime/workflows');
+		expect(withTenant('/api/runtime/workflows', null, false)).toBe('/api/runtime/workflows');
+		expect(withTenant('/api/runtime/workflows', '../admin', false)).toBe('/api/runtime/workflows');
+		expect(withTenant('/health', 'org_abc', false)).toBe('/health');
+	});
+});
+
+describe('choosing a workspace (13, 0.4)', () => {
+	const t = (id: string) => ({ id, role: 'owner' });
+	it('opens the only one, asks among several, and says when there is none', () => {
+		expect(chooseWorkspace([t('a')], null)).toEqual({ kind: 'open', id: 'a' });
+		expect(chooseWorkspace([t('a'), t('b')], null)).toMatchObject({ kind: 'pick' });
+		expect(chooseWorkspace([], null)).toEqual({ kind: 'none' });
+	});
+	it('reopens the one chosen before, if it is still allowed', () => {
+		expect(chooseWorkspace([t('a'), t('b')], 'b')).toEqual({ kind: 'open', id: 'b' });
+		expect(chooseWorkspace([t('a'), t('b')], 'gone')).toMatchObject({ kind: 'pick' });
+	});
+});
+
+describe('permissions (13, 0.5)', () => {
+	it('hide nothing when the server reports none', () => {
+		expect(can(null, 'workflow:create')).toBe(true);
+		expect(can({ permissions: {} }, 'workflow:execute')).toBe(true);
+	});
+	it('show only what is granted', () => {
+		const viewer = { permissions: { 'workflow:read': 'allow' as const } };
+		expect(can(viewer, 'workflow:read')).toBe(true);
+		expect(can(viewer, 'workflow:create')).toBe(false);
+	});
+	it('keep user management hidden unless granted explicitly', () => {
+		expect(can(null, 'user_management:access')).toBe(false);
+		expect(can({ permissions: {} }, 'user_management:access')).toBe(false);
+		expect(
+			can({ permissions: { 'user_management:access': 'allow' } }, 'user_management:access')
+		).toBe(true);
+	});
+	it('allows workspace management when permission enforcement is off, and enforces otherwise', () => {
+		expect(canManageWorkspace(null)).toBe(true);
+		expect(canManageWorkspace({ permissions: {}, role: null })).toBe(true);
+		expect(canManageWorkspace({ permissions: { 'workflow:read': 'allow' }, role: 'viewer' })).toBe(
+			false
+		);
+		expect(canManageWorkspace({ permissions: { 'workflow:read': 'allow' }, role: 'admin' })).toBe(
+			true
+		);
+		expect(
+			canManageWorkspace({
+				permissions: { 'user_management:access': 'allow' },
+				role: 'member'
+			})
+		).toBe(true);
+	});
+});
+
+describe('safe internal redirect paths (P0-22)', () => {
+	it('accepts same-origin relative paths and rejects open redirects', () => {
+		expect(safePath('/')).toBe('/');
+		expect(safePath('/s/finance?region=dach#top')).toBe('/s/finance?region=dach#top');
+		expect(safePath('//evil.com')).toBeNull();
+		expect(safePath('/\\evil.com')).toBeNull();
+		expect(safePath('https://evil.com')).toBeNull();
+		expect(safePath('/foo\nbar')).toBeNull();
+		expect(safePath(null)).toBeNull();
+		expect(safePath('')).toBeNull();
+	});
+});
+
+describe('console and server versions (13, 0.7)', () => {
+	it('fit within one minor of the same major', () => {
+		expect(isCompatibleServer('12.1.0', '12.0.4')).toBe(true);
+		expect(isCompatibleServer('12.1.0', '12.3.0')).toBe(false);
+		expect(isCompatibleServer('12.1.0', '13.1.0')).toBe(false);
+	});
+	it('say nothing for unreleased builds', () => {
+		expect(isCompatibleServer('dev', '12.0.0')).toBeNull();
+		expect(isCompatibleServer('12.0.0', undefined)).toBeNull();
+	});
+});
+
+describe('configuration (13, 0.1)', () => {
+	it('prefers the deployment over the build, and defaults to sign-in through the IdP', () => {
+		const c = resolveConfig(
+			{ oidcClientId: 'deployed' },
+			{ VITE_OIDC_CLIENT_ID: 'built', VITE_RUNTARA_VERSION: '12.0.0' },
+			false
+		);
+		expect(c.oidc.clientId).toBe('deployed');
+		expect(c.authMode).toBe('oidc');
+		expect(c.version).toBe('12.0.0');
+		expect(c.userManagementUrl).toBe('/ui/management/');
+	});
+	it('never signs in against the mock server', () => {
+		expect(resolveConfig({ authMode: 'oidc' }, {}, true)).toMatchObject({
+			authMode: 'local',
+			stripOrgId: true
+		});
+	});
+});

@@ -1,0 +1,302 @@
+<script lang="ts">
+	// The panel (spec 15, "Selecting and the panel"): one frame for every kind — the step's name
+	// and its kind in words, then the kind's sections in a fixed order, then what later steps
+	// can use. Edits apply as they are made; there is no Apply.
+	import type { RunDetail, RunStep } from '#lib/api/types.js';
+	import Button from '#lib/ui/Button.svelte';
+	import type { FlowGraphView, FlowNode, UiEdit } from '../types';
+	import { durationWords, kindWords, stepName } from '../words';
+	import AgentStepForm from './AgentStepForm.svelte';
+	import AiAgentForm from './AiAgentForm.svelte';
+	import BindingInspectorForm from './BindingInspectorForm.svelte';
+	import ControlStepForm from './ControlStepForm.svelte';
+	import DataFlowLineage from './DataFlowLineage.svelte';
+	import LaterStepsCanUse from './LaterStepsCanUse.svelte';
+	import NoteEditor from './NoteEditor.svelte';
+	import RunStepPanel from './RunStepPanel.svelte';
+	import { nextTargets, valueWords } from './panel-words';
+	import WorkflowConfigForm from './WorkflowConfigForm.svelte';
+
+	let {
+		flowGraph = null,
+		lispSource = '',
+		selectedNode = null,
+		readonly = false,
+		runSteps = null,
+		runId = null,
+		runDetail = null,
+		runReach = null,
+		onApplyEdit,
+		onSelectNode,
+		onOpenHelpers,
+		onTestStepInRepl,
+		onReplayFromStepInRepl
+	}: {
+		flowGraph: FlowGraphView | null;
+		lispSource: string;
+		selectedNode: FlowNode | null;
+		readonly?: boolean;
+		runSteps?: Record<string, RunStep> | Map<string, RunStep> | null;
+		/** A run is on the canvas (A run): the panel is read-only and shows that run. */
+		runId?: string | null;
+		runDetail?: RunDetail | null;
+		/** Node id → whether the run reached it. */
+		runReach?: Record<string, boolean> | null;
+		onApplyEdit: (edit: UiEdit) => Promise<boolean>;
+		onSelectNode: (nodeId: string) => void;
+		onOpenHelpers?: () => void;
+		onTestStepInRepl?: (nodeId: string) => void;
+		onReplayFromStepInRepl?: (nodeId: string, runtimeStepId?: string) => void;
+	} = $props();
+
+	const activeRunStep = $derived.by<RunStep | undefined>(() => {
+		if (!selectedNode || !runSteps) return undefined;
+		const read = (id: string): RunStep | undefined =>
+			runSteps instanceof Map ? runSteps.get(id) : runSteps[id];
+		if (selectedNode.runtimeStepId) {
+			const primary = read(selectedNode.runtimeStepId);
+			if (primary) return primary;
+		}
+		for (const altId of selectedNode.altRuntimeStepIds ?? []) {
+			const alt = read(altId);
+			if (alt) return alt;
+		}
+		return undefined;
+	});
+
+	const canTestInRepl = $derived(
+		Boolean(
+			onTestStepInRepl &&
+			selectedNode &&
+			selectedNode.kind !== 'Start' &&
+			selectedNode.kind !== 'Finish' &&
+			selectedNode.kind !== 'Merge'
+		)
+	);
+
+	const heading = $derived.by(() => {
+		if (!selectedNode) return '';
+		if (selectedNode.kind === 'Start') return flowGraph?.workflowName || 'Start';
+		return stepName(selectedNode);
+	});
+
+	const kindLine = $derived.by(() => {
+		if (!selectedNode) return '';
+		if (selectedNode.kind === 'Start') return 'Start · workflow settings';
+		if (selectedNode.kind === 'Finish') return 'Done · what the workflow returns';
+		return kindWords(selectedNode.kind);
+	});
+
+	const STATUS_WORDS: Record<string, string> = {
+		finished: 'Finished',
+		not_run: 'Not started',
+		completed: 'Finished',
+		succeeded: 'Finished',
+		success: 'Finished',
+		failed: 'Failed',
+		running: 'Running',
+		waiting: 'Waiting',
+		skipped: 'Skipped',
+		cancelled: 'Stopped',
+		pending: 'Not started'
+	};
+
+	const runLine = $derived.by(() => {
+		if (!activeRunStep) return '';
+		const status =
+			STATUS_WORDS[String(activeRunStep.status).toLowerCase()] ?? String(activeRunStep.status);
+		const took =
+			activeRunStep.durationMs !== null ? ` · took ${durationWords(activeRunStep.durationMs)}` : '';
+		return `In this run: ${status}${took}`;
+	});
+
+	const runError = $derived.by(() => {
+		const err = activeRunStep?.error;
+		if (err === null || err === undefined) return '';
+		if (typeof err === 'string') return err;
+		if (typeof err === 'object' && 'message' in (err as Record<string, unknown>)) {
+			return String((err as Record<string, unknown>).message);
+		}
+		return valueWords(err, 200);
+	});
+
+	const targets = $derived(selectedNode && flowGraph ? nextTargets(selectedNode, flowGraph) : []);
+</script>
+
+{#snippet next()}
+	{#if targets.length > 0}
+		<section class="border-b border-hairline px-4 py-3" aria-labelledby="panel-next-title">
+			<h3 id="panel-next-title" class="text-meta font-medium text-muted">Next</h3>
+			<ul class="mt-2 space-y-1">
+				{#each targets as t (`${t.way}:${t.id}`)}
+					<li class="text-support text-ink">
+						{#if t.way}<span class="text-secondary">{t.way} →</span>{/if}
+						<button
+							type="button"
+							class="text-left hover:text-link hover:underline"
+							onclick={() => onSelectNode(t.id)}
+						>
+							{t.label}
+						</button>
+					</li>
+				{/each}
+			</ul>
+		</section>
+	{/if}
+{/snippet}
+
+{#snippet more()}
+	{#if selectedNode}
+		{#if canTestInRepl || (activeRunStep && onReplayFromStepInRepl)}
+			<div class="flex flex-wrap gap-x-4 gap-y-1">
+				{#if canTestInRepl}
+					<button
+						type="button"
+						data-testid="inspector-try-step"
+						class="text-support text-link hover:text-link-hover"
+						onclick={() => onTestStepInRepl?.(selectedNode.id)}
+					>
+						Try this step
+					</button>
+				{/if}
+				{#if activeRunStep && onReplayFromStepInRepl}
+					<button
+						type="button"
+						data-testid="inspector-replay-step"
+						class="text-support text-link hover:text-link-hover"
+						onclick={() => onReplayFromStepInRepl?.(selectedNode.id, selectedNode.runtimeStepId)}
+					>
+						Try again with this run's values
+					</button>
+				{/if}
+			</div>
+		{/if}
+		{#if activeRunStep && activeRunStep.inputs !== undefined && activeRunStep.inputs !== null}
+			<div data-testid="inspector-run-inputs">
+				<div class="text-meta text-secondary">What it received in this run</div>
+				<p class="mt-0.5 text-meta break-words text-ink">{valueWords(activeRunStep.inputs, 400)}</p>
+			</div>
+		{/if}
+	{/if}
+{/snippet}
+
+<aside
+	aria-label="Inspector"
+	data-testid="studio-inspector"
+	class="flex h-full min-h-0 flex-col border-l border-hairline bg-white"
+>
+	{#if runId && flowGraph}
+		{#key selectedNode?.id ?? ''}
+			<RunStepPanel
+				{flowGraph}
+				node={selectedNode}
+				{runId}
+				run={runDetail}
+				runStep={activeRunStep}
+				reached={selectedNode ? (runReach?.[selectedNode.id] ?? true) : true}
+				onReplay={selectedNode && activeRunStep && onReplayFromStepInRepl
+					? () => onReplayFromStepInRepl?.(selectedNode.id, selectedNode.runtimeStepId)
+					: undefined}
+			/>
+		{/key}
+	{:else if selectedNode && flowGraph}
+		<header class="border-b border-hairline px-4 py-3" data-testid="inspector-heading">
+			<h2 class="truncate text-lead font-semibold text-ink" title={heading}>{heading}</h2>
+			<p class="text-support text-secondary">{kindLine}</p>
+			{#if runLine}
+				<p class="mt-1 text-meta text-muted" data-testid="inspector-run-line">{runLine}</p>
+			{/if}
+			{#if runError}
+				<p class="mt-1 text-meta text-failed-text" role="status">{runError}</p>
+			{/if}
+		</header>
+
+		<div class="min-h-0 flex-1 overflow-y-auto">
+			{#key selectedNode.detail.kind}
+				{#if selectedNode.detail.kind === 'start' || selectedNode.detail.kind === 'finish'}
+					<WorkflowConfigForm
+						node={selectedNode}
+						{flowGraph}
+						{readonly}
+						{onApplyEdit}
+						{next}
+						{more}
+					/>
+				{:else if selectedNode.detail.kind === 'binding'}
+					<BindingInspectorForm
+						node={selectedNode}
+						{flowGraph}
+						{lispSource}
+						{readonly}
+						{onApplyEdit}
+						{next}
+						{more}
+					/>
+				{:else if selectedNode.detail.kind === 'agent'}
+					<AgentStepForm node={selectedNode} {flowGraph} {readonly} {onApplyEdit} {next} {more} />
+				{:else if selectedNode.detail.kind === 'aiAgent'}
+					<AiAgentForm
+						node={selectedNode}
+						{flowGraph}
+						{lispSource}
+						{readonly}
+						{onApplyEdit}
+						{next}
+						{more}
+					/>
+				{:else if selectedNode.detail.kind === 'merge'}
+					<section class="border-b border-hairline px-4 py-3">
+						<p class="text-support text-secondary">
+							The paths split above meet again here, and the workflow carries on.
+						</p>
+					</section>
+					{@render next()}
+				{:else}
+					<ControlStepForm node={selectedNode} {flowGraph} {readonly} {onApplyEdit} {next} {more} />
+				{/if}
+			{/key}
+
+			{#if selectedNode.detail.kind !== 'merge' && selectedNode.detail.kind !== 'finish'}
+				<LaterStepsCanUse node={selectedNode} {flowGraph} runStep={activeRunStep} />
+			{/if}
+
+			{#if selectedNode.detail.kind !== 'merge'}
+				<DataFlowLineage node={selectedNode} {flowGraph} {onSelectNode} />
+			{/if}
+
+			{#if selectedNode.kind !== 'Merge'}
+				<div class="border-t border-hairline px-4 py-3">
+					<NoteEditor
+						nodeId={selectedNode.id}
+						note={selectedNode.kind === 'Start'
+							? (selectedNode.note ?? flowGraph.note)
+							: selectedNode.note}
+						{readonly}
+						{onApplyEdit}
+					/>
+				</div>
+			{/if}
+		</div>
+	{:else}
+		<div class="flex flex-1 flex-col justify-center gap-3 p-5 text-center">
+			<div class="text-support font-medium text-ink">
+				{flowGraph?.workflowName || 'Nothing selected'}
+			</div>
+			<p class="text-meta text-muted">
+				Select a step on the canvas to see what it does and change it.
+			</p>
+			{#if flowGraph}
+				<div class="flex flex-wrap justify-center gap-2 pt-1">
+					<Button type="button" variant="secondary" onclick={() => onSelectNode('start')}>
+						Workflow settings
+					</Button>
+					{#if onOpenHelpers}
+						<Button type="button" variant="secondary" onclick={onOpenHelpers}>
+							Helpers ({flowGraph.helpers?.length ?? 0})
+						</Button>
+					{/if}
+				</div>
+			{/if}
+		</div>
+	{/if}
+</aside>

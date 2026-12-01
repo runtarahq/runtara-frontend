@@ -1,0 +1,108 @@
+import '../../../routes/layout.css';
+import { page, userEvent } from 'vitest/browser';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { render } from 'vitest-browser-svelte';
+import { core } from '#lib/api/client.js';
+import type { ReplEvalResponse } from '#lib/api/types.js';
+import ReplDrawer from './ReplDrawer.svelte';
+import { ReplSessionState } from './repl.svelte';
+
+describe('ReplDrawer.svelte (Chromium browser)', () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	it('renders ARIA region, evaluates expressions, displays nil/timing/trace, and unmounts repl-error on recovery', async () => {
+		const session = new ReplSessionState();
+		session.open = true;
+
+		vi.spyOn(core, 'replEval').mockImplementation((req) => {
+			if (req.source === '(+ 10 32)') {
+				return Promise.resolve({
+					success: true,
+					value: 42,
+					trace: req.trace ? [{ kind: 'eval', stepId: 'repl', message: 'evaluated 42' }] : [],
+					compileMs: 5,
+					execMs: 2,
+					stdlibMode: 'linked'
+				} satisfies ReplEvalResponse);
+			}
+			if (req.source === '(wf/log :info "hi")') {
+				return Promise.resolve({
+					success: true,
+					value: null,
+					trace: req.trace ? [{ kind: 'log', stepId: 'log-1', message: 'hi' }] : [],
+					compileMs: 3,
+					execMs: 1,
+					stdlibMode: 'linked'
+				} satisfies ReplEvalResponse);
+			}
+			return Promise.resolve({
+				success: false,
+				error: 'Undefined symbol foo',
+				compileMs: 1,
+				execMs: 0,
+				stdlibMode: 'linked'
+			} satisfies ReplEvalResponse);
+		});
+
+		const screen = await render(ReplDrawer, { session });
+		const drawer = page.getByRole('region', { name: 'REPL' });
+		await expect.element(drawer).toBeVisible();
+		await expect.element(page.getByTestId('studio-repl-drawer')).toBeVisible();
+
+		// Evaluate button is not labeled "Run"
+		const evalBtn = page.getByTestId('repl-eval-btn');
+		await expect.element(evalBtn).toBeVisible();
+		expect(evalBtn.element().textContent?.trim()).not.toBe('Run');
+
+		// Trace switch defaults to checked
+		const traceSwitch = drawer.getByRole('switch', { name: 'Trace' });
+		await expect.element(traceSwitch).toHaveAttribute('aria-checked', 'true');
+
+		// Evaluate (+ 10 32)
+		const input = page.getByTestId('repl-input');
+		await userEvent.fill(input, '(+ 10 32)');
+		await userEvent.click(evalBtn);
+
+		await expect.element(page.getByTestId('repl-stdlib-badge')).toHaveTextContent('linked');
+		await expect.element(page.getByTestId('repl-result')).toHaveTextContent('42');
+		await expect
+			.poll(() => page.getByTestId('repl-timing').element().textContent ?? '')
+			.toContain('5ms');
+		await expect
+			.poll(() => page.getByTestId('repl-timing').element().textContent ?? '')
+			.toContain('2ms');
+		await expect
+			.poll(() => page.getByTestId('repl-trace').element().textContent ?? '')
+			.toContain('evaluated 42');
+		expect(screen.container.querySelector('[data-testid="repl-error"]')).toBeNull();
+
+		// Null result renders as nil
+		await userEvent.clear(input);
+		await userEvent.fill(input, '(wf/log :info "hi")');
+		await userEvent.click(evalBtn);
+		await expect.element(page.getByTestId('repl-result')).toHaveTextContent('nil');
+
+		// Error mounts repl-error with role="alert"
+		await userEvent.clear(input);
+		await userEvent.fill(input, 'foo');
+		await userEvent.click(evalBtn);
+		const alertEl = page.getByTestId('repl-error');
+		await expect.element(alertEl).toBeVisible();
+		await expect.element(alertEl).toHaveAttribute('role', 'alert');
+		await expect.element(alertEl).toHaveTextContent('Undefined symbol foo');
+
+		// Recovery unmounts repl-error completely
+		await userEvent.clear(input);
+		await userEvent.fill(input, '(+ 10 32)');
+		await userEvent.click(evalBtn);
+		await expect.element(page.getByTestId('repl-result')).toHaveTextContent('42');
+		expect(screen.container.querySelector('[data-testid="repl-error"]')).toBeNull();
+
+		// Reset clears result & error
+		await userEvent.click(page.getByTestId('repl-reset-btn'));
+		expect(screen.container.querySelector('[data-testid="repl-result"]')).toBeNull();
+		expect(screen.container.querySelector('[data-testid="repl-error"]')).toBeNull();
+	});
+});

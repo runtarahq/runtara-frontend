@@ -1,0 +1,470 @@
+import { page, userEvent } from 'vitest/browser';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { render } from 'vitest-browser-svelte';
+import { core, live as liveApi, onboarding } from '#lib/api/client.js';
+import type { SetupState } from '#lib/api/types.js';
+import { app, reloadSpaces } from '#lib/app/app.svelte.js';
+import { notices } from '#lib/app/notices.svelte.js';
+import { session } from '#lib/app/session.svelte.js';
+import { createLiveClient } from '#lib/live/live.js';
+import { installLiveClient } from '#lib/live/use-live.svelte.js';
+import SetupFlow from './SetupFlow.svelte';
+
+const mockGoto = vi.fn<(...args: unknown[]) => Promise<void>>();
+
+vi.mock('$app/navigation', () => ({
+	goto: (...args: unknown[]) => mockGoto(...args),
+	beforeNavigate: vi.fn()
+}));
+
+function makeSetup(overrides: Partial<SetupState> = {}): SetupState {
+	return {
+		page: 1,
+		areas: [],
+		somethingElse: '',
+		company: { name: '', description: '' },
+		structure: null,
+		invitations: [],
+		finished: false,
+		...overrides
+	};
+}
+
+describe('SetupFlow (7-page onboarding)', () => {
+	let liveClient: ReturnType<typeof createLiveClient>;
+
+	beforeEach(() => {
+		vi.restoreAllMocks();
+		mockGoto.mockReset();
+		mockGoto.mockResolvedValue(undefined);
+		notices.length = 0;
+		vi.spyOn(liveApi, 'setTopics').mockResolvedValue({
+			data: { topics: [], cursor: '1' },
+			cursor: '1'
+		});
+		liveClient = createLiveClient({ fetch: () => new Promise(() => {}) });
+		installLiveClient(liveClient);
+		liveClient.manager.handleReady({ clientId: 'c1', cursor: '1', resumed: false, topics: [] });
+		session.entitlements = {
+			tenantId: 't1',
+			pricingTier: 'pro',
+			features: { mcp: true, api: true, database: true },
+			agents: [],
+			limits: {}
+		};
+		session.me = {
+			org_id: 't1',
+			tenant_slug: 'acme',
+			user_id: 'u1',
+			email: 'owner@acme.example',
+			name: 'Owner',
+			role: 'owner',
+			scope: 'full',
+			permissions: {}
+		};
+		app.workspace = {
+			tenantId: 't1',
+			name: 'Workspace',
+			description: '',
+			topSpaceId: 'sp_top',
+			timeZone: 'Europe/Berlin',
+			host: 'https://acme.runtara.com',
+			me: { id: 'u1', name: 'Owner', initials: 'OW', teamIds: [] }
+		};
+		app.setup = makeSetup();
+		vi.spyOn(core, 'spaces').mockResolvedValue({
+			data: {
+				spaces: [
+					{
+						id: 'sp_top',
+						name: 'Acme',
+						slug: 'acme',
+						parentId: null,
+						dimensionId: null,
+						path: [],
+						icon: null,
+						createdAt: '2026-11-27T00:00:00Z'
+					},
+					{
+						id: 'sp_ops',
+						name: 'Operations',
+						slug: 'operations',
+						parentId: 'sp_top',
+						dimensionId: 'dim_fn',
+						path: [],
+						icon: null,
+						createdAt: '2026-11-27T00:00:00Z'
+					}
+				],
+				dimensions: [
+					{
+						id: 'dim_fn',
+						key: 'function',
+						name: 'Function',
+						noun: 'team',
+						noneLabel: 'No function',
+						position: 0
+					}
+				]
+			},
+			cursor: '1'
+		});
+		vi.spyOn(onboarding, 'patchSetup').mockImplementation((patch) => {
+			const next = { ...app.setup!, ...patch };
+			app.setup = next;
+			return Promise.resolve({ data: next, cursor: '2' });
+		});
+		vi.spyOn(onboarding, 'aiTool').mockResolvedValue({
+			data: {
+				tool: null,
+				status: 'none',
+				mcpAddress: 'https://acme.runtara.com/mcp',
+				connectedAt: null
+			},
+			cursor: '2'
+		});
+	});
+
+	afterEach(() => {
+		liveClient.stop();
+	});
+
+	it('renders 7-bar progressbar, 2-line heading reservation, and focuses heading on go()', async () => {
+		const screen = await render(SetupFlow, { startPage: 1, back: null });
+		const bar = screen.getByRole('progressbar', { name: 'Setup' });
+		await expect.element(bar).toHaveAttribute('aria-valuemax', '7');
+
+		const heading1 = screen.getByRole('heading', { level: 1 });
+		expect(heading1.element().classList.contains('min-h-two-lines')).toBe(true);
+
+		await screen.getByTestId('setup-primary').click();
+		const heading2 = screen.getByRole('heading', { level: 1, name: 'What you can count on.' });
+		await expect.element(heading2).toBeVisible();
+		await expect.poll(() => document.activeElement).toBe(heading2.element());
+	});
+
+	it('Page 3 requires company name, updates "What does <name> do?" live, and patches setup + workspace', async () => {
+		app.setup = makeSetup({ page: 3 });
+		const screen = await render(SetupFlow, { startPage: 3, back: null });
+
+		const primary = screen.getByTestId('setup-primary');
+		await expect.element(primary).toBeDisabled();
+		await expect.element(primary).toHaveTextContent('Name your company');
+		await expect.element(page.getByText('What does your company do?')).toBeVisible();
+
+		await screen.getByTestId('company-name').fill('Acme');
+		await expect.element(page.getByText('What does Acme do?')).toBeVisible();
+		await expect.element(primary).toBeEnabled();
+		await expect.element(primary).toHaveTextContent('Next');
+
+		await screen.getByTestId('company-description').fill('Outdoor gear across DACH.');
+		await primary.click();
+
+		expect(onboarding.patchSetup).toHaveBeenCalledWith({
+			page: 4,
+			company: { name: 'Acme', description: 'Outdoor gear across DACH.' }
+		});
+		await expect
+			.element(screen.getByRole('heading', { name: 'How is your work organised?' }))
+			.toBeVisible();
+		expect(app.workspace?.name).toBe('Acme');
+		expect(app.workspace?.description).toBe('Outdoor gear across DACH.');
+	});
+
+	it('Page 4 supports radiogroup Arrow navigation and Start clean skips Page 5 to Page 6', async () => {
+		await reloadSpaces();
+		vi.spyOn(onboarding, 'createOrganisation').mockResolvedValue({
+			data: { spaces: [], dimensions: [] },
+			cursor: '3'
+		});
+		app.setup = makeSetup({ page: 4, company: { name: 'Acme', description: '' } });
+		const screen = await render(SetupFlow, { startPage: 4, back: null });
+
+		const firstRadio = screen.getByTestId('structure-team');
+		await expect.element(firstRadio).toHaveAttribute('tabindex', '0');
+		firstRadio.element().focus();
+		await userEvent.keyboard('{End}');
+		const cleanRadio = screen.getByTestId('structure-clean');
+		await expect.poll(() => document.activeElement).toBe(cleanRadio.element());
+
+		await cleanRadio.click();
+		await expect.element(screen.getByRole('heading', { name: 'Invite your team.' })).toBeVisible();
+		await expect.element(screen.getByTestId('setup-invite-space')).not.toBeInTheDocument();
+	});
+
+	it('Page 6 validates emails, keeps invalid/duplicate in box, supports remove & Later', async () => {
+		await reloadSpaces();
+		app.setup = makeSetup({
+			page: 6,
+			company: { name: 'Acme', description: '' },
+			structure: 'team'
+		});
+		const screen = await render(SetupFlow, { startPage: 6, back: null });
+
+		await expect
+			.element(screen.getByTestId('setup-primary'))
+			.toHaveTextContent('Add someone first');
+		await expect.element(screen.getByTestId('setup-primary')).toBeDisabled();
+		await expect.element(screen.getByTestId('setup-invite-space')).toBeVisible();
+
+		await screen.getByTestId('setup-invite-emails').fill('mia@acme.example, not-an-email');
+		await screen.getByTestId('setup-invite-add').click();
+
+		await expect.element(page.getByText('not-an-email is not an email address.')).toBeVisible();
+		await expect.element(screen.getByTestId('setup-invite-emails')).toHaveValue('not-an-email');
+		await expect.element(screen.getByText('READY TO SEND · 1')).toBeVisible();
+		await expect
+			.element(screen.getByTestId('setup-primary'))
+			.toHaveTextContent('Next · 1 invitation');
+
+		await screen.getByTestId('setup-invite-emails').fill('mia@acme.example');
+		await screen.getByTestId('setup-invite-add').click();
+		await expect.element(page.getByText('mia@acme.example is already on the list.')).toBeVisible();
+
+		await screen.getByRole('button', { name: 'Remove mia@acme.example' }).click();
+		await expect
+			.element(screen.getByTestId('setup-primary'))
+			.toHaveTextContent('Add someone first');
+
+		await screen.getByTestId('setup-invite-emails').fill('jonas@acme.example');
+		await screen.getByTestId('setup-invite-add').click();
+		await expect.element(screen.getByText('READY TO SEND · 1')).toBeVisible();
+
+		await screen.getByTestId('setup-later').click();
+		expect(onboarding.patchSetup).toHaveBeenCalledWith({ page: 7, invitations: [] });
+		await expect
+			.element(screen.getByRole('heading', { name: 'Connect your favourite AI tool.' }))
+			.toBeVisible();
+	});
+
+	it('Page 7 shows invite banner, hides primary CTA when MCP disabled, and warns on skipped invites', async () => {
+		vi.spyOn(onboarding, 'aiTool').mockResolvedValue({
+			data: {
+				tool: null,
+				status: 'none',
+				mcpAddress: 'https://acme.runtara.com/mcp',
+				connectedAt: null
+			},
+			cursor: '4'
+		});
+		vi.spyOn(onboarding, 'finishSetup').mockResolvedValue({
+			data: makeSetup({
+				page: 7,
+				finished: true,
+				invited: 1,
+				skipped: [{ email: 'bad@acme.example', reason: 'member' }]
+			}),
+			cursor: '5'
+		});
+		app.setup = makeSetup({
+			page: 7,
+			invitations: [
+				{ email: 'a@acme.example', role: 'member', spaceId: null },
+				{ email: 'b@acme.example', role: 'viewer', spaceId: null }
+			]
+		});
+		const screen = await render(SetupFlow, { startPage: 7, back: null });
+
+		await expect
+			.element(screen.getByTestId('setup-invite-banner'))
+			.toHaveTextContent('Your 2 invitations go out when you leave this page.');
+		await expect.element(screen.getByTestId('setup-primary')).toBeVisible();
+
+		// Disable MCP entitlement: primary button hides, Later & Back remain.
+		session.entitlements = {
+			...session.entitlements!,
+			features: { mcp: false, api: true, database: true }
+		};
+		await expect.element(screen.getByTestId('mcp-disabled')).toBeVisible();
+		await expect.element(screen.getByTestId('setup-primary')).not.toBeInTheDocument();
+
+		await screen.getByTestId('setup-later').click();
+		expect(onboarding.finishSetup).toHaveBeenCalledTimes(1);
+		expect(notices.some((n) => n.tone === 'warning' && n.text?.includes('bad@acme.example'))).toBe(
+			true
+		);
+		expect(mockGoto).toHaveBeenCalledWith('/');
+	});
+
+	it('Page 6 preserves typed valid emails in setup-invite-emails when patchSetup rejects', async () => {
+		await reloadSpaces();
+		app.setup = makeSetup({
+			page: 6,
+			company: { name: 'Acme', description: '' },
+			structure: 'team'
+		});
+		vi.spyOn(onboarding, 'patchSetup').mockRejectedValueOnce(new Error('Network error'));
+
+		const screen = await render(SetupFlow, { startPage: 6, back: null });
+		const input = screen.getByTestId('setup-invite-emails');
+		await input.fill('valid@acme.example, bad-email');
+		await screen.getByTestId('setup-invite-add').click();
+
+		await expect.element(screen.getByRole('alert').first()).toBeVisible();
+		await expect.element(input).toHaveValue('valid@acme.example, bad-email');
+		await expect.element(screen.getByTestId('ready-to-send')).not.toBeInTheDocument();
+		await screen.unmount();
+	});
+
+	it('Page 5 edits structure suggestion chips (remove, add, duplicate error, empty disable) and submits createOrganisation', async () => {
+		app.setup = makeSetup({
+			page: 5,
+			company: { name: 'Acme', description: '' },
+			structure: 'team'
+		});
+		vi.spyOn(onboarding, 'suggestion').mockResolvedValue({
+			data: {
+				structure: 'team',
+				dimensions: [
+					{
+						key: 'function',
+						name: 'Function',
+						label: 'Teams',
+						noun: 'team',
+						noneLabel: 'No function',
+						values: ['Sales', 'Marketing']
+					}
+				],
+				note: 'each team gets its own space'
+			},
+			cursor: '2'
+		});
+		const createOrgSpy = vi
+			.spyOn(onboarding, 'createOrganisation')
+			.mockRejectedValueOnce(new Error('Create failed'))
+			.mockResolvedValueOnce({ data: { spaces: [], dimensions: [] }, cursor: '3' });
+
+		const screen = await render(SetupFlow, { startPage: 5, back: null });
+		await expect.element(screen.getByTestId('dimension-function')).toBeVisible();
+		await expect
+			.element(screen.getByTestId('suggestion-note'))
+			.toHaveTextContent('Each team gets its own space.');
+
+		// Remove chip
+		await screen.getByRole('button', { name: 'Remove Sales' }).click();
+		await expect
+			.element(screen.getByRole('button', { name: 'Remove Sales' }))
+			.not.toBeInTheDocument();
+
+		// Add chip with Enter
+		const addInput = screen.getByTestId('add-function');
+		await addInput.fill('Operations');
+		await userEvent.keyboard('{Enter}');
+		await expect.element(screen.getByRole('button', { name: 'Remove Operations' })).toBeVisible();
+		await expect.element(addInput).toHaveValue('');
+
+		// Case-insensitive duplicate shows role="alert"
+		await addInput.fill('operations');
+		await userEvent.keyboard('{Enter}');
+		await expect
+			.element(screen.getByRole('alert'))
+			.toHaveTextContent('There is already a space called operations here.');
+
+		// Empty dimensions disables Looks right
+		await screen.getByRole('button', { name: 'Remove Marketing' }).click();
+		await screen.getByRole('button', { name: 'Remove Operations' }).click();
+		const primary = screen.getByTestId('setup-primary');
+		await expect.element(primary).toBeDisabled();
+
+		// Re-add and submit (error then success -> Page 6)
+		await addInput.fill('Finance');
+		await userEvent.keyboard('{Enter}');
+		await expect.element(primary).toBeEnabled();
+
+		await primary.click();
+		await expect
+			.element(screen.getByRole('alert'))
+			.toHaveTextContent('The spaces could not be created.');
+
+		await primary.click();
+		expect(createOrgSpy).toHaveBeenLastCalledWith({
+			structure: 'team',
+			dimensions: [
+				{
+					key: 'function',
+					name: 'Function',
+					noun: 'team',
+					noneLabel: 'No function',
+					values: ['Finance']
+				}
+			]
+		});
+		await expect.element(screen.getByRole('heading', { name: 'Invite your team.' })).toBeVisible();
+		expect(core.spaces).toHaveBeenCalled();
+		await screen.unmount();
+	});
+
+	it('Page 7 selects AI tool, copies MCP address, enables primary CTA on SSE connected, and returns to ?back=/', async () => {
+		const writeText = vi.fn().mockResolvedValue(undefined);
+		Object.defineProperty(navigator, 'clipboard', {
+			configurable: true,
+			value: { writeText }
+		});
+		const waitingTool = {
+			tool: 'claude' as const,
+			status: 'waiting' as const,
+			mcpAddress: 'https://acme.runtara.com/mcp',
+			connectedAt: null
+		};
+		const connectedTool = {
+			...waitingTool,
+			status: 'connected' as const,
+			connectedAt: '2026-11-27T12:00:00Z'
+		};
+		const aiToolSpy = vi.spyOn(onboarding, 'aiTool').mockResolvedValue({
+			data: {
+				tool: null,
+				status: 'none',
+				mcpAddress: 'https://acme.runtara.com/mcp',
+				connectedAt: null
+			},
+			cursor: '2'
+		});
+		vi.spyOn(onboarding, 'setAiTool').mockImplementation(() => {
+			aiToolSpy.mockResolvedValue({ data: waitingTool, cursor: '3' });
+			return Promise.resolve({ data: waitingTool, cursor: '3' });
+		});
+		const finishSpy = vi.spyOn(onboarding, 'finishSetup').mockResolvedValue({
+			data: makeSetup({ page: 7, finished: true }),
+			cursor: '4'
+		});
+
+		app.setup = makeSetup({ page: 7 });
+		const screen = await render(SetupFlow, { startPage: 7, back: '/' });
+
+		const primary = screen.getByTestId('setup-primary');
+		await expect.element(primary).toHaveTextContent('Pick a tool');
+		await expect.element(primary).toBeDisabled();
+		await expect.element(screen.getByRole('link', { name: 'Back' })).toHaveAttribute('href', '/');
+
+		await screen.getByTestId('tool-claude').click();
+		await expect.element(screen.getByTestId('connect-how')).toBeVisible();
+		await expect
+			.element(screen.getByTestId('tool-status'))
+			.toHaveTextContent('Waiting for the first request from Claude…');
+		await expect.element(primary).toHaveTextContent("I've connected Claude");
+		await expect.element(primary).toBeDisabled();
+
+		await screen.getByRole('button', { name: 'Copy' }).click();
+		expect(writeText).toHaveBeenCalledWith('https://acme.runtara.com/mcp');
+		await expect.element(screen.getByRole('button', { name: 'Copied' })).toBeVisible();
+
+		liveClient.manager.handleEvent({
+			cursor: '5',
+			type: 'onboarding.ai_tool.connected',
+			at: '2026-11-27T12:00:00Z',
+			topics: ['onboarding:ai-tool'],
+			data: { state: connectedTool }
+		});
+		await expect
+			.element(screen.getByTestId('tool-status'))
+			.toHaveTextContent('Claude is connected. Its first request just arrived.');
+		await expect.element(primary).toBeEnabled();
+
+		await primary.click();
+		expect(finishSpy).toHaveBeenCalledTimes(1);
+		expect(core.spaces).toHaveBeenCalled();
+		expect(mockGoto).toHaveBeenCalledWith('/');
+		await screen.unmount();
+	});
+});

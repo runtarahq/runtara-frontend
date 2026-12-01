@@ -1,0 +1,114 @@
+// The Studio's words (spec 15, "Three sources"): what the author wrote, the step's settings
+// rendered by a fixed rule, or what a run recorded. Never DSL kinds, ids, or code in copy.
+import type { FlowNode, FlowNodeKind } from './types';
+
+/** A step kind in words, as the panel heading and card kind line say it (spec 15). */
+export const KIND_WORDS: Record<FlowNodeKind, string> = {
+	Start: 'Start',
+	Finish: 'Done',
+	Binding: 'Value',
+	Agent: 'App step',
+	AiAgent: 'AI step',
+	EmbedWorkflow: 'Run another workflow',
+	Delay: 'Wait for a while',
+	WaitForSignal: 'Wait for a signal',
+	WaitForInstances: 'Wait for runs it started',
+	SetState: 'Remember values',
+	GetState: 'Read remembered values',
+	Log: 'Write to the log',
+	Error: 'Stop with an error',
+	If: 'Yes / no',
+	Cond: 'Paths with conditions',
+	Case: 'Route by value',
+	Parallel: 'At the same time',
+	Split: 'For each',
+	Loop: 'Repeat',
+	Try: 'If it fails',
+	Merge: 'Join'
+};
+
+export function kindWords(kind: string): string {
+	return KIND_WORDS[kind as FlowNodeKind] ?? sentenceCase(String(kind));
+}
+
+/** "log-stock-check" / "log_stock_check" / "logStockCheck" → "Log stock check". */
+export function sentenceCase(raw: string): string {
+	const words = raw
+		.replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+		.replace(/[-_.:/]+/g, ' ')
+		.trim()
+		.split(/\s+/)
+		.filter(Boolean);
+	if (words.length === 0) return '';
+	const lower = words.map((w) => (/^[A-Z0-9]{2,}$/.test(w) ? w : w.toLowerCase()));
+	lower[0] = lower[0].charAt(0).toUpperCase() + lower[0].slice(1);
+	return lower.join(' ');
+}
+
+/**
+ * A step's name: what the author wrote (its label) when it is not just the id, else the id
+ * in words. A node with neither says what it does by its kind (rule 2).
+ */
+export function stepName(node: Pick<FlowNode, 'id' | 'label' | 'kind'>): string {
+	const label = node.label?.trim();
+	if (label && label !== node.id) return label;
+	if (node.kind === 'Finish') return 'Done';
+	if (node.kind === 'Start') return label || 'Start';
+	const fromId =
+		node.id && !/^(merge|node|step)[:_-]?\d*$/.test(node.id) ? sentenceCase(node.id) : '';
+	return fromId || kindWords(node.kind);
+}
+
+/** A branch or slot pill: "true" → "Yes", "false"/"else" → "No", "default" → "Otherwise". */
+export function branchWords(raw: string | undefined | null): string {
+	const v = (raw ?? '').trim();
+	switch (v.toLowerCase()) {
+		case 'true':
+		case 'then':
+		case 'yes':
+			return 'Yes';
+		case 'false':
+		case 'else':
+		case 'no':
+			return 'No';
+		case 'default':
+		case ':default':
+		case 'otherwise':
+			return 'Otherwise';
+		case 'body':
+			return 'Each item';
+		case 'catch':
+			return 'If it fails';
+		case 'on-wait':
+		case 'onwait':
+			return 'Before waiting';
+		default:
+			return v.replace(/^:/, '');
+	}
+}
+
+/** Milliseconds in human units: 1500 → "1.5 seconds", 300000 → "5 minutes". */
+export function durationWords(ms: number | null | undefined): string {
+	if (ms === null || ms === undefined || !Number.isFinite(ms)) return '';
+	if (ms < 1000) return `${Math.round(ms)} ms`;
+	const units: [number, string][] = [
+		[86_400_000, 'day'],
+		[3_600_000, 'hour'],
+		[60_000, 'minute'],
+		[1000, 'second']
+	];
+	for (const [size, name] of units) {
+		if (ms >= size) {
+			const n = Math.round((ms / size) * 10) / 10;
+			return `${n} ${name}${n === 1 ? '' : 's'}`;
+		}
+	}
+	return `${ms} ms`;
+}
+
+/** A list of field names for an end pill: "returns sku, status" (rule 2). */
+export function returnsWords(fields: readonly string[]): string {
+	if (fields.length === 0) return 'returns nothing';
+	const shown = fields.slice(0, 3).join(', ');
+	return fields.length > 3 ? `returns ${shown} +${fields.length - 3}` : `returns ${shown}`;
+}

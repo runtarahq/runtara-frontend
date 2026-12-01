@@ -1,0 +1,89 @@
+// Access rules (13, Part 0): the tenant in API paths, which workspace to open,
+// and whether this console fits the server. Pure, so they are tested directly.
+import type { Me, Permission } from '#lib/api/types.js';
+
+/** Areas whose paths carry the tenant: /api/runtime/{tenant}/… */
+const TENANT_AREAS = /^\/api\/(runtime|onboarding|live)\//;
+/** A tenant as a path may carry it; anything else names no tenant. */
+const TENANT_SEGMENT = /^[A-Za-z0-9_-]{1,128}$/;
+
+export function withTenant(path: string, tenant: string | null, strip: boolean): string {
+	if (strip || !tenant || !TENANT_SEGMENT.test(tenant)) return path;
+	return path.replace(TENANT_AREAS, (m) => `${m}${encodeURIComponent(tenant)}/`);
+}
+
+export type WorkspaceChoice =
+	| { kind: 'open'; id: string }
+	| { kind: 'pick'; tenants: { id: string; role: string | null }[] }
+	| { kind: 'none' };
+
+/** One workspace: open it. Several: the person picks (a remembered choice wins if still allowed). None: no access. */
+export function chooseWorkspace(
+	tenants: { id: string; role: string | null }[],
+	remembered: string | null
+): WorkspaceChoice {
+	if (remembered && tenants.some((t) => t.id === remembered))
+		return { kind: 'open', id: remembered };
+	if (tenants.length === 1) return { kind: 'open', id: tenants[0].id };
+	if (tenants.length > 1) return { kind: 'pick', tenants };
+	return { kind: 'none' };
+}
+
+/**
+ * Validates an internal redirect path against open-redirect payloads
+ * (rejects protocol-relative `//evil.com`, backslashes, control chars, or external origins).
+ */
+export function safePath(value: string | null | undefined): string | null {
+	if (!value || !value.startsWith('/') || value.startsWith('//') || value.includes('\\')) {
+		return null;
+	}
+	for (let i = 0; i < value.length; i++) {
+		const code = value.charCodeAt(i);
+		if (code < 0x20 || code === 0x7f) return null;
+	}
+	try {
+		const u = new URL(value, 'https://runtara.invalid');
+		return u.origin === 'https://runtara.invalid' ? value : null;
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * True when the caller may do it. An empty permission map (enforcement off,
+ * local modes, or /me not loaded yet) hides nothing; the server still enforces.
+ * `user_management:access` is default-deny: only an explicit grant shows it.
+ */
+export function can(me: Pick<Me, 'permissions'> | null, permission: Permission): boolean {
+	const perms = me?.permissions ?? {};
+	if (permission === 'user_management:access') return permission in perms;
+	if (Object.keys(perms).length === 0) return true;
+	return permission in perms;
+}
+
+/**
+ * May change the workspace, its people and keys (Settings):
+ * when permission enforcement is off (`permissions === {}` and `role === null`, or `/me` not loaded),
+ * returns `true` (fail-open for UI clarity; server enforces). Otherwise requires
+ * `user_management:access` or `owner`/`admin` role.
+ */
+export function canManageWorkspace(me: Pick<Me, 'permissions' | 'role'> | null): boolean {
+	if (!me || (Object.keys(me.permissions ?? {}).length === 0 && me.role === null)) return true;
+	return can(me, 'user_management:access') || ['owner', 'admin'].includes(me.role ?? '');
+}
+
+function parse(v: string | undefined | null) {
+	const m = /^v?(\d+)\.(\d+)\.(\d+)/.exec(v?.trim() ?? '');
+	return m ? { major: Number(m[1]), minor: Number(m[2]) } : null;
+}
+
+/** Same major, minors at most one apart. null when either is not a release ("dev"). */
+export function isCompatibleServer(
+	console: string | null | undefined,
+	server: string | null | undefined
+): boolean | null {
+	const a = parse(console);
+	const b = parse(server);
+	if (!a || !b) return null;
+	return a.major === b.major && Math.abs(a.minor - b.minor) <= 1;
+}

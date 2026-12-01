@@ -1,158 +1,166 @@
-# Runtara Frontend
+# Runtara console (runtara-frontend)
 
-The Runtara console: a React + Vite + TypeScript SPA for the
-[Runtara](https://github.com/runtarahq/runtara) runtime. It is deployed apart
-from `runtara-server`: as its container image
-(`ghcr.io/runtarahq/runtara-frontend`, see [Docker image](#docker-image)) or
-from a plain static host (see [Static hosting](#static-hosting)).
+The Runtara console: a static SPA (SvelteKit 2, Svelte 5, Tailwind 4) for
+`runtara-server`. Spaces and their work, runs, what waits on you, records,
+connections, and the Studio, where workflows are written and edited.
 
-## Quick start
+Node 26 and npm; see `.node-version`.
 
-```bash
-npm install        # Node version pinned in `.node-version`
-cp .env.example .env
-# fill in VITE_RUNTARA_API_BASE_URL and the VITE_OIDC_* values
-npm run dev        # http://localhost:8081
+```sh
+npm install
+npm run dev            # http://localhost:5173, against a real runtara-server (RUNTARA_API_PROXY, default http://127.0.0.1:7001)
+npm run dev:mock       # http://localhost:5173, against the in-page mock server
+npm run build          # production build into dist/: talks to the real server, no mock inside
+npm run build:mock     # a build with the mock server (tests, demos)
+npm run check          # types
+npm run lint           # ESLint
+npm run format:check   # Prettier
+npm test               # Vitest: unit, and component tests in Chromium
+npm run test:e2e       # Playwright on Chromium, Firefox and WebKit, against a mock build
+npm run generate:api   # regenerate src/lib/api/generated from ../runtara (cargo dump_openapi; RUNTARA_DIR to override)
+npm run generate:api:release  # the same from a runtara release's openapi.json (RUNTARA_VERSION to pick one)
+npm run wasm:local     # build runtara-validation-wasm from ../runtara (wasm-pack) into node_modules
 ```
 
-## Versions and releases
+## Against a real server
 
-The console follows runtara's versions: console `X.Y.*` works with runtara
-`X.Y.*`, and with the minor on either side while a release rolls out. Patch
-releases are independent, so a console fix ships without a server release.
+`npm run dev` proxies `/api`, `/health` and the server's `config.js` to
+`RUNTARA_API_PROXY` (default `http://127.0.0.1:7001`), signing in as a local
+user. `RUNTARA_DEV_CONFIG` (JSON) overrides keys of the server's `config.js`,
+e.g. `RUNTARA_DEV_CONFIG='{"headless":"false"}'`. A plain `npm run build`
+contains no mock and calls the server at the same origin or at `VITE_API_BASE`.
 
-- **What it builds against.** The browser validation WASM comes from the
-  `runtara-validation-wasm` dependency, a tarball attached to a runtara release
-  (see `package.json`). `npm run generate-api-runtime-release` regenerates
-  `src/generated/RuntaraRuntimeApi.ts` from the same release's `openapi.json`.
-  Moving to a new runtara minor means bumping that URL and regenerating.
-- **Releasing.** `./scripts/release.sh <patch|minor|major>` releases the latest
-  commit of `main`: it bumps `version` in `package.json` from the latest stable
-  tag, commits, and pushes the tag `vX.Y.Z`. The release workflow builds with
-  `VITE_RUNTARA_VERSION` set and publishes `runtara-frontend-X.Y.Z.tar.gz`
-  (the contents of `dist/`) with its
-  `.sha256`, and the image `ghcr.io/runtarahq/runtara-frontend:X.Y.Z` (and
-  `:latest`, unless the tag is a prerelease) for `linux/amd64` and
-  `linux/arm64`. runtara's evaluation `docker-compose.yml` runs `:latest`.
+The API client in `src/lib/api/generated` is generated from the server's
+OpenAPI document (`npm run generate:api`); `src/lib/api/types.ts` and
+`client.ts` are the console's view of it.
 
-## Dev loops
+## Mock server
 
-**Console only** → `npm run dev` (:8081). HMR. Needs `.env.local` for the API
-base and auth mode (`VITE_RUNTARA_AUTH_MODE=local` against a local-auth
-server).
+The console can also run against an in-page mock server
+([MSW](https://mswjs.io)) that answers the same API, including the live event
+stream. It runs in `npm run dev:mock` and in builds made with
+`VITE_API_MODE=mock` (`npm run build:mock`), which the Playwright suites use.
 
-**Console as deployed** — the image's nginx, rendered `config.js`, CSP, the
-API on another origin — → build the image and run it against a local server
-started with `CORS_ALLOWED_ORIGINS=http://localhost:8080` and
-`RUNTARA_UI_PUBLIC_URL=http://localhost:8080/`:
+- **Fixtures.** `?fixture=acme` (a busy company: spaces, workflows with real
+  workflow source, runs, failures, decisions, records) or `?fixture=fresh` (a
+  new tenant before setup) on any URL resets the mock to that data.
+  `VITE_MOCK_FIXTURE` sets the default. Otherwise changes survive reloads
+  within the tab.
+- **Simulator.** In the browser's dev tools, `window.__mock`:
 
-```bash
-docker build -t runtara-frontend .
-docker run --rm -p 8080:8080 \
-  -e RUNTARA_UI_AUTH_MODE=local \
-  -e RUNTARA_UI_API_BASE_URL=http://localhost:7001 \
-  runtara-frontend
-# http://localhost:8080/ui/
-```
+  | Call                                 | What happens                                             |
+  | ------------------------------------ | -------------------------------------------------------- |
+  | `__mock.newRun(workflowId?)`         | A run starts (default: deep in Finance › Payables)       |
+  | `__mock.runStep(runId)`              | The run moves one step on                                |
+  | `__mock.failStep(runId?)`            | The step it is on fails                                  |
+  | `__mock.newDecision({ team? })`      | A new question waits on you (or your team)               |
+  | `__mock.mcpRequest()`                | The AI tool's first MCP request arrives                  |
+  | `__mock.firstPayload(startId?)`      | The first payload arrives at the newest listening start  |
+  | `__mock.dropConnection({ forget? })` | The event stream drops (`forget`: no resume possible)    |
+  | `__mock.restoreConnection()`         | Streams are accepted again                               |
+  | `__mock.subscriptions()`             | The live topics this tab holds right now                 |
+  | `__mock.failRequests(part \| null)`  | API calls whose path contains `part` fail (error states) |
 
-## Runtime configuration
+  Playwright uses the same calls (`e2e/helpers.ts`), and Vitest uses the same
+  handlers in Node (`src/mocks/node.ts`).
 
-The bundle is **mount-agnostic and tenant-agnostic**: one build deploys
-anywhere. `index.html` loads `config.js` before the app; it sets
-`window.__RUNTARA_CONFIG__`, which
-[`src/shared/config/runtimeConfig.ts`](src/shared/config/runtimeConfig.ts)
-reads, falling back to the build-time `VITE_*` value for any key it lacks. The
-copy in `public/` sets nothing, which is what `vite dev` and the tests run
-with.
+## Layout
 
-### Docker image
+| Path             | What                                                                     |
+| ---------------- | ------------------------------------------------------------------------ |
+| `src/lib/api`    | The HTTP client, its types (shared by UI and mock), the generated client |
+| `src/lib/live`   | The live client: SSE connection, scoped subscriptions, `useLive`         |
+| `src/lib/domain` | Pure rules: roll-up words, sorting, cuts, validation, run explanation    |
+| `src/lib/studio` | The Studio: canvas, code view, inspector, REPL, the validator bridge     |
+| `src/lib/*`      | Screens: setup, space, activity, library, records, run, waiting, connect |
+| `src/lib/ui`     | Shared components (buttons, dialogs, menus)                              |
+| `src/mocks`      | The mock server: fixtures, engine, event bus, handlers, simulator        |
+| `e2e`            | Playwright flows                                                         |
 
-`ghcr.io/runtarahq/runtara-frontend` serves `dist/` with nginx on port 8080,
-the console's pages under `/ui/` (a tenant's at `/ui/<tenant>/`). At every
-start, [`docker/render-config.sh`](docker/render-config.sh) renders
-`config.js` and the CSP from env vars, and refuses to start on a config it
-cannot serve:
+## The Studio
 
-| Env                             | `config.js` key     | Default / notes                                        |
-| ------------------------------- | ------------------- | ------------------------------------------------------ |
-| `RUNTARA_UI_AUTH_MODE`          | `authMode`          | `oidc`; or `local`, `trust_proxy` — match the server's |
-| `RUNTARA_UI_API_BASE_URL`       | `apiBaseUrl`        | the server's URL; unset only if one host routes `/api` |
-| `RUNTARA_UI_EVENTS_BASE_URL`    | `eventsBaseUrl`     | where webhooks are delivered, if not the API's host    |
-| `RUNTARA_UI_TENANT_ID`          | `tenantId`          | the tenant of a server without an IdP                  |
-| `RUNTARA_UI_STRIP_ORG_ID`       | `stripOrgId`        | `true` for a single-tenant server                      |
-| `RUNTARA_UI_OIDC_AUTHORITY`     | `oidcAuthority`     | required with `oidc`                                   |
-| `RUNTARA_UI_OIDC_CLIENT_ID`     | `oidcClientId`      | required with `oidc`                                   |
-| `RUNTARA_UI_OIDC_AUDIENCE`      | `oidcAudience`      |                                                        |
-| `RUNTARA_UI_OIDC_ORGANIZATIONS` | `oidcOrganizations` | `false` when the IdP has no Auth0 Organizations        |
-| `RUNTARA_UI_PLAUSIBLE_DOMAIN`   | `plausibleDomain`   | turns analytics on                                     |
-| `RUNTARA_UI_PLAUSIBLE_HOST`     | `plausibleHost`     | `https://plausible.io`                                 |
-| `RUNTARA_UI_MOUNT_PATH`         | `mountPath`         | `/ui/`                                                 |
-| `RUNTARA_UI_LISTEN`             | —                   | where nginx listens: `8080`, or e.g. `127.0.0.1:8080`  |
+A workflow's page is `/workflows/[id]`; its editor is `/workflows/[id]/edit`.
+The workflow's Lisp source is the only thing saved: the canvas is projected
+from it, and every edit (on the canvas, in the panel or in the code view) is a
+change to that source, made by the validator below. Changes go to a draft
+(saved as they are made, `PUT /source` with a base version); **Publish** makes
+it the version new runs use. The canvas uses
+[Svelte Flow](https://svelteflow.dev) (`@xyflow/svelte`) with its own layout
+(`src/lib/studio/layout.ts`). On a phone, the Studio is a read-only view.
 
-The server needs the console's origin in `CORS_ALLOWED_ORIGINS` and as
-`RUNTARA_UI_PUBLIC_URL`, so the OAuth callback sends the consent popup to the
-console's `oauth-complete.html`. `GET /healthz` answers `ok` for health checks.
-The version shown is the image's own (`--build-arg VERSION=X.Y.Z`); a server
-more than one minor version away from it gets a warning.
+## Sign-in and settings
 
-### Static hosting
+The console signs people in through the identity provider's own pages (Auth0
+Universal Login) and reuses the server's access model: `/me`, `/me/tenants`,
+`/entitlements`, `/health`, and the workspace in the API path. Servers without an IdP (`local`,
+`trust_proxy`) need no sign-in. The mock server never signs in.
 
-`dist/` also runs from a plain static host (a CDN). Either replace
-`config.js` with one that sets `window.__RUNTARA_CONFIG__` to the settings
-below plus `"hosting": "static"`, or leave it and the SPA reads `config.json`
-from the site root
-([`staticConfig.ts`](src/shared/config/staticConfig.ts)): the same keys as
-`window.__RUNTARA_CONFIG__` (`authMode`, `oidcAuthority`, `oidcClientId`,
-`oidcAudience`, `oidcOrganizations`, `apiBaseUrl`, `eventsBaseUrl`,
-`plausibleDomain`, `plausibleHost`), plus `mountPath` (default `/ui/`). The
-tenant is the first path segment under the mount (`/ui/acme/…`), and
-entitlements come from `GET /api/runtime/entitlements`. The version shown is
-the bundle's own `VITE_RUNTARA_VERSION`, so set it when building; a server
-more than one minor version away from it gets a warning (with no version
-set, nothing is checked).
+Settings come from `window.__RUNTARA_CONFIG__` (`/config.js`), else build-time
+`VITE_*` values:
 
-The host has to:
+| `config.js` key                                 | Docker variable                                          | Build variable                                     |
+| ----------------------------------------------- | -------------------------------------------------------- | -------------------------------------------------- |
+| `authMode`                                      | `RUNTARA_UI_AUTH_MODE` (default `oidc`)                  | `VITE_RUNTARA_AUTH_MODE`                           |
+| `oidcAuthority`, `oidcClientId`, `oidcAudience` | `RUNTARA_UI_OIDC_AUTHORITY`, `…_CLIENT_ID`, `…_AUDIENCE` | `VITE_OIDC_AUTHORITY`, `…_CLIENT_ID`, `…_AUDIENCE` |
+| `oidcOrganizations`                             | `RUNTARA_UI_OIDC_ORGANIZATIONS`                          | `VITE_OIDC_ORGANIZATIONS`                          |
+| `apiBaseUrl`                                    | `RUNTARA_UI_API_BASE_URL`                                | `VITE_API_BASE`                                    |
+| `tenantId`, `stripOrgId`                        | `RUNTARA_UI_TENANT_ID`, `RUNTARA_UI_STRIP_ORG_ID`        | `VITE_RUNTARA_TENANT_ID`, `VITE_STRIP_ORG_ID`      |
+| `userManagementUrl`                             | `RUNTARA_UI_USER_MANAGEMENT_URL`                         | `VITE_USER_MANAGEMENT_URL`                         |
+| `version`                                       | `RUNTARA_UI_VERSION`                                     | `VITE_RUNTARA_VERSION`                             |
+| `headless`                                      | `RUNTARA_UI_HEADLESS`                                    | `VITE_RUNTARA_HEADLESS`                            |
 
-- serve `dist/` at the site root (`<base href="/">` is what `./assets/*`
-  resolve against);
-- answer every unknown path with `index.html` (SPA fallback);
-- serve `index.html`, `config.js` and `config.json` with
-  `Cache-Control: no-cache`, and
-  `assets/*` as immutable;
-- set the CSP itself. `index.html` has one inline script, the theme script,
-  which is fixed, so its hash is too (`docker/inline-script-hashes.mjs`
-  prints it); `config.js` is covered by `'self'`.
-  The OAuth landing page (`oauth-complete.html`) needs `script-src 'self'` and,
-  for its `<style>` block, `style-src 'unsafe-inline'`.
+The Docker image renders `/config.js` from those variables at every start
+(`docker/render-config.sh`, which lists them all), together with the
+Content-Security-Policy: its `connect-src` names the API and the IdP. It
+refuses to start with `oidc` and no authority. On a static host, replace
+`config.js` in `dist/`.
 
-Serve `/api/*` and `/health` from the same origin (a proxy to runtara-server)
-and leave `apiBaseUrl` unset. On another origin the server needs
-`CORS_ALLOWED_ORIGINS` set to the console's origin and `RUNTARA_UI_PUBLIC_URL`
-to where the console is served, so the OAuth callback sends the consent popup
-to the console's `oauth-complete.html`.
+The simulator can also change access: `__mock.setPermissions('viewer')`,
+`__mock.setFeature('database', false)`, `__mock.setMaintenance(true)`,
+`__mock.setServerVersion('15.0.0')`, `__mock.newChildRun(runId)`.
 
-## Scripts
+## Deploying and releasing
 
-- `npm run dev` — Vite dev server on `:8081`
-- `npm run build` — TypeScript check + production bundle into `dist/`
-- `npm run preview` — serve the production bundle locally
-- `npm run lint` — ESLint
-- `npm test` — Vitest
-- `npm run test:e2e` — Playwright (see `e2e/README.md`)
-- `npm run generate-api-runtime-release` — regenerate the runtime API client from the pinned runtara release's `openapi.json`
-- `npm run generate-api-runtime-local` / `generate-api-management-local` — regenerate TypeScript API clients from a running server
+`npm run build` writes a static SPA to `dist/` (fallback `index.html`).
 
-## Project layout
+- **Docker:** `docker build -t runtara-frontend --build-arg VERSION=X.Y.Z .`
+  serves it with nginx on 8080 (`RUNTARA_UI_LISTEN` to change it); the server's
+  `CORS_ALLOWED_ORIGINS` must list the console's origin.
+  `--build-arg VITE_API_MODE=mock` makes a demo image with the mock server.
 
-```
-src/
-├── features/   # domain modules (workflows, connections, objects, triggers, …)
-├── shared/     # cross-feature UI, hooks, stores, queries, config
-├── generated/  # swagger-typescript-api output — do not hand-edit
-├── router/     # React Router definitions
-└── test/       # vitest setup & utilities
-```
+  ```sh
+  docker run -p 8080:8080 -e RUNTARA_UI_AUTH_MODE=local \
+    -e RUNTARA_UI_API_BASE_URL=http://localhost:7001 runtara-frontend
+  ```
+
+- **Cloudflare:** `npm run deploy:cf` deploys `dist/` as Workers static assets.
+- **Releases:** `./scripts/release.sh <patch|minor|major>` on `main` bumps the
+  version, tags `vX.Y.Z` and pushes. The tag's workflow publishes
+  `runtara-frontend-X.Y.Z.tar.gz` (the contents of `dist/`) as a GitHub release
+  and the image `ghcr.io/runtarahq/runtara-frontend:X.Y.Z` (and `:latest`).
+
+`E2E_BASE_URL=http://localhost:8080 npx playwright test` runs the end-to-end
+suites against a server that is already up (a mock Docker image, `wrangler
+dev`).
+
+## The DSL validator (runtara-validation-wasm)
+
+The Studio parses, validates and edits workflow source in the browser with
+`runtara-validation-wasm`, built from the `runtara` repository. `package.json`
+pins it by URL to the tarball attached to a `runtara` release
+(`runtara-validation-wasm-<version>.tgz`, from its `frontend-inputs` workflow).
+
+- **Against a local `runtara` checkout** (including unreleased DSL changes):
+  `npm run wasm:local` builds it with `wasm-pack` into
+  `../runtara/target/frontend-inputs/` and installs it into `node_modules`
+  only; `package.json` and the lockfile keep the release. Run it again whenever
+  the DSL changes, so the browser validator matches the server you test
+  against; `npm ci` goes back to the release.
+
+The validator and the server must agree: a mismatch shows up as source the
+server accepts but the Studio flags (or the reverse).
 
 ## License
 
-AGPL-3.0-or-later. See [`LICENSING.md`](LICENSING.md).
+AGPL-3.0-or-later; see [`LICENSE`](LICENSE) and [`LICENSING.md`](LICENSING.md).
+Contributions need the [CLA](CLA.md); see [`CONTRIBUTING.md`](CONTRIBUTING.md).

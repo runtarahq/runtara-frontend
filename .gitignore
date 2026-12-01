@@ -1,58 +1,31 @@
-# Logs
-*.log
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-pnpm-debug.log*
-lerna-debug.log*
-
 node_modules
-dist
-dist-ssr
-dev-dist
-*.local
 
-# TypeScript cache
-*.tsbuildinfo
+# Output
+.output
+.vercel
+.netlify
+.wrangler
+.cloudflare
+/.svelte-kit
+/dist
 
-# Editor directories and files
-.vscode/*
-!.vscode/extensions.json
-.idea
+# OS
 .DS_Store
-*.suo
-*.ntvs*
-*.njsproj
-*.sln
-*.sw?
+Thumbs.db
 
-# Environment variable files
+# Env
 .env
-.aider*
+.env.*
+!.env.example
+!.env.test
 
-.env.local
-
+# Vite
+vite.config.js.timestamp-*
+vite.config.ts.timestamp-*
 # Playwright
-e2e-report/
-e2e-results/
-playwright-report/
-playwright/.cache/
-e2e/.auth/
+test-results
+playwright-report
 
-*storybook.log
-storybook-static
-
-# Playwright MCP
-.playwright-mcp/
-
-# Claude internal files
-.claude/specs/
-.claude/projects/
-.claude/settings.local.json
-.claude/commands/
-.claude/templates/
-.claude/spec-config.json
-
-# JetBrains AI
-.junie/
-coverage
+# Playwright reports
+e2e-report
+e2e-results
