@@ -305,7 +305,7 @@ function lispValue(v: unknown, indent: number): string {
 		const flat = `{${parts.join(', ')}}`;
 		return flat.length <= 60 && !flat.includes('\n') ? flat : `{${parts.join(`\n${pad}`)}}`;
 	}
-	return String(v);
+	return typeof v === 'bigint' ? v.toString() : 'unserializable';
 }
 
 export function nowIso(): string {
