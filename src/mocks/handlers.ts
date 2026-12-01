@@ -491,6 +491,10 @@ export function handlers(engine: Engine) {
 				return ok(engine, { deleted: true });
 			})
 		),
+		http.get<{ id: string }>(
+			`${RT}/workflows/:id/versions`,
+			safe(({ params }) => ok(engine, engine.listVersions(params.id)))
+		),
 		http.post<{ id: string; version: string }>(
 			`${RT}/workflows/:id/versions/:version/compile`,
 			async ({ params }) =>
@@ -531,6 +535,22 @@ export function handlers(engine: Engine) {
 		),
 
 		// ------------------------------------------------------------ 1.11 triggers / starts
+		http.get(
+			`${RT}/triggers`,
+			safe(() => ok(engine, engine.listTriggers()))
+		),
+		http.put<{ id: string }>(
+			`${RT}/triggers/:id`,
+			safe(async ({ request, params }) =>
+				ok(
+					engine,
+					engine.updateTrigger(
+						params.id,
+						await body<{ configuration?: object | null; active?: boolean | null }>(request)
+					)
+				)
+			)
+		),
 		http.post(
 			`${RT}/triggers`,
 			safe(async ({ request }) =>

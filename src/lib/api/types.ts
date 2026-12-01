@@ -1335,3 +1335,11 @@ export interface ReplEvalResponse {
 	execMs: number;
 	stdlibMode: string;
 }
+
+// ---------------------------------------------------------------- starts and versions of a workflow
+
+export type {
+	InvocationTrigger,
+	UpdateInvocationTriggerRequest,
+	WorkflowVersionInfoDto as WorkflowVersionInfo
+} from './generated/RuntaraRuntimeApi';

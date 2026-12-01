@@ -71,6 +71,22 @@ export function can(me: Pick<Me, 'permissions'> | null, permission: Permission):
 }
 
 /**
+ * May do `permission` to something `ownerId` owns: granted outright ("allow"), or only on one's
+ * own ("own", as a member may delete only the workflows they made).
+ */
+export function canOn(
+	me: Pick<Me, 'permissions' | 'user_id'> | null,
+	permission: Permission,
+	ownerId: string | null | undefined
+): boolean {
+	const perms = me?.permissions ?? {};
+	if (Object.keys(perms).length === 0) return true;
+	const grant = perms[permission];
+	if (grant === 'allow') return true;
+	return grant === 'own' && !!ownerId && ownerId === me?.user_id;
+}
+
+/**
  * May change the workspace, its people and keys (Settings):
  * when permission enforcement is off (`permissions === {}` and `role === null`, or `/me` not loaded),
  * returns `true` (fail-open for UI clarity; server enforces). Otherwise requires

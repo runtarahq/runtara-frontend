@@ -131,9 +131,16 @@ describe('NewWorkflow (M2)', () => {
 			.element(screen.getByRole('alert'))
 			.toHaveTextContent('Enter a 5-part cron schedule, e.g. 0 6 * * *.');
 
+		const saveSpy = vi
+			.spyOn(core, 'updateStart')
+			.mockResolvedValue({ data: {} as never, cursor: '2' });
 		await screen.getByTestId('schedule-cron-input').fill('30 7 * * 1-5');
 		await screen.getByTestId('save-schedule').click();
-		await expect.element(screen.getByTestId('start-value')).toHaveTextContent('30 7 * * 1-5 · UTC');
+		await expect
+			.element(screen.getByTestId('start-value'))
+			.toMatchTextContent(/^\s*Weekdays at 07:30 /);
+		expect(saveSpy.mock.calls[0][0]).toBe(listeningStart.id);
+		expect(saveSpy.mock.calls[0][1].configuration).toMatchObject({ expression: '30 7 * * 1-5' });
 		expect(mockGoto).not.toHaveBeenCalled();
 
 		// sample() error display

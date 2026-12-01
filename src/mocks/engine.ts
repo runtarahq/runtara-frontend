@@ -1,6 +1,8 @@
 // The mock server's logic: queries that build every API shape in 13-api.md
 // from the records in db.ts, and changes that publish live events.
 import type {
+	InvocationTrigger,
+	WorkflowVersionInfo,
 	RunQueryRequest,
 	SpaceRemoval,
 	RunQueryResult,
@@ -2679,7 +2681,89 @@ export class Engine {
 		return evaluateMockRepl(req);
 	}
 
+	/** GET /triggers: every start, pending or a workflow's, in the server's trigger shape. */
+	listTriggers(): InvocationTrigger[] {
+		this.requirePerm('trigger:read');
+		const typeOf = (t: string): InvocationTrigger['trigger_type'] =>
+			t === 'schedule' ? 'CRON' : t === 'email' ? 'EMAIL' : t === 'app' ? 'APPLICATION' : 'HTTP';
+		const now = new Date().toISOString();
+		const own = this.db.workflows
+			.filter((w) => w.start && w.start.type !== 'workflow')
+			.map((w): InvocationTrigger => {
+				const st = w.start!;
+				const cfg = (this.db.startConfig ?? {})[st.id] ?? null;
+				return {
+					id: st.id,
+					active: true,
+					trigger_type: typeOf(st.type),
+					workflow_id: w.id,
+					name: st.label,
+					configuration:
+						cfg ?? (st.type === 'schedule' ? { expression: '0 6 * * *', timezone: 'UTC' } : null),
+					single_instance: false,
+					created_at: w.created,
+					updated_at: w.updated
+				};
+			});
+		const pending = Object.values(this.db.starts).map((s): InvocationTrigger => ({
+			id: s.id,
+			active: true,
+			trigger_type: typeOf(s.source),
+			workflow_id: null,
+			name: s.name,
+			configuration: (this.db.startConfig ?? {})[s.id] ?? null,
+			single_instance: false,
+			created_at: now,
+			updated_at: now
+		}));
+		return [...own, ...pending];
+	}
+
+	/** PUT /triggers/{id}: a start's settings (a schedule's expression). */
+	updateTrigger(id: Id, req: { configuration?: object | null; active?: boolean | null }) {
+		this.requirePerm('trigger:update');
+		const known = this.db.starts[id] || this.db.workflows.some((w) => w.start?.id === id);
+		if (!known) throw new ApiFailure(404, 'not_found', 'No such start.');
+		if (req.configuration) {
+			this.db.startConfig ??= {};
+			this.db.startConfig[id] = req.configuration as Record<string, unknown>;
+		}
+		this.changed();
+		return this.listTriggers().find((t) => t.id === id)!;
+	}
+
+	/** DELETE /triggers/{id} for a workflow's own start: the workflow keeps running by hand. */
+	removeWorkflowStart(id: Id): boolean {
+		const w = this.db.workflows.find((x) => x.start?.id === id);
+		if (!w) return false;
+		this.requirePerm('trigger:delete');
+		w.start = null;
+		w.updated = new Date().toISOString();
+		this.changed();
+		this.publishWorkflow(w);
+		return true;
+	}
+
+	/** GET /workflows/{id}/versions: newest first, the live one marked. */
+	listVersions(id: Id): WorkflowVersionInfo[] {
+		const w = this.db.workflows.find((x) => x.id === id);
+		if (!w) throw new ApiFailure(404, 'not_found', 'No such workflow.');
+		const live = liveVersionOf(w);
+		return Array.from({ length: w.version }, (_, i) => w.version - i).map((n) => ({
+			versionId: `${w.id}_v${n}`,
+			versionNumber: n,
+			workflowId: w.id,
+			isActive: n === live,
+			compiled: true,
+			compilationStatus: 'success',
+			trackEvents: false,
+			createdAt: n === w.version ? w.updated : w.created,
+			updatedAt: n === w.version ? w.updated : w.created
+		}));
+	}
+
 	cancelStart(id: Id) {
+		if (this.removeWorkflowStart(id)) return;
 		this.requirePerm('trigger:delete');
 		this.pendingStart(id);
 		delete this.db.starts[id];

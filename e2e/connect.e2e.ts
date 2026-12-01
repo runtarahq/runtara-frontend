@@ -130,7 +130,8 @@ test('New workflow: Schedule inline cron edit without 404 (P0-04), custom Step 3
 	// Valid 5-part cron updates start-value inline and stays on /new.
 	await page.getByTestId('schedule-cron-input').fill('30 7 * * 1-5');
 	await page.getByTestId('save-schedule').click();
-	await expect(page.getByTestId('start-value')).toHaveText('30 7 * * 1-5 · UTC');
+	// Saved on the start (what will run), and shown in words in the workspace's time zone.
+	await expect(page.getByTestId('start-value')).toHaveText('Weekdays at 07:30 Europe/Berlin');
 	await expect(page).toHaveURL(/\/new\?space=sp_operations/);
 	await expect(page).not.toHaveURL(/\/workflows\/new\/edit/);
 

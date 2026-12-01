@@ -10,7 +10,8 @@
 		Suggestion,
 		SuggestionsResponse
 	} from '#lib/api/types.js';
-	import { spaceHref, spaceTree } from '#lib/app/app.svelte.js';
+	import { app, spaceHref, spaceTree } from '#lib/app/app.svelte.js';
+	import { cronWords } from '#lib/domain/schedule.js';
 	import { enabled } from '#lib/app/session.svelte.js';
 	import { topics } from '#lib/domain/topics.js';
 	import { liveState, useLive } from '#lib/live/use-live.svelte.js';
@@ -147,23 +148,42 @@
 		return `${u.pathname}${u.search}`;
 	});
 
+	// The schedule as written (cron): what the person edits; the page shows it in words.
+	let cron = $state<string | null>(null);
+	const CRON_LIKE = /^\S+(\s+\S+){4,5}$/;
+
 	function openScheduleEdit() {
 		if (!start) return;
-		const [cronPart] = start.value.split(' · ');
-		cronInput = cronPart.trim();
+		const [first] = start.value.split(' · ');
+		cronInput = cron ?? (CRON_LIKE.test(first.trim()) ? first.trim() : '0 9 * * *');
 		scheduleError = null;
 		editingSchedule = true;
 	}
 
-	function saveSchedule() {
-		if (!start) return;
+	let savingSchedule = $state(false);
+	async function saveSchedule() {
+		if (!start || savingSchedule) return;
 		const trimmed = cronInput.trim().replace(/\s+/g, ' ');
 		if (!/^\S+(\s+\S+){4}$/.test(trimmed)) {
 			scheduleError = 'Enter a 5-part cron schedule, e.g. 0 6 * * *.';
 			return;
 		}
-		const [, ...restParts] = start.value.split(' · ');
-		const nextVal = restParts.length ? `${trimmed} · ${restParts.join(' · ')}` : trimmed;
+		const timeZone = app.workspace?.timeZone || 'UTC';
+		savingSchedule = true;
+		try {
+			// The start keeps the schedule: what is saved here is what will run.
+			await core.updateStart(start.id, {
+				configuration: { expression: trimmed, timezone: timeZone }
+			});
+		} catch (e) {
+			scheduleError =
+				e instanceof ApiRequestError ? e.message : 'The schedule could not be saved. Try again.';
+			return;
+		} finally {
+			savingSchedule = false;
+		}
+		cron = trimmed;
+		const nextVal = cronWords(trimmed, timeZone) ?? `${trimmed} · ${timeZone}`;
 		editedScheduleValue = nextVal;
 		start = { ...start, value: nextVal };
 		scheduleError = null;
@@ -376,7 +396,14 @@
 					bind:value={cronInput}
 					data-testid="schedule-cron-input"
 				/>
-				<Button variant="primary" onclick={saveSchedule} testid="save-schedule">Save</Button>
+				<Button
+					variant="primary"
+					onclick={() => void saveSchedule()}
+					disabled={savingSchedule}
+					testid="save-schedule"
+				>
+					Save
+				</Button>
 				<Button
 					variant="text"
 					onclick={() => {
