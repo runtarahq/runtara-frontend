@@ -716,7 +716,7 @@
 							></button>
 							<div
 								data-testid="studio-validation-errors"
-								class="absolute top-8 left-0 z-50 flex w-[min(26rem,calc(100vw-2rem))] flex-col gap-1 rounded-container border border-hairline bg-white p-1.5 text-support shadow-popover"
+								class="absolute top-8 left-0 z-50 flex w-96 max-w-screen flex-col gap-1 rounded-container border border-hairline bg-white p-1.5 text-support shadow-popover"
 							>
 								{#if activeStore.diagnostics.length === 0}
 									<p class="px-2 py-1.5 text-failed-text">The code does not parse.</p>
