@@ -292,9 +292,9 @@
 	}}
 >
 	{#if firstStepAnchor && !hasSyntaxError}
-		<!-- A new workflow: Start and Done only. Invite the first step (audit P0). -->
+		<!-- A new workflow: Start and Done only. Invite the first step, just under them (audit P0). -->
 		<div
-			class="pointer-events-none absolute inset-x-0 bottom-24 z-30 flex justify-center"
+			class="pointer-events-none absolute inset-x-0 top-56 z-30 flex justify-center"
 			data-testid="studio-first-step"
 		>
 			<div
