@@ -12,7 +12,7 @@ const gitignorePath = path.resolve(import.meta.dirname, '.gitignore');
 export default defineConfig(
 	includeIgnoreFile(gitignorePath),
 	// Files served as they are (static/config.js) and generated OpenAPI clients, not hand-written code.
-	{ ignores: ['static/**', 'src/lib/api/generated/**', 'scripts/**', 'docker/**'] },
+	{ ignores: ['static/**', 'src/lib/api/generated/**', 'scripts/**', 'docker/**', 'e2e-live/**'] },
 	js.configs.recommended,
 	ts.configs.recommendedTypeChecked,
 	svelte.configs.recommended,
