@@ -47,8 +47,10 @@
 		{href}
 		class="block min-w-23 rounded-control hover:[&>div:last-child]:text-ink hover:[&>div:last-child]:underline"
 		title={hint}
-		data-testid={testid}>{@render body()}</a
+		data-testid={testid}
 	>
+		{@render body()}
+	</a>
 {:else}
 	<div class="min-w-23" title={hint} data-testid={testid}>{@render body()}</div>
 {/if}
