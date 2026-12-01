@@ -7,6 +7,7 @@
 	import { ago, plural } from '#lib/domain/format.js';
 	import SectionHead from '#lib/items/SectionHead.svelte';
 	import { setPage } from '#lib/shell/shell.svelte.js';
+	import { beforeNavigate, goto } from '$app/navigation';
 	import Button from '#lib/ui/Button.svelte';
 	import Dialog from '#lib/ui/Dialog.svelte';
 	import LoadError from '#lib/ui/LoadError.svelte';
@@ -34,18 +35,46 @@
 			timeZone = ws.timeZone;
 		}
 	});
+	// Every zone the browser knows, by its current name, with UTC always there (the browser's
+	// list leaves it out, so once left it could not be picked again).
+	const RENAMED: Record<string, string> = {
+		'Asia/Calcutta': 'Asia/Kolkata',
+		'Asia/Katmandu': 'Asia/Kathmandu',
+		'Asia/Rangoon': 'Asia/Yangon',
+		'Asia/Saigon': 'Asia/Ho_Chi_Minh',
+		'Europe/Kiev': 'Europe/Kyiv',
+		'America/Godthab': 'America/Nuuk'
+	};
 	const zones = $derived.by(() => {
-		const all = Intl.supportedValuesOf('timeZone');
-		return all.includes(ws.timeZone) ? all : [ws.timeZone, ...all];
+		const all = Intl.supportedValuesOf('timeZone').map((z) => RENAMED[z] ?? z);
+		return [...new Set(['UTC', ws.timeZone, ...all.sort()])];
 	});
+	const zoneKnown = $derived(zones.includes(timeZone));
+	const nameProblem = $derived(name.trim() ? null : 'Give the workspace a name.');
 	const changed = $derived(
 		name.trim() !== ws.name ||
 			description.trim() !== (ws.description ?? '') ||
 			timeZone !== ws.timeZone
 	);
+	// Unsaved changes are not dropped silently: leaving asks first.
+	let leaveTo = $state<URL | null>(null);
+	let leaving = false;
+	beforeNavigate((nav) => {
+		if (!admin || !changed || leaving || !nav.to || nav.type === 'leave') return;
+		nav.cancel();
+		leaveTo = nav.to.url;
+	});
+	function leaveAnyway() {
+		const to = leaveTo;
+		leaveTo = null;
+		if (!to) return;
+		leaving = true;
+		void goto(to);
+	}
+
 	async function saveWorkspace(e: SubmitEvent) {
 		e.preventDefault();
-		if (!changed || !name.trim()) return;
+		if (!changed || nameProblem || !zoneKnown) return;
 		saving = true;
 		wsError = null;
 		try {
@@ -95,7 +124,7 @@
 			() => (keysError = true)
 		);
 	}
-	if (enabled('api')) loadKeys();
+	if (enabled('api') && canManageWorkspace()) loadKeys();
 	const activeKeys = $derived((keys ?? []).filter((k) => !k.is_revoked));
 	const revokedCount = $derived((keys ?? []).length - activeKeys.length);
 	async function makeKey(e: SubmitEvent) {
@@ -169,9 +198,16 @@
 					bind:value={name}
 					disabled={!admin}
 					maxlength={60}
+					aria-invalid={admin && nameProblem ? 'true' : undefined}
 					data-testid="workspace-name"
 				/>
 			</label>
+			{#if admin && nameProblem}<p
+					class="-mt-2 text-support text-failed-text sm:ml-44"
+					data-testid="name-problem"
+				>
+					{nameProblem}
+				</p>{/if}
 			<label class="grid grid-cols-1 gap-1.5 sm:grid-cols-kv-md sm:items-start sm:gap-4">
 				<span class="pt-1.5 text-support font-medium">
 					What {name.trim() || ws.name || 'your company'} does
@@ -186,22 +222,36 @@
 			</label>
 			<label class={row}>
 				<span class="text-support font-medium">Time zone</span>
-				<select
+				<!-- Typed with suggestions: some 400 zones are too many to scroll. -->
+				<input
 					class="{field} bg-white"
+					list="time-zones"
 					bind:value={timeZone}
 					disabled={!admin}
+					autocomplete="off"
+					spellcheck="false"
+					aria-invalid={admin && !zoneKnown ? 'true' : undefined}
+					aria-describedby="time-zone-help"
 					data-testid="time-zone"
-				>
-					{#each zones as z (z)}<option value={z}>{z.replaceAll('_', ' ')}</option>{/each}
-				</select>
+				/>
+				<datalist id="time-zones">
+					{#each zones as z (z)}<option value={z}></option>{/each}
+				</datalist>
 			</label>
+			<p
+				id="time-zone-help"
+				class="-mt-2 text-support sm:ml-44 {admin && !zoneKnown
+					? 'text-failed-text'
+					: 'text-muted'}"
+			>
+				{admin && !zoneKnown
+					? 'Pick a time zone from the list, e.g. UTC or Europe/Berlin.'
+					: 'Times across Runtara, and schedules like "every day at 06:00", use this time zone.'}
+			</p>
 			<div class={row}>
 				<span class="text-support font-medium">Address</span>
 				<span class="mono text-support text-secondary">{ws.host}</span>
 			</div>
-			<p class="text-support text-muted sm:ml-44">
-				Times across Runtara, and schedules like "every day at 06:00", use this time zone.
-			</p>
 			{#if admin}
 				<div class="flex items-center justify-end gap-3">
 					{#if wsError}<span class="text-support text-failed-text" role="alert">
@@ -213,7 +263,7 @@
 					<Button
 						variant="primary"
 						type="submit"
-						disabled={!changed || !name.trim() || saving}
+						disabled={!changed || !!nameProblem || !zoneKnown || saving}
 						testid="save-workspace"
 					>
 						Save
@@ -247,6 +297,11 @@
 		<SectionHead title="API KEYS{keys ? ` · ${activeKeys.length}` : ''}" />
 		{#if !enabled('api')}
 			<p class="mt-3 text-support text-muted">API keys are not enabled for this workspace.</p>
+		{:else if !admin}
+			<!-- The server lists keys only to owners and admins: an empty list here would mislead. -->
+			<p class="mt-3 text-support text-muted" data-testid="keys-admin-only">
+				Only owners and admins can see and make API keys.
+			</p>
 		{:else if keysError}
 			<LoadError what="API keys" onretry={loadKeys} />
 		{:else if keys}
@@ -363,5 +418,15 @@
 	<div class="mt-6 flex justify-end gap-2">
 		<Button variant="text" onclick={() => (revoking = null)}>Cancel</Button>
 		<Button variant="primary" onclick={revoke} testid="confirm">Revoke the key</Button>
+	</div>
+</Dialog>
+
+<Dialog open={leaveTo !== null} title="Leave without saving?" onclose={() => (leaveTo = null)}>
+	<p class="mt-3 text-body text-secondary" data-testid="unsaved-settings">
+		Your changes to the workspace are not saved yet.
+	</p>
+	<div class="mt-6 flex justify-end gap-2">
+		<Button variant="text" onclick={() => (leaveTo = null)}>Keep editing</Button>
+		<Button variant="danger" onclick={leaveAnyway} testid="leave-unsaved">Leave</Button>
 	</div>
 </Dialog>
