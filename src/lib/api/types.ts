@@ -736,7 +736,7 @@ export interface Decision {
 
 export interface DecisionsResponse {
 	items: Decision[];
-	counts: { me: number; team: number };
+	counts: { me: number; team: number; all?: number };
 }
 
 export type FactType = 'number' | 'money' | 'date' | 'text';
@@ -765,7 +765,7 @@ export interface DecisionQuery {
 }
 
 export interface OperationsRequestsQuery {
-	for: 'me' | 'team';
+	for: 'me' | 'team' | 'all';
 	status?: 'open' | 'all';
 	question?: string;
 	filters?: Record<string, string | number | undefined | null>;

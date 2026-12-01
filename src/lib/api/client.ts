@@ -4,6 +4,7 @@
 import { withTenant } from '#lib/app/access.js';
 import { Api as RuntimeApi, type HttpResponse } from './generated/RuntaraRuntimeApi';
 import type * as T from './types';
+import { tidyDecision, tidyQuestion } from '#lib/domain/decision-words.js';
 
 export type * as RuntimeApiTypes from './generated/RuntaraRuntimeApi';
 
@@ -410,17 +411,32 @@ export const core = {
 		callGeneratedEnvelope<{ instanceId: string; status: string }>(
 			runtimeApi.api.replayInstanceHandler(enc(runId))
 		),
-	decisions: (who: 'me' | 'team', status: 'open' | 'all' = 'open', query?: T.DecisionQuery) =>
+	decisions: (
+		who: 'me' | 'team' | 'all',
+		status: 'open' | 'all' = 'open',
+		query?: T.DecisionQuery
+	) =>
 		post<T.DecisionsResponse>(`${RT}/operations/requests/query`, {
 			for: who,
 			status,
 			question: query?.question,
 			filters: query?.filters,
 			sort: query?.sort
-		} satisfies T.OperationsRequestsQuery),
-	decisionQuestions: (who: 'me' | 'team') =>
-		get<T.DecisionQuestionsResponse>(`${RT}/operations/queues`, { for: who }),
-	decision: (id: string) => get<T.Decision>(`${RT}/operations/requests/${enc(id)}`),
+		} satisfies T.OperationsRequestsQuery).then((r) =>
+			Array.isArray(r.data?.items)
+				? { ...r, data: { ...r.data, items: r.data.items.map(tidyDecision) } }
+				: r
+		),
+	decisionQuestions: (who: 'me' | 'team' | 'all') =>
+		get<T.DecisionQuestionsResponse>(`${RT}/operations/queues`, { for: who }).then((r) =>
+			Array.isArray(r.data?.items)
+				? { ...r, data: { ...r.data, items: r.data.items.map(tidyQuestion) } }
+				: r
+		),
+	decision: (id: string) =>
+		get<T.Decision>(`${RT}/operations/requests/${enc(id)}`).then((r) =>
+			r.data && Array.isArray(r.data.facts) ? { ...r, data: tidyDecision(r.data) } : r
+		),
 	answer: (d: T.Decision, payload: Record<string, unknown>, note?: string) =>
 		post<T.SubmitDecisionResponse>(
 			`${RT}/workflows/${enc(d.workflowId)}/instances/${enc(d.runId)}/actions/${enc(d.id)}/submit`,
