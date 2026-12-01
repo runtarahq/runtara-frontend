@@ -644,9 +644,6 @@
 							</select>
 						</label>
 					{/if}
-					<span class="min-w-0 flex-1 pb-2 text-support text-muted">
-						{INVITE_ROLES.find((r) => r.id === inviteRole)?.help}
-					</span>
 					<Button
 						variant="secondary"
 						disabled={parsedEmails.length === 0 || busy}
@@ -656,6 +653,9 @@
 						{parsedEmails.length > 1 ? `Add ${parsedEmails.length}` : 'Add'}
 					</Button>
 				</div>
+				<p class="text-support text-muted" data-testid="setup-invite-role-help">
+					{INVITE_ROLES.find((r) => r.id === inviteRole)?.help}
+				</p>
 				{#if inviteErrors.length > 0}
 					<div class="flex flex-col gap-1 text-support text-failed-text" role="alert">
 						{#each inviteErrors as msg (msg)}
@@ -683,11 +683,13 @@
 								>
 									{inviteInitials(null, inv.email)}
 								</span>
-								<span class="min-w-0 flex-1 truncate font-medium">{inv.email}</span>
-								<span class="text-muted">
-									{structure === 'clean'
-										? roleName(inv.role)
-										: `${roleName(inv.role)} · ${inviteSpaceLabel(inv.spaceId ?? null)}`}
+								<span class="flex min-w-0 flex-1 flex-col">
+									<span class="truncate font-medium" title={inv.email}>{inv.email}</span>
+									<span class="truncate text-meta text-muted">
+										{structure === 'clean'
+											? roleName(inv.role)
+											: `${roleName(inv.role)} · ${inviteSpaceLabel(inv.spaceId ?? null)}`}
+									</span>
 								</span>
 								{#if inv.link}<Button
 										variant="text"
