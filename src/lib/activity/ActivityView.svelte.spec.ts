@@ -90,6 +90,8 @@ describe('ActivityView (M2)', () => {
 	let liveClient: ReturnType<typeof createLiveClient>;
 
 	beforeEach(async () => {
+		// The desktop layout unless a test narrows it.
+		await browserPage.viewport(1280, 900);
 		vi.restoreAllMocks();
 		mockGoto.mockClear();
 		mockGoto.mockResolvedValue(undefined);
@@ -241,8 +243,9 @@ describe('ActivityView (M2)', () => {
 			expect(region.element().className).toContain('relative');
 			expect(region.element().className).toContain('overflow-x-auto');
 			expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
-
-			await screen.getByRole('radio', { name: 'Failed' }).click();
+			// On a phone the statuses are a list to pick from, and the table shows no cut columns.
+			expect(region.element().scrollWidth).toBeLessThanOrEqual(region.element().clientWidth + 1);
+			await screen.getByTestId('show-select').selectOptions('failed');
 			expect(mockGoto).toHaveBeenCalledWith(expect.any(URL), { replace: true, reset: false });
 			await screen.unmount();
 		} finally {
@@ -420,7 +423,7 @@ describe('ActivityView (M2)', () => {
 			}
 		});
 		await expect.element(screen.getByTestId('run-row')).toBeVisible();
-		await expect.element(screen.getByText('Paused before step 2').first()).toBeVisible();
+		await expect.element(screen.getByText('Paused before step 2').last()).toBeVisible();
 
 		await screen.getByRole('radio', { name: 'All' }).click();
 		await expect.poll(() => urlBox.current.searchParams.has('show')).toBe(false);

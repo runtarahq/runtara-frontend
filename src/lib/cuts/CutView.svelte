@@ -211,9 +211,9 @@
 			</section>
 		{/if}
 		<div
-			class="mt-6 flex items-center gap-4 rounded-container border border-hairline bg-tint px-4 py-3 text-support"
+			class="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-container border border-hairline bg-tint px-4 py-3 text-support"
 		>
-			<p class="flex-1">
+			<p class="min-w-0 basis-full sm:flex-1 sm:basis-auto">
 				Anything you create here is tagged {space.name} and {value.name} — it shows up in both.
 			</p>
 			{#if can('workflow:update')}

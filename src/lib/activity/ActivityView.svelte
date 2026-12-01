@@ -286,8 +286,23 @@
 	</div>
 
 	<div class="mt-6 flex flex-wrap items-center gap-3" data-testid="activity-filters">
-		<!-- Seven statuses do not fit a phone's width: the control scrolls, the page does not. -->
-		<div class="max-w-full overflow-x-auto" data-testid="show-filter">
+		<!-- Seven statuses do not fit a phone's width: there, a list to pick from. -->
+		<select
+			class="h-8 w-full rounded-control border border-hairline bg-white px-2.5 text-support sm:hidden"
+			value={show}
+			onchange={(e) => setParams({ show: e.currentTarget.value })}
+			aria-label="Show"
+			data-testid="show-select"
+		>
+			<option value="all">All</option>
+			<option value="failed">Failed</option>
+			<option value="turned_away">Turned away</option>
+			<option value="suspended">Waiting</option>
+			<option value="running">Running</option>
+			<option value="completed">Finished</option>
+			<option value="cancelled">Stopped</option>
+		</select>
+		<div class="hidden max-w-full overflow-x-auto sm:block" data-testid="show-filter">
 			<Segmented
 				label="Show"
 				value={show}
@@ -395,18 +410,19 @@
 				role="region"
 				aria-label="Activity"
 			>
-				<table class="w-full min-w-225 text-support" data-testid="activity-table">
+				<!-- On a phone: time, workflow (with its status under it); the rest from sm up. -->
+				<table class="w-full text-support sm:min-w-225" data-testid="activity-table">
 					<thead class="bg-tint text-left text-meta text-muted">
 						<tr>
 							<th class="py-2 pl-4 font-medium" title="Times are in the workspace's time zone">
 								Time · {tz ?? 'local'}
 							</th>
 							<th class="font-medium">Workflow</th>
-							<th class="font-medium">Lives in</th>
-							<th class="font-medium">Started by</th>
-							<th class="pr-6 text-right font-medium">Took</th>
-							<th class="pr-4 font-medium">Status</th>
-							<th class="pr-4"><span class="sr-only">Run id</span></th>
+							<th class="hidden font-medium sm:table-cell">Lives in</th>
+							<th class="hidden font-medium sm:table-cell">Started by</th>
+							<th class="hidden pr-6 text-right font-medium sm:table-cell">Took</th>
+							<th class="hidden pr-4 font-medium sm:table-cell">Status</th>
+							<th class="hidden pr-4 sm:table-cell"><span class="sr-only">Run id</span></th>
 						</tr>
 					</thead>
 					<tbody>
@@ -462,11 +478,15 @@
 										{/if}
 									</div>
 								</td>
-								<td class="max-w-50 truncate pr-4 text-secondary">
+								<td class="hidden max-w-50 truncate pr-4 text-secondary sm:table-cell">
 									{r.spacePath || (r.spaceId === tree.top.id ? 'Not in a space' : space.name)}
 								</td>
-								<td class="max-w-55 truncate pr-4 text-secondary">{starterColumn(r)}</td>
-								<td class="pr-6 text-right whitespace-nowrap text-secondary tabular-nums">
+								<td class="hidden max-w-55 truncate pr-4 text-secondary sm:table-cell">
+									{starterColumn(r)}
+								</td>
+								<td
+									class="hidden pr-6 text-right whitespace-nowrap text-secondary tabular-nums sm:table-cell"
+								>
 									{r.status === 'running' ||
 									r.status === 'retrying' ||
 									r.status === 'suspended' ||
@@ -475,7 +495,7 @@
 										? '—'
 										: duration(r.durationMs)}
 								</td>
-								<td class="py-1.5 pr-4" data-testid="run-status">
+								<td class="hidden py-1.5 pr-4 sm:table-cell" data-testid="run-status">
 									{#if reason !== null}
 										<LabelStatus kind="turned-away" />
 										<div class="mt-0.5 text-meta text-muted" data-testid="turned-away-reason">
@@ -493,7 +513,7 @@
 										/>
 									{/if}
 								</td>
-								<td class="pr-4 text-right">
+								<td class="hidden pr-4 text-right sm:table-cell">
 									<button
 										type="button"
 										class="inline-flex min-h-7 items-center text-meta text-muted hover:text-ink"
