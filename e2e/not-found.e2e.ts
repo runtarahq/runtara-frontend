@@ -31,3 +31,17 @@ test('a space that moved is offered where it lives now', async ({ page }) => {
 	);
 	await expect(page.getByRole('link', { name: 'Go to the overview' })).toBeVisible();
 });
+
+test('each page names itself in the tab title', async ({ page }) => {
+	await open(page, '/s/marketing');
+	await expect(page).toHaveTitle(/^Marketing · /);
+	await open(page, '/s/marketing/activity');
+	await expect(page).toHaveTitle(/^Activity · Marketing · /);
+	await open(page, '/library/connections');
+	await expect(page).toHaveTitle(/^Library · /);
+	await expect(
+		page.getByRole('heading', { level: 1, name: 'Library · Connections' })
+	).toBeAttached();
+	await open(page, '/nope');
+	await expect(page).toHaveTitle('Not found · Runtara');
+});

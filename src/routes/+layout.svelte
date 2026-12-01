@@ -61,7 +61,8 @@
 	<link rel="icon" type="image/svg+xml" href={favicon} />
 	<link rel="icon" type="image/png" href="/logo-icon.png" />
 	<link rel="apple-touch-icon" href="/logo-icon.png" />
-	<title>Runtara</title>
+	<!-- Once the app is on screen, its top bar names each page. -->
+	{#if session.phase !== 'ready'}<title>Runtara</title>{/if}
 </svelte:head>
 
 {#if session.phase !== 'ready' && session.phase !== 'starting'}

@@ -84,6 +84,31 @@
 		return tree.otherDimension(s.spaceId) ?? null;
 	});
 
+	// The tab's title names the page, so tabs and history can be told apart.
+	const title = $derived.by(() => {
+		const ws = app.workspace?.name ?? 'Runtara';
+		let name: string | null = null;
+		if (shell.plain.length) name = shell.plain.map((c) => c.label).join(' · ');
+		else if (shell.extra.length) name = shell.extra.at(-1)!.label;
+		else if (crumbs.length) {
+			const where = `${crumbs.at(-1)!.label}${cut ? ` · ${cut.name}` : ''}`;
+			const isTop = shell.scope?.spaceId === tree.top.id && !cut;
+			name =
+				shell.tab === 'activity'
+					? isTop
+						? 'Activity'
+						: `Activity · ${where}`
+					: shell.tab === 'library'
+						? isTop
+							? 'Library'
+							: `Library · ${where}`
+						: isTop
+							? null
+							: where;
+		}
+		return name ? `${name} · ${ws}` : ws;
+	});
+
 	function onKey(e: KeyboardEvent) {
 		if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
 			e.preventDefault();
@@ -93,6 +118,9 @@
 </script>
 
 <svelte:window onkeydown={onKey} />
+<svelte:head>
+	{#if !page.error}<title>{title}</title>{/if}
+</svelte:head>
 
 <header
 	class="flex h-13 items-center gap-2 border-b border-hairline bg-white px-3 sm:gap-4 sm:px-5"

@@ -247,6 +247,7 @@
 </script>
 
 <div class="mx-auto max-w-page px-4 pt-6 pb-16 sm:px-8">
+	<h1 class="sr-only">Library · {tableAriaLabel}</h1>
 	<div class="flex flex-wrap items-center justify-between gap-4">
 		<div class="flex gap-1" role="tablist" aria-label="Kind">
 			{#each kinds as [k, label], i (k)}
