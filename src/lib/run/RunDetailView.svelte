@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { personName } from '#lib/app/people.svelte.js';
 	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { ApiRequestError, core } from '#lib/api/client.js';
@@ -333,7 +334,11 @@
 				<dl class="mt-3 flex flex-wrap gap-x-8 gap-y-1 text-support">
 					<div class="flex gap-2">
 						<dt class="text-muted">Started by</dt>
-						<dd>{run.startedByAt}</dd>
+						<dd data-testid="run-started-by">
+							{personName(run.startedByUser)
+								? `${personName(run.startedByUser)} · `
+								: ''}{run.startedByAt}
+						</dd>
 					</div>
 					<div class="flex gap-2">
 						<dt class="text-muted">Duration</dt>

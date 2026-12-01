@@ -1866,6 +1866,8 @@ export interface ApiResponseWorkflowInstanceDto {
     startedBy?: string | null;
     /** UTC timestamp when the run was initiated. */
     startedByAt?: string | null;
+    /** The person who asked for the run (their subject), when one did. */
+    startedByUser?: string | null;
     /**
      * The run's published state, as its SetState steps wrote it (declared by
      * the workflow's `stateSchema`). Query lists return only explicitly selected fields.
@@ -5943,6 +5945,8 @@ export interface RunSummary {
   /** @format date-time */
   startedAt: string;
   startedBy: string;
+  /** The person who asked for the run (their subject), when one did. */
+  startedByUser?: string | null;
   /**
    * A run's display status: the engine's status (`running`, `suspended`, `completed`,
    * `failed`, `cancelled`), with `paused`, `retrying` and `sample` telling apart runs
@@ -7818,6 +7822,8 @@ export interface WorkflowInstanceDto {
   startedBy?: string | null;
   /** UTC timestamp when the run was initiated. */
   startedByAt?: string | null;
+  /** The person who asked for the run (their subject), when one did. */
+  startedByUser?: string | null;
   /**
    * The run's published state, as its SetState steps wrote it (declared by
    * the workflow's `stateSchema`). Query lists return only explicitly selected fields.

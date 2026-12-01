@@ -3,6 +3,7 @@
 // started it and when, never by its id (01).
 import type { RunDetail, RunFilter, RunSummary, TerminationType } from '#lib/api/types.js';
 import { clock } from '#lib/domain/format.js';
+import { personName } from '#lib/app/people.svelte.js';
 
 /**
  * A run as a list or the detail gives it. The list's summary leaves out the label fields today
@@ -106,12 +107,12 @@ export function starterWords(startedBy: string | null | undefined): string | nul
  * "a run Shopify started on 12 Nov at 10:58" (`article: 'a'`).
  */
 export function runPhrase(
-	run: Pick<RunSummary, 'startedBy' | 'startedAt'>,
+	run: Pick<RunSummary, 'startedBy' | 'startedAt' | 'startedByUser'>,
 	opts: { timeZone?: string; now?: number; article?: 'the' | 'a' } = {}
 ): string {
 	const when = whenWords(run.startedAt, opts.timeZone, opts.now);
 	const at = when.includes(' ') ? `on ${when.replace(/ (\d\d:\d\d)$/, ' at $1')}` : `at ${when}`;
-	const who = starterWords(run.startedBy);
+	const who = personName(run.startedByUser) ?? starterWords(run.startedBy);
 	const article = opts.article ?? 'the';
 	return who ? `${article} run ${who} started ${at}` : `${article} run started by hand ${at}`;
 }
