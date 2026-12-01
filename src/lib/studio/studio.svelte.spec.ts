@@ -528,6 +528,10 @@ describe('LispStudioState (Chromium browser)', () => {
 		);
 
 		await store.toggleContainerCollapsed('split-items');
+		// Folding is a view preference: it starts no draft, and rides along with the next save.
+		expect(store.dirty).toBe(false);
+		expect(store.layoutPending).toBe(true);
+		await store.setSource(`${store.lispSource}\n`);
 		expect(store.dirty).toBe(true);
 
 		const saveRes = await store.save();

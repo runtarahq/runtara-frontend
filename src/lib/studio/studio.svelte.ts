@@ -104,6 +104,8 @@ export class LispStudioState {
 	undoStack = $state.raw<UndoSnapshot[]>([]);
 	redoStack = $state.raw<UndoSnapshot[]>([]);
 	dirty = $state<boolean>(false);
+	/** View-only layout changed (a folded group): kept by the next save, or an explicit one. */
+	layoutPending = $state<boolean>(false);
 	saving = $state<boolean>(false);
 	compiling = $state<boolean>(false);
 	running = $state<boolean>(false);
@@ -313,6 +315,7 @@ export class LispStudioState {
 		this.undoStack = [];
 		this.redoStack = [];
 		this.dirty = false;
+		this.layoutPending = false;
 		this.saving = false;
 		this.compiling = false;
 		this.running = false;
@@ -392,6 +395,7 @@ export class LispStudioState {
 		this.undoStack = [];
 		this.redoStack = [];
 		this.dirty = false;
+		this.layoutPending = false;
 		this.saving = false;
 		this.compiling = false;
 		this.running = false;
@@ -635,7 +639,9 @@ export class LispStudioState {
 			}
 		});
 		this.layoutSidecar = nextSidecar;
-		this.dirty = true;
+		// Folding a group away is how the person looks at it, like the viewport: it rides along
+		// with the next save (or an explicit one) and never starts a draft on its own.
+		this.layoutPending = true;
 		await this.reproject(this.lispSource, nextSidecar);
 	}
 
@@ -849,6 +855,7 @@ export class LispStudioState {
 		if (res.createdVersion) void this.refreshPublishedVersion(targetWorkflowId, expectedLoadSeq);
 		if (this.lispSource === sentSource && this.layoutSidecar === sentSidecar) {
 			this.dirty = false;
+			this.layoutPending = false;
 			this.justSaved = true;
 		}
 		return res;
@@ -922,7 +929,9 @@ export class LispStudioState {
 	async saveNow(): Promise<SaveSourceResult | null> {
 		this.cancelAutosave();
 		if (this.inflightSave) await this.inflightSave;
-		if (!this.dirty || this.conflict || this.hasErrorDiagnostics) return null;
+		// An explicit save also keeps view-only layout (a folded group), which autosave does not.
+		if (!(this.dirty || this.layoutPending) || this.conflict || this.hasErrorDiagnostics)
+			return null;
 		return this.save();
 	}
 
