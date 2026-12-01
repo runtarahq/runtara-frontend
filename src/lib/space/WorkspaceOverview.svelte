@@ -208,7 +208,7 @@
 					label="Waiting on people"
 					value={r.waiting}
 					tone="waiting"
-					href="/waiting?team=1"
+					href="/waiting?everyone=1"
 					hint="Questions waiting for someone to answer"
 					testid="n-waiting"
 				/>

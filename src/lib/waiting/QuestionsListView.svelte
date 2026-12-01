@@ -10,19 +10,28 @@
 	import { setPage } from '#lib/shell/shell.svelte.js';
 	import LoadError from '#lib/ui/LoadError.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
+	import {
+		nothingWaiting,
+		setWhose,
+		whoseFrom,
+		whoseOptions,
+		whoseQuery,
+		whoseTopic,
+		type Whose
+	} from './whose';
 
 	interface QuestionsData {
 		items: DecisionQuestion[];
-		counts: { me: number; team: number };
+		counts: { me: number; team: number; all?: number };
 	}
 
-	const who = $derived<'me' | 'team'>(page.url.searchParams.get('team') === '1' ? 'team' : 'me');
+	const who = $derived<Whose>(whoseFrom(page.url.searchParams));
 	setPage({ plain: [{ label: 'Waiting on me' }] });
 
 	const live = useLive<QuestionsData>(() => {
 		const w = who;
 		return {
-			topics: [topics.decisions(w), topics.waitingCount()],
+			topics: [topics.decisions(whoseTopic(w)), topics.waitingCount()],
 			load: async () => {
 				const [qRes, dRes] = await Promise.all([core.decisionQuestions(w), core.decisions(w)]);
 				return {
@@ -31,23 +40,22 @@
 				};
 			},
 			apply: (d, e) => {
-				if (e.type === 'waiting.count') return { ...d, counts: e.data };
+				if (e.type === 'waiting.count') return { ...d, counts: { ...d.counts, ...e.data } };
 				if (e.type === 'decision.created' || e.type === 'decision.answered') return REFETCH;
 				return d;
 			}
 		};
 	});
 
-	function setWho(w: 'me' | 'team') {
+	function setWho(w: Whose) {
 		const u = new URL(page.url.href);
-		if (w === 'team') u.searchParams.set('team', '1');
-		else u.searchParams.delete('team');
+		setWhose(u, w);
 		void goto(u, { replace: true, reset: false });
 	}
 
 	function setMode(mode: 'one' | 'question') {
 		if (mode === 'one') {
-			void goto(who === 'team' ? '/waiting?team=1' : '/waiting');
+			void goto(`/waiting${whoseQuery(who)}`);
 		}
 	}
 </script>
@@ -71,10 +79,7 @@
 			label="Whose"
 			value={who}
 			onchange={setWho}
-			options={[
-				{ value: 'me', label: `Me · ${live.data?.counts.me ?? 0}` },
-				{ value: 'team', label: `My teams · ${live.data?.counts.team ?? 0}` }
-			]}
+			options={whoseOptions(live.data?.counts)}
 		/>
 	</div>
 
@@ -85,7 +90,7 @@
 	{#if live.data}
 		{#if live.data.items.length === 0}
 			<p class="mt-8 text-secondary" data-testid="questions-empty">
-				{who === 'me' ? 'Nothing is waiting on you.' : 'Nothing is waiting on your teams.'}
+				{nothingWaiting(who)}
 			</p>
 		{:else}
 			<section class="mt-6" aria-label="Questions">

@@ -13,19 +13,29 @@
 	import LoadError from '#lib/ui/LoadError.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import DecisionView from './DecisionView.svelte';
+	import {
+		nothingElseWaiting,
+		nothingWaiting,
+		setWhose,
+		whoseFrom,
+		whoseOptions,
+		whoseQuery,
+		whoseTopic,
+		type Whose
+	} from './whose';
 
 	// Human decisions a run is waiting for, across all spaces (11).
-	const who = $derived<'me' | 'team'>(page.url.searchParams.get('team') === '1' ? 'team' : 'me');
+	const who = $derived<Whose>(whoseFrom(page.url.searchParams));
 	const selectedId = $derived(page.url.searchParams.get('d'));
 	setPage({ plain: [{ label: 'Waiting on me' }] });
 
 	const inbox = useLive<DecisionsResponse>(() => {
 		const w = who;
 		return {
-			topics: [topics.decisions(w), topics.waitingCount()],
+			topics: [topics.decisions(whoseTopic(w)), topics.waitingCount()],
 			load: () => core.decisions(w),
 			apply: (d, e) => {
-				if (e.type === 'waiting.count') return { ...d, counts: e.data };
+				if (e.type === 'waiting.count') return { ...d, counts: { ...d.counts, ...e.data } };
 				if (e.type === 'decision.created')
 					return d.items.some((x) => x.id === e.data.decision.id)
 						? d
@@ -143,21 +153,20 @@
 		}
 	}
 
-	function setWho(w: 'me' | 'team') {
+	function setWho(w: Whose) {
 		pinnedId = null;
 		decision = null;
 		error = null;
 		for (const k of Object.keys(selfAnsweredIds)) delete selfAnsweredIds[k];
 		const u = new URL(page.url.href);
 		u.searchParams.delete('d');
-		if (w === 'team') u.searchParams.set('team', '1');
-		else u.searchParams.delete('team');
+		setWhose(u, w);
 		void goto(u, { replace: true, reset: false });
 	}
 
 	function setMode(mode: 'one' | 'question') {
 		if (mode === 'question') {
-			void goto(who === 'team' ? '/waiting/questions?team=1' : '/waiting/questions');
+			void goto(`/waiting/questions${whoseQuery(who)}`);
 		}
 	}
 
@@ -186,10 +195,7 @@
 					label="Whose"
 					value={who}
 					onchange={setWho}
-					options={[
-						{ value: 'me', label: `Me · ${inbox.data?.counts.me ?? 0}` },
-						{ value: 'team', label: `My teams · ${inbox.data?.counts.team ?? 0}` }
-					]}
+					options={whoseOptions(inbox.data?.counts)}
 				/>
 			</div>
 			{#if inbox.error && !inbox.data}
@@ -198,15 +204,13 @@
 			{#if inbox.data}
 				{#if inbox.data.items.length === 0}
 					<p class="mt-8 text-secondary" data-testid="inbox-empty">
-						{who === 'me' ? 'Nothing is waiting on you.' : 'Nothing is waiting on your teams.'}
+						{nothingWaiting(who)}
 					</p>
 				{:else}
-					{#if inbox.data.counts[who] === 0}
+					{#if (who === 'all' ? inbox.data.counts.all : inbox.data.counts[who]) === 0}
 						<!-- Everything here is answered: say so before the answered rows. -->
 						<p class="mt-4 text-support text-secondary" data-testid="inbox-done">
-							{who === 'me'
-								? 'Nothing else is waiting on you.'
-								: 'Nothing else is waiting on your teams.'}
+							{nothingElseWaiting(who)}
 						</p>
 					{/if}
 					<ul class="mt-4 rounded-container border border-hairline">

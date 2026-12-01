@@ -25,11 +25,11 @@ describe('status and numbers', () => {
 		const f = await render(Figure, {
 			label: 'Waiting on people',
 			value: 4,
-			href: '/waiting?team=1',
+			href: '/waiting?everyone=1',
 			hint: 'Questions waiting for someone to answer'
 		});
 		const link = f.getByRole('link');
-		await expect.element(link).toHaveAttribute('href', '/waiting?team=1');
+		await expect.element(link).toHaveAttribute('href', '/waiting?everyone=1');
 		await expect.element(link).toHaveAttribute('title', 'Questions waiting for someone to answer');
 	});
 });

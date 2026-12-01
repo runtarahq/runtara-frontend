@@ -869,7 +869,7 @@ test.describe('Tier 4 — Real-World Application Scenarios', () => {
 
 		await page.getByTestId('schedule-cron-input').fill('15 8 * * 1-5');
 		await page.getByTestId('save-schedule').click();
-		await expect(page.getByTestId('start-value')).toHaveText('15 8 * * 1-5 · UTC');
+		await expect(page.getByTestId('start-value')).toHaveText('Weekdays at 08:15 Europe/Berlin');
 
 		// App-triggered workflow + Connect return + polling fallback during SSE drop
 		await page.goto('/new?space=sp_finance');

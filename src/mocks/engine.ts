@@ -1407,14 +1407,15 @@ export class Engine {
 		};
 	}
 
-	private waitsOn(d: WaitRec, who: 'me' | 'team'): boolean {
+	private waitsOn(d: WaitRec, who: 'me' | 'team' | 'all'): boolean {
+		if (who === 'all') return true;
 		const me = this.db.workspace.me;
 		if (who === 'me') return d.assignee?.kind === 'person' && d.assignee.id === me.id;
 		// My teams: assigned to one of my teams, or to nobody (anyone can answer).
 		return !d.assignee || (d.assignee.kind === 'team' && me.teamIds.includes(d.assignee.id));
 	}
 
-	decisions(who: 'me' | 'team', status: 'open' | 'all', query?: DecisionQuery) {
+	decisions(who: 'me' | 'team' | 'all', status: 'open' | 'all', query?: DecisionQuery) {
 		let items = this.db.decisions
 			.filter((d) => this.waitsOn(d, who) && (status === 'all' || d.status === 'open'))
 			.map((d) => this.decisionView(d));
@@ -1467,10 +1468,16 @@ export class Engine {
 			return a.askedAt < b.askedAt ? -1 : a.askedAt > b.askedAt ? 1 : 0;
 		});
 
-		return { items, counts: this.waitingCounts() };
+		return {
+			items,
+			counts: {
+				...this.waitingCounts(),
+				all: this.db.decisions.filter((d) => d.status === 'open').length
+			}
+		};
 	}
 
-	decisionQuestions(who: 'me' | 'team'): DecisionQuestionsResponse {
+	decisionQuestions(who: 'me' | 'team' | 'all'): DecisionQuestionsResponse {
 		const grouped = new Map<string, WaitRec[]>();
 		for (const d of this.db.decisions) {
 			if (d.status !== 'open' || !this.waitsOn(d, who)) continue;

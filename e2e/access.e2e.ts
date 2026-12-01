@@ -260,3 +260,20 @@ test('a viewer opening New workflow is told they cannot make one, before any cli
 	).toBeVisible();
 	await expect(page.getByTestId('source-request')).toHaveCount(0);
 });
+
+test('the waiting queue has Everyone, kept in the address, and the overview leads to it', async ({
+	page
+}) => {
+	await open(page, '/');
+	await expect(page.getByTestId('n-waiting')).toHaveAttribute('href', '/waiting?everyone=1');
+	await page.getByTestId('n-waiting').click();
+	await expect(page).toHaveURL('/waiting?everyone=1');
+	const whose = page.getByRole('radiogroup', { name: 'Whose' });
+	await expect(whose.getByRole('radio', { name: /^Everyone/ })).toHaveAttribute(
+		'aria-checked',
+		'true'
+	);
+	await expect(page.getByTestId('inbox-row').first()).toBeVisible();
+	await whose.getByRole('radio', { name: /^Me/ }).click();
+	await expect(page).toHaveURL('/waiting');
+});
