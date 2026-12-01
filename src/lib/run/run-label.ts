@@ -102,6 +102,16 @@ export function starterWords(startedBy: string | null | undefined): string | nul
 	}
 }
 
+/** Who started a run, for a column: the person's name, else what started it ("Schedule"). */
+export function starterColumn(run: Pick<RunSummary, 'startedBy' | 'startedByUser'>): string {
+	const person = personName(run.startedByUser);
+	if (person) return person;
+	const words = starterWords(run.startedBy);
+	if (!words) return run.startedByUser ? 'Someone' : 'By hand';
+	const bare = words.replace(/^(the|a|an) /, '');
+	return bare.charAt(0).toUpperCase() + bare.slice(1);
+}
+
 /**
  * A run in a sentence: "the run Shopify started at 10:58", "the run started by hand at 10:58",
  * "a run Shopify started on 12 Nov at 10:58" (`article: 'a'`).

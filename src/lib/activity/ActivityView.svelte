@@ -34,6 +34,7 @@
 		isWaitingTurn,
 		keepForShow,
 		serverShow,
+		starterColumn,
 		turnedAway,
 		turnedAwayReason,
 		waitingLine,
@@ -459,8 +460,10 @@
 										{/if}
 									</div>
 								</td>
-								<td class="max-w-50 truncate pr-4 text-secondary">{r.spacePath}</td>
-								<td class="max-w-55 truncate pr-4 text-secondary">{r.startedBy}</td>
+								<td class="max-w-50 truncate pr-4 text-secondary">
+									{r.spacePath || (r.spaceId === tree.top.id ? 'Not in a space' : space.name)}
+								</td>
+								<td class="max-w-55 truncate pr-4 text-secondary">{starterColumn(r)}</td>
 								<td class="pr-6 text-right whitespace-nowrap text-secondary tabular-nums">
 									{r.status === 'running' ||
 									r.status === 'retrying' ||
