@@ -3,6 +3,8 @@
 	import { page } from '$app/state';
 	import { ApiRequestError, core } from '#lib/api/client.js';
 	import { app } from '#lib/app/app.svelte.js';
+	import { can } from '#lib/app/session.svelte.js';
+	import Placeholder from '#lib/ui/Placeholder.svelte';
 	import NewWorkflow from '#lib/newflow/NewWorkflow.svelte';
 	import { setPage } from '#lib/shell/shell.svelte.js';
 	import { defaultLispTemplate } from '#lib/studio/studio.svelte.js';
@@ -41,7 +43,17 @@
 	}
 </script>
 
-{#if app.headless}
+{#if !can('workflow:create') || !can('trigger:create')}
+	<!-- Making a workflow is refused to this role: say so here, not after the first click. -->
+	<Placeholder
+		title="You can see the workflows but not make them."
+		note="Your role here is read-only for workflows. An owner or admin can change your role."
+		links={[
+			{ label: 'All workflows', href: '/library/workflows' },
+			{ label: 'Go to the overview', href: '/' }
+		]}
+	/>
+{:else if app.headless}
 	<form
 		class="mx-auto max-w-145 px-6 pt-12"
 		data-testid="new-workflow-headless"

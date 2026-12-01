@@ -247,3 +247,16 @@ test.describe('M1–M4 targets', () => {
 		await expect(page.getByRole('heading', { name: 'Runtara is being updated.' })).toBeVisible();
 	});
 });
+
+test('a viewer opening New workflow is told they cannot make one, before any click', async ({
+	page
+}) => {
+	await open(page, '/');
+	await sim(page, 'setPermissions', 'viewer');
+	await reload(page);
+	await page.goto('/new');
+	await expect(
+		page.getByRole('heading', { name: 'You can see the workflows but not make them.' })
+	).toBeVisible();
+	await expect(page.getByTestId('source-request')).toHaveCount(0);
+});
