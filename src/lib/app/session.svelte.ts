@@ -12,6 +12,7 @@ import type {
 import type { Auth } from './auth';
 import {
 	can as canWith,
+	canOn as canOnWith,
 	canManageWorkspace as canManageWorkspaceWith,
 	chooseWorkspace,
 	invitationIn,
@@ -63,6 +64,11 @@ export function sessionConfig(): ConsoleConfig | null {
 /** True when the person may do it (13, 0.5): hiding is for clarity, the server enforces. */
 export function can(permission: Permission): boolean {
 	return canWith(session.me, permission);
+}
+
+/** May do `permission` to something `ownerId` owns (a member may delete only their own). */
+export function canOn(permission: Permission, ownerId: string | null | undefined): boolean {
+	return canOnWith(session.me, permission, ownerId);
 }
 
 /**

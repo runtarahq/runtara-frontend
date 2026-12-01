@@ -418,6 +418,21 @@ export const core = {
 		post<T.CreateFromStartResponse>(`${RT}/triggers/${enc(id)}/workflow`, req),
 	cancelStart: (id: string) =>
 		callGeneratedEnvelope<void>(runtimeApi.api.deleteInvocationTrigger(enc(id))),
+	/** The starts (triggers) of one workflow. */
+	workflowStarts: (workflowId: string) =>
+		callGeneratedEnvelope<T.InvocationTrigger[]>(runtimeApi.api.listInvocationTriggers()).then(
+			(r) => ({ ...r, data: r.data.filter((t) => t.workflow_id === workflowId) })
+		),
+	updateStart: (id: string, req: T.UpdateInvocationTriggerRequest) =>
+		callGeneratedEnvelope<T.InvocationTrigger>(
+			runtimeApi.api.updateInvocationTrigger(enc(id), req)
+		),
+	removeStart: (id: string) =>
+		callGeneratedEnvelope<void>(runtimeApi.api.deleteInvocationTrigger(enc(id))),
+	workflowVersions: (id: string) =>
+		callGeneratedEnvelope<T.WorkflowVersionInfo[]>(
+			runtimeApi.api.listWorkflowVersionsHandler(enc(id))
+		),
 	// Records (existing runtime endpoints, Spec 16).
 	runStates: () => callGeneratedEnvelope<T.WorkflowState[]>(runtimeApi.api.runStateHandler()),
 	queryRuns: (req: T.RunQueryRequest) =>

@@ -170,6 +170,8 @@ export interface Db {
 	dimensions: Dimension[];
 	spaces: Space[];
 	workflows: WorkflowRec[];
+	/** A start's settings as saved through PUT /triggers/{id} (a schedule's expression). */
+	startConfig?: Record<Id, Record<string, unknown>>;
 	connections: ConnectionRec[];
 	tables: TableRec[];
 	/** Newest first. */
