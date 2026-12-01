@@ -63,7 +63,7 @@ test.describe('Baseline', () => {
 		await page.getByTestId('setup-invite-space').selectOption({ label: 'Finance' });
 		await expect(page.getByTestId('setup-invite-add')).toHaveText('Add 2');
 		await page.getByTestId('setup-invite-add').click();
-		await expect(page.getByTestId('ready-to-send')).toContainText('READY TO SEND · 2');
+		await expect(page.getByTestId('ready-to-send')).toContainText('SENT · 2');
 		await expect(page.getByTestId('setup-invite-row')).toHaveCount(2);
 		await expect(page.getByTestId('setup-invite-row').first()).toContainText('Member · Finance');
 		await expect(page.getByTestId('setup-primary')).toHaveText('Next · 2 invitations');
@@ -73,9 +73,6 @@ test.describe('Baseline', () => {
 		await expect(
 			page.getByRole('heading', { name: 'Connect your favourite AI tool.' })
 		).toBeVisible();
-		await expect(page.getByTestId('setup-invite-banner')).toHaveText(
-			'Your 2 invitations go out when you leave this page.'
-		);
 		await expect(page.getByTestId('setup-primary')).toHaveText('Pick a tool');
 		await expect(page.getByTestId('setup-primary')).toBeDisabled();
 		await page.getByTestId('tool-claude').click();
@@ -270,9 +267,6 @@ test.describe('Baseline', () => {
 
 		await reload(page);
 		await expect(page.getByTestId('setup-page')).toHaveAttribute('data-page', '7');
-		await expect(page.getByTestId('setup-invite-banner')).toHaveText(
-			'Your invitation goes out when you leave this page.'
-		);
 
 		await page.getByTestId('setup-back').click();
 		await expect(page.getByTestId('setup-page')).toHaveAttribute('data-page', '6');
@@ -312,7 +306,7 @@ test.describe('Baseline', () => {
 		await page.getByTestId('setup-invite-space').selectOption({ label: 'Operations' });
 		await expect(page.getByTestId('setup-invite-add')).toHaveText('Add 2');
 		await page.getByTestId('setup-invite-add').click();
-		await expect(page.getByTestId('ready-to-send')).toContainText('READY TO SEND · 2');
+		await expect(page.getByTestId('ready-to-send')).toContainText('SENT · 2');
 
 		await page.getByTestId('setup-invite-emails').fill('c@acme.example');
 		await page.getByTestId('setup-invite-role').selectOption('admin');
@@ -320,7 +314,7 @@ test.describe('Baseline', () => {
 		await expect(page.getByTestId('setup-invite-add')).toHaveText('Add');
 		await page.getByTestId('setup-invite-add').click();
 
-		await expect(page.getByTestId('ready-to-send')).toContainText('READY TO SEND · 3');
+		await expect(page.getByTestId('ready-to-send')).toContainText('SENT · 3');
 		await expect(page.getByTestId('setup-invite-row')).toHaveCount(3);
 		await expect(
 			page.getByTestId('setup-invite-row').filter({ hasText: 'a@acme.example' })
@@ -329,8 +323,8 @@ test.describe('Baseline', () => {
 			page.getByTestId('setup-invite-row').filter({ hasText: 'c@acme.example' })
 		).toContainText('Admin · Whole company');
 
-		await page.getByRole('button', { name: 'Remove b@acme.example' }).click();
-		await expect(page.getByTestId('ready-to-send')).toContainText('READY TO SEND · 2');
+		await page.getByRole('button', { name: 'Withdraw the invitation to b@acme.example' }).click();
+		await expect(page.getByTestId('ready-to-send')).toContainText('SENT · 2');
 		await expect(page.getByTestId('setup-primary')).toHaveText('Next · 2 invitations');
 	});
 
@@ -340,7 +334,6 @@ test.describe('Baseline', () => {
 		await open(page, '/settings', 'acme');
 		await page.getByRole('link', { name: 'Connect another' }).click();
 		await expect(page).toHaveURL(/\/welcome\?page=7&back=(%2F|\/)settings/);
-		await expect(page.getByTestId('setup-invite-banner')).toHaveCount(0);
 		await page.getByRole('link', { name: 'Back' }).click();
 		await expect(page).toHaveURL('/settings');
 
@@ -412,7 +405,7 @@ test.describe('Baseline', () => {
 		await expect(page.getByRole('button', { name: 'Looks right' })).toBeDisabled();
 	});
 
-	test('Page 6 empty list disables primary CTA, invalid and duplicate emails stay in box, and Later clears invites', async ({
+	test('Page 6 empty list disables primary CTA, invalid and duplicate emails stay in box, and sent invites stay sent', async ({
 		page
 	}) => {
 		await open(page, '/welcome?page=3', 'fresh');
@@ -428,19 +421,18 @@ test.describe('Baseline', () => {
 		await page.getByTestId('setup-invite-emails').fill('bad-addr, mia@acme.test, mia@acme.test');
 		await page.getByTestId('setup-invite-add').click();
 
-		await expect(page.getByTestId('ready-to-send')).toContainText('READY TO SEND · 1');
+		await expect(page.getByTestId('ready-to-send')).toContainText('SENT · 1');
 		await expect(page.getByTestId('setup-invite-row')).toContainText('mia@acme.test');
 		await expect(page.getByRole('alert')).toContainText('bad-addr is not an email address.');
-		await expect(page.getByRole('alert')).toContainText('mia@acme.test is already on the list.');
+		await expect(page.getByRole('alert')).toContainText('mia@acme.test is already invited.');
 		await expect(page.getByTestId('setup-invite-emails')).toHaveValue('bad-addr, mia@acme.test');
 
 		await page.getByTestId('setup-later').click();
 		await expect(page.getByTestId('setup-page')).toHaveAttribute('data-page', '7');
-		await expect(page.getByTestId('setup-invite-banner')).toHaveCount(0);
 
 		await page.getByTestId('setup-back').click();
 		await expect(page.getByTestId('setup-page')).toHaveAttribute('data-page', '6');
-		await expect(page.getByTestId('ready-to-send')).toHaveCount(0);
+		await expect(page.getByTestId('ready-to-send')).toContainText('SENT · 1');
 	});
 
 	test('Page 7 with !enabled(mcp) hides Pick a tool, shows disabled copy, keeps Later & Back, and sends invites', async ({
@@ -472,9 +464,6 @@ test.describe('Baseline', () => {
 		await expect(page.getByTestId('mcp-disabled')).toHaveText(
 			'MCP is not enabled for this workspace.'
 		);
-		await expect(page.getByTestId('setup-invite-banner')).toHaveText(
-			'Your invitation goes out when you leave this page.'
-		);
 		await expect(page.getByTestId('setup-primary')).toHaveCount(0);
 		await expect(page.getByTestId('setup-later')).toBeEnabled();
 		await expect(page.getByTestId('setup-back')).toBeEnabled();
@@ -488,9 +477,7 @@ test.describe('Baseline', () => {
 		await expect(page.getByTestId('gs-ai_tool')).toHaveCount(0);
 	});
 
-	test('Page 7 failed or skipped invite send on finish does not block landing and shows warning notice', async ({
-		page
-	}) => {
+	test('Page 6 says at once who was not invited, and the rest are sent', async ({ page }) => {
 		await open(page, '/welcome?page=3', 'fresh');
 		await page.getByTestId('company-name').fill('Acme');
 		await page.getByTestId('setup-primary').click();
@@ -500,14 +487,11 @@ test.describe('Baseline', () => {
 			.getByTestId('setup-invite-emails')
 			.fill('good@acme.example, lena.fischer@acme.example');
 		await page.getByTestId('setup-invite-add').click();
+		await expect(page.getByRole('alert')).toContainText('lena.fischer@acme.example is already in.');
 		await page.getByTestId('setup-primary').click();
 		await page.getByTestId('setup-later').click();
 
 		await expect(page).toHaveURL('/');
-		await expect(page.getByTestId('notice')).toContainText('1 invitation could not be sent.');
-		await expect(page.getByTestId('notice')).toContainText(
-			'Check Settings › Your team: lena.fischer@acme.example'
-		);
 		await expect(page.getByTestId('gs-invite')).toHaveAttribute('data-state', 'done');
 		await expect(page.getByTestId('gs-invite')).toContainText(
 			'1 invitation sent · good@acme.example'

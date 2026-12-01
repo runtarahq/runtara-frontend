@@ -54,36 +54,22 @@ describe('mock engine P0/P1/P2 contracts', () => {
 		).toThrow('A region is always top level.');
 	});
 
-	it('supports 7-page onboarding, deferred invites, and GettingStarted.invite.detail', () => {
+	it('supports 7-page onboarding, invites sent at once, and GettingStarted.invite.detail', () => {
 		const e = createEngine('fresh');
 		e.patchSetup({ page: 3, company: { name: 'Nordic Gear', description: 'Outdoor gear' } });
 		expect(e.db.workspace.name).toBe('Nordic Gear');
 		expect(e.db.workspace.description).toBe('Outdoor gear');
 
-		expect(() =>
-			e.patchSetup({
-				invitations: [{ email: 'not-an-email', role: 'member', spaceId: null }]
-			})
-		).toThrow('not an email address');
-
-		e.patchSetup({
-			page: 6,
-			invitations: [
-				{ email: 'a@nordic.example', role: 'member', spaceId: null },
-				{ email: 'b@nordic.example', role: 'viewer', spaceId: null }
-			]
-		});
-		// Deferred until finishSetup
-		expect(e.people.invitations).toHaveLength(0);
+		const sent = e.invite({ emails: ['a@nordic.example', 'b@nordic.example'], role: 'member' });
+		expect(sent.invitations.map((i) => i.link?.includes('/invitations/accept?tenant='))).toEqual([
+			true,
+			true
+		]);
+		expect(e.people.invitations).toHaveLength(2);
 
 		const finished = e.finishSetup();
 		expect(finished.finished).toBe(true);
-		expect(finished.invited).toBe(2);
-		expect(finished.invitations).toEqual([]);
-		expect(e.people.invitations).toHaveLength(2);
-		expect(e.gettingStarted().items.find((i) => i.key === 'invite')?.detail).toBe(
-			'2 invitations sent · b@nordic.example, a@nordic.example'
-		);
+		expect(e.gettingStarted().items.find((i) => i.key === 'invite')?.state).toBe('done');
 	});
 
 	it('supports Spec 11/13 §1.9 By question, filtering/sorting, answerMany, operationId idempotency', () => {
@@ -223,16 +209,6 @@ describe('mock engine P0/P1/P2 contracts', () => {
 				company: { name: '   ', description: 'Bad' }
 			})
 		).toThrow('Give your company a name.');
-		expect(e.setup().page).toBe(initialPage);
-		expect(e.db.workspace.name).toBe(initialName);
-
-		expect(() =>
-			e.patchSetup({
-				page: 6,
-				company: { name: 'Should Roll Back', description: 'Desc' },
-				invitations: [{ email: 'invalid-email', role: 'member', spaceId: null }]
-			})
-		).toThrow('not an email address');
 		expect(e.setup().page).toBe(initialPage);
 		expect(e.db.workspace.name).toBe(initialName);
 	});

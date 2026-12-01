@@ -2121,7 +2121,6 @@ describe('Waiting on Me (M3.3 & M3.4)', () => {
 				somethingElse: '',
 				company: { name: 'Acme', description: '' },
 				structure: 'team',
-				invitations: [],
 				finished: true
 			},
 			cursor: '1'

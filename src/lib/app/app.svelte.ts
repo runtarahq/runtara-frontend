@@ -40,7 +40,6 @@ const DEFAULT_HEADLESS_SETUP: SetupState = {
 	somethingElse: '',
 	company: { name: 'Runtara', description: '' },
 	structure: 'clean',
-	invitations: [],
 	finished: true
 };
 
