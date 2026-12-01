@@ -1,0 +1,937 @@
+import { describe, expect, it } from 'vitest';
+import type { ExecutionPlan } from '#lib/api/types.js';
+import type { FlowNode } from './flow-types.js';
+import { CARD_HEIGHT_BASE, CARD_WIDTH, END_PILL_WIDTH, layoutExecutionPlan } from './layout';
+
+function expectNoNodeOverlaps(nodes: FlowNode[]) {
+	const checkable = nodes.filter(
+		(n) => n.type !== 'box' && n.type !== 'orphanGroup' && n.type !== 'spacer'
+	);
+	for (let i = 0; i < checkable.length; i++) {
+		const a = checkable[i];
+		const aw = a.width ?? CARD_WIDTH;
+		const ah = a.height ?? CARD_HEIGHT_BASE;
+		for (let j = i + 1; j < checkable.length; j++) {
+			const b = checkable[j];
+			const bw = b.width ?? CARD_WIDTH;
+			const bh = b.height ?? CARD_HEIGHT_BASE;
+			const overlapX = a.position.x < b.position.x + bw && a.position.x + aw > b.position.x;
+			const overlapY = a.position.y < b.position.y + bh && a.position.y + ah > b.position.y;
+			if (overlapX && overlapY) {
+				throw new Error(
+					`Nodes overlap: ${a.id} (${a.position.x},${a.position.y},${aw}x${ah}) and ${b.id} (${b.position.x},${b.position.y},${bw}x${bh})`
+				);
+			}
+		}
+	}
+}
+
+describe('deterministic layout engine', () => {
+	it('ignores stored step.position on read and places main line centered under Start', () => {
+		const plan: ExecutionPlan = {
+			entryPoint: 's1',
+			notes: [{ id: 'n_top', text: 'Top note' }],
+			steps: {
+				s1: {
+					id: 's1',
+					name: 'Step 1',
+					stepType: 'Http',
+					position: { x: 9999, y: -5000 },
+					next: 's2'
+				},
+				s2: {
+					id: 's2',
+					name: 'Step 2',
+					stepType: 'Slack',
+					position: { x: -4000, y: 9000 },
+					next: 'f1'
+				},
+				f1: { id: 'f1', name: 'Done', stepType: 'Finish' }
+			}
+		};
+
+		const a = layoutExecutionPlan(plan);
+		const b = layoutExecutionPlan(plan);
+		expect(a.nodes.map((n) => ({ id: n.id, pos: n.position }))).toEqual(
+			b.nodes.map((n) => ({ id: n.id, pos: n.position }))
+		);
+
+		const s1Node = a.nodes.find((n) => n.id === 's1')!;
+		const s2Node = a.nodes.find((n) => n.id === 's2')!;
+		expect(s1Node.position.x).toBe(s2Node.position.x);
+		expect(s1Node.position.y).toBeLessThan(s2Node.position.y);
+		expect(a.nodes.some((n) => n.type === 'note' && n.position.y < 0)).toBe(true);
+	});
+
+	it('renders all 4 branch shapes: side path + balancing spacer, columns with Otherwise last, Parallel + JoinBar, and nested Split/While boxes', () => {
+		const plan: ExecutionPlan = {
+			entryPoint: 'cond',
+			steps: {
+				cond: {
+					id: 'cond',
+					name: 'Has order?',
+					stepType: 'Condition',
+					onTrue: 'par',
+					onFalse: 'f_done',
+					onError: 'err_slack'
+				},
+				err_slack: { id: 'err_slack', name: 'Alert on error', stepType: 'Slack' },
+				par: {
+					id: 'par',
+					name: 'Run together',
+					stepType: 'Parallel',
+					branches: [
+						{ id: 'b1', label: 'CRM', entryPoint: 's_crm' },
+						{ id: 'b2', label: 'Billing', entryPoint: 's_bill' }
+					],
+					joinStepId: 'sw'
+				},
+				s_crm: { id: 's_crm', name: 'Update CRM', stepType: 'Http', next: 'sw' },
+				s_bill: { id: 's_bill', name: 'Create bill', stepType: 'Http', next: 'sw' },
+				sw: {
+					id: 'sw',
+					name: 'Route tier',
+					stepType: 'Switch',
+					cases: [{ value: 'vip', label: 'VIP', next: 'loop_split' }],
+					defaultCase: 'f_done'
+				},
+				loop_split: {
+					id: 'loop_split',
+					name: 'Each item',
+					stepType: 'Split',
+					loopBody: 'inner_while',
+					next: 'f_done'
+				},
+				inner_while: {
+					id: 'inner_while',
+					name: 'Retry check',
+					stepType: 'While',
+					loopBody: 'inner_step',
+					next: 'f_item'
+				},
+				inner_step: { id: 'inner_step', name: 'Ping', stepType: 'Http' },
+				f_item: { id: 'f_item', name: 'Item done', stepType: 'Finish' },
+				f_done: { id: 'f_done', name: 'Done', stepType: 'Finish' }
+			}
+		};
+
+		const res = layoutExecutionPlan(plan);
+		expect(res.nodes.some((n) => n.type === 'spacer')).toBe(true);
+		expect(res.nodes.some((n) => n.type === 'joinBar' && n.data.label === 'Both finished')).toBe(
+			true
+		);
+
+		const swPills = res.nodes.filter((n) => n.type === 'pill' && n.data.ownerStepId === 'sw');
+		expect(swPills.map((p) => p.data.label)).toEqual(['VIP', 'Otherwise']);
+		expect(swPills[0].position.x).toBeLessThan(swPills[1].position.x);
+
+		// Boxes emitted before their inner children
+		const splitIdx = res.nodes.findIndex((n) => n.id === 'loop_split');
+		const whileIdx = res.nodes.findIndex((n) => n.id === 'inner_while');
+		const innerIdx = res.nodes.findIndex((n) => n.id === 'inner_step');
+		expect(splitIdx).toBeLessThan(whileIdx);
+		expect(whileIdx).toBeLessThan(innerIdx);
+
+		// Shared Finish has 3 copies (cond.onFalse, sw.defaultCase, loop_split.next)
+		const doneCopies = res.nodes.filter((n) => n.type === 'endPill' && n.data.stepId === 'f_done');
+		expect(doneCopies).toHaveLength(3);
+		expect(doneCopies.every((c) => c.data.totalCopies === 3)).toBe(true);
+	});
+
+	it('lays out implicit end W003, orphan groups, and A run mode overlay (ink vs faded + box iterationStats)', () => {
+		const plan: ExecutionPlan = {
+			entryPoint: 'loop1',
+			steps: {
+				loop1: {
+					id: 'loop1',
+					name: 'Translate each',
+					stepType: 'Split',
+					loopBody: 'ai1',
+					next: 's_end'
+				},
+				ai1: { id: 'ai1', name: 'Translate', stepType: 'AiAgent' },
+				s_end: { id: 's_end', name: 'Post summary', stepType: 'Slack' },
+				orphan1: { id: 'orphan1', name: 'Detached step', stepType: 'Http' }
+			}
+		};
+
+		const res = layoutExecutionPlan(plan, {
+			runMode: true,
+			runSteps: [
+				{
+					stepId: 'loop1',
+					number: 1,
+					stepName: 'Translate each',
+					stepType: 'Split',
+					kindLabel: 'For each',
+					status: 'failed',
+					startedAt: '2026-11-27T10:00:00Z',
+					durationMs: 1200,
+					inputs: null,
+					outputs: null,
+					error: null,
+					connection: null,
+					attempts: [],
+					iterationStats: { completed: 3, total: 5, failed: 1 }
+				}
+			]
+		});
+
+		const box = res.nodes.find((n) => n.id === 'loop1');
+		expect(box?.type).toBe('box');
+		if (box?.type === 'box') {
+			expect(box.data.iterationStats).toEqual({ completed: 3, total: 5, failed: 1 });
+		}
+		const sEnd = res.nodes.find((n) => n.id === 's_end');
+		expect(sEnd?.type === 'step' && sEnd.data.faded).toBe(true);
+		expect(res.nodes.some((n) => n.type === 'endPill' && n.data.variant === 'implicit')).toBe(true);
+		expect(res.nodes.some((n) => n.type === 'orphanGroup' && n.data.rootStepId === 'orphan1')).toBe(
+			true
+		);
+	});
+
+	it('avoids bounding-box overlaps on Parallel+onError (wf_013 shape), nested Switch/Split, wide Box+sidePath, and wide orphan groups', () => {
+		// 1. wf_013-shaped Parallel with onError on left column
+		const wf013Plan: ExecutionPlan = {
+			entryPoint: 'step_parallel',
+			steps: {
+				step_parallel: {
+					id: 'step_parallel',
+					name: 'Update systems at once',
+					stepType: 'Parallel',
+					branches: [
+						{ id: 'b_crm', label: 'Update CRM', entryPoint: 'step_crm' },
+						{ id: 'b_inv', label: 'Invoice', entryPoint: 'step_embed_invoice' }
+					],
+					joinStepId: 'step_notify_slack'
+				},
+				step_crm: {
+					id: 'step_crm',
+					name: 'Update Salesforce deal',
+					stepType: 'Http',
+					onError: 'step_error_notify',
+					next: 'step_notify_slack'
+				},
+				step_error_notify: {
+					id: 'step_error_notify',
+					name: 'Notify Sales ops',
+					stepType: 'Slack'
+				},
+				step_embed_invoice: {
+					id: 'step_embed_invoice',
+					name: 'Create invoice',
+					stepType: 'EmbedWorkflow',
+					next: 'step_notify_slack'
+				},
+				step_notify_slack: {
+					id: 'step_notify_slack',
+					name: 'Confirm in #orders',
+					stepType: 'Slack',
+					next: 'finish_done'
+				},
+				finish_done: { id: 'finish_done', name: 'Done', stepType: 'Finish' }
+			}
+		};
+		const res013 = layoutExecutionPlan(wf013Plan);
+		expectNoNodeOverlaps(res013.nodes);
+		// No spurious W003 implicit end on step_error_notify
+		expect(res013.nodes.some((n) => n.type === 'endPill' && n.data.variant === 'implicit')).toBe(
+			false
+		);
+
+		// 2. Nested Switch inside Parallel multi-step columns + Split box adjacent to sibling column
+		const nestedPlan: ExecutionPlan = {
+			entryPoint: 'par',
+			steps: {
+				par: {
+					id: 'par',
+					name: 'Par',
+					stepType: 'Parallel',
+					branches: [
+						{ id: 'b1', label: 'Left', entryPoint: 'sw' },
+						{ id: 'b2', label: 'Right', entryPoint: 'sp' }
+					],
+					joinStepId: 'join_s'
+				},
+				sw: {
+					id: 'sw',
+					name: 'Route',
+					stepType: 'Switch',
+					cases: [{ value: 'a', label: 'A', next: 'sa' }],
+					defaultCase: 'sb'
+				},
+				sa: { id: 'sa', name: 'SA', stepType: 'Http', next: 'join_s' },
+				sb: { id: 'sb', name: 'SB', stepType: 'Http', next: 'join_s' },
+				sp: {
+					id: 'sp',
+					name: 'Each',
+					stepType: 'Split',
+					loopBody: 'sp_in',
+					next: 'join_s'
+				},
+				sp_in: { id: 'sp_in', name: 'Inner', stepType: 'Slack' },
+				join_s: { id: 'join_s', name: 'Done', stepType: 'Finish' }
+			}
+		};
+		expectNoNodeOverlaps(layoutExecutionPlan(nestedPlan).nodes);
+
+		// 3. Wide Split box containing 2-column Switch + onError side path + wide 3-column Switch orphan group
+		const widePlan: ExecutionPlan = {
+			entryPoint: 'wide_box',
+			steps: {
+				wide_box: {
+					id: 'wide_box',
+					name: 'Wide loop',
+					stepType: 'Split',
+					loopBody: 'inner_sw',
+					onError: 'box_err',
+					next: 'f_main'
+				},
+				inner_sw: {
+					id: 'inner_sw',
+					name: 'Inner switch',
+					stepType: 'Switch',
+					cases: [{ value: 'x', label: 'X', next: 'x_step' }],
+					defaultCase: 'y_step'
+				},
+				x_step: { id: 'x_step', name: 'X', stepType: 'Http' },
+				y_step: { id: 'y_step', name: 'Y', stepType: 'Http' },
+				box_err: { id: 'box_err', name: 'Box err', stepType: 'Slack' },
+				f_main: { id: 'f_main', name: 'Done', stepType: 'Finish' },
+				orphan_sw: {
+					id: 'orphan_sw',
+					name: 'Wide orphan switch',
+					stepType: 'Switch',
+					cases: [
+						{ value: '1', label: 'One', next: 'o1' },
+						{ value: '2', label: 'Two', next: 'o2' }
+					],
+					defaultCase: 'o3'
+				},
+				o1: { id: 'o1', name: 'O1', stepType: 'Http' },
+				o2: { id: 'o2', name: 'O2', stepType: 'Http' },
+				o3: { id: 'o3', name: 'O3', stepType: 'Http' }
+			}
+		};
+		const wideRes = layoutExecutionPlan(widePlan);
+		expectNoNodeOverlaps(wideRes.nodes);
+		const boxNode = wideRes.nodes.find((n) => n.id === 'wide_box')!;
+		const errNode = wideRes.nodes.find((n) => n.id === 'box_err')!;
+		const spacerNode = wideRes.nodes.find((n) => n.type === 'spacer')!;
+		expect(errNode.position.x).toBeGreaterThanOrEqual(boxNode.position.x + (boxNode.width ?? 0));
+		expect(spacerNode.position.x + (spacerNode.width ?? 0)).toBeLessThanOrEqual(boxNode.position.x);
+		const orphanGroup = wideRes.nodes.find((n) => n.type === 'orphanGroup')!;
+		expect(orphanGroup.position.x).toBeGreaterThanOrEqual(
+			boxNode.position.x + (boxNode.width ?? 0) + 120
+		);
+	});
+
+	it('fades untaken shared Finish arms (wf_reorder run_8f2c41) and direct-to-merge / empty branch columns in A run mode', () => {
+		const reorderPlan: ExecutionPlan = {
+			entryPoint: 'step_1',
+			steps: {
+				step_1: { id: 'step_1', name: 'Read inventory', stepType: 'Table', next: 'step_2' },
+				step_2: {
+					id: 'step_2',
+					name: 'Any below reorder point?',
+					stepType: 'Condition',
+					onTrue: 'step_3',
+					onFalse: 'finish_done'
+				},
+				step_3: {
+					id: 'step_3',
+					name: 'Order from supplier',
+					stepType: 'Http',
+					next: 'finish_done'
+				},
+				finish_done: { id: 'finish_done', name: 'Done', stepType: 'Finish' }
+			}
+		};
+		const reorderRes = layoutExecutionPlan(reorderPlan, {
+			runMode: true,
+			runSteps: [
+				{
+					stepId: 'step_1',
+					number: 1,
+					stepName: 'Read inventory',
+					stepType: 'Table',
+					kindLabel: 'Table',
+					status: 'finished',
+					startedAt: '2026-11-27T10:00:00Z',
+					durationMs: 50,
+					inputs: null,
+					outputs: { rows: 5 },
+					error: null,
+					connection: null,
+					attempts: []
+				},
+				{
+					stepId: 'step_2',
+					number: 2,
+					stepName: 'Any below reorder point?',
+					stepType: 'Condition',
+					kindLabel: 'Yes / no',
+					status: 'finished',
+					startedAt: '2026-11-27T10:00:01Z',
+					durationMs: 10,
+					inputs: null,
+					outputs: { ok: true },
+					error: null,
+					connection: null,
+					attempts: []
+				},
+				{
+					stepId: 'step_3',
+					number: 3,
+					stepName: 'Order from supplier',
+					stepType: 'Http',
+					kindLabel: 'HTTP',
+					status: 'failed',
+					startedAt: '2026-11-27T10:00:02Z',
+					durationMs: 30000,
+					inputs: null,
+					outputs: null,
+					error: { code: 'TIMEOUT', message: 'Timed out' },
+					connection: null,
+					attempts: []
+				}
+			]
+		});
+		const noPill = reorderRes.nodes.find(
+			(n) => n.type === 'pill' && n.data.ownerStepId === 'step_2' && n.data.label === 'No'
+		)!;
+		const end1 = reorderRes.nodes.find((n) => n.id === 'end:finish_done#1')!;
+		expect(noPill.type === 'pill' && noPill.data.faded).toBe(true);
+		expect(end1.type === 'endPill' && end1.data.faded).toBe(true);
+		expect(end1.type === 'endPill' && end1.data.runStatus).toBeUndefined();
+
+		// Direct-to-merge column and empty branch column
+		const mergePlan: ExecutionPlan = {
+			entryPoint: 'sw',
+			steps: {
+				sw: {
+					id: 'sw',
+					name: 'Route',
+					stepType: 'Switch',
+					cases: [
+						{ value: 'a', label: 'A', next: 'sa' },
+						{ value: 'b', label: 'B', next: null }
+					],
+					defaultCase: 'merge_s'
+				},
+				sa: { id: 'sa', name: 'Step A', stepType: 'Http', next: 'merge_s' },
+				merge_s: { id: 'merge_s', name: 'Merge', stepType: 'Slack', next: 'f1' },
+				f1: { id: 'f1', name: 'Done', stepType: 'Finish' }
+			}
+		};
+		const mergeRes = layoutExecutionPlan(mergePlan, {
+			runMode: true,
+			runSteps: [
+				{
+					stepId: 'sw',
+					number: 1,
+					stepName: 'Route',
+					stepType: 'Switch',
+					kindLabel: 'Switch',
+					status: 'finished',
+					startedAt: '2026-11-27T10:00:00Z',
+					durationMs: 5,
+					inputs: null,
+					outputs: { ok: true },
+					error: null,
+					connection: null,
+					attempts: []
+				},
+				{
+					stepId: 'sa',
+					number: 2,
+					stepName: 'Step A',
+					stepType: 'Http',
+					kindLabel: 'HTTP',
+					status: 'finished',
+					startedAt: '2026-11-27T10:00:01Z',
+					durationMs: 20,
+					inputs: null,
+					outputs: { ok: true },
+					error: null,
+					connection: null,
+					attempts: []
+				},
+				{
+					stepId: 'merge_s',
+					number: 3,
+					stepName: 'Merge',
+					stepType: 'Slack',
+					kindLabel: 'Slack',
+					status: 'finished',
+					startedAt: '2026-11-27T10:00:02Z',
+					durationMs: 20,
+					inputs: null,
+					outputs: { ok: true },
+					error: null,
+					connection: null,
+					attempts: []
+				}
+			]
+		});
+		const pillA = mergeRes.nodes.find((n) => n.type === 'pill' && n.data.label === 'A')!;
+		const pillB = mergeRes.nodes.find((n) => n.type === 'pill' && n.data.label === 'B')!;
+		const pillOther = mergeRes.nodes.find(
+			(n) => n.type === 'pill' && n.data.label === 'Otherwise'
+		)!;
+		expect(pillA.type === 'pill' && pillA.data.faded).toBe(false);
+		expect(pillB.type === 'pill' && pillB.data.faded).toBe(true);
+		expect(pillOther.type === 'pill' && pillOther.data.faded).toBe(true);
+		const edgeOtherToMerge = mergeRes.edges.find(
+			(e) => e.source === pillOther.id && e.target === 'merge_s'
+		)!;
+		expect(edgeOtherToMerge.data?.tone).toBe('faded');
+	});
+
+	it('lays out multi-step onWait & onError chains, handles onError rejoins, and preserves conditionalPaths origIdx & tail slot', () => {
+		const chainPlan: ExecutionPlan = {
+			entryPoint: 'ask',
+			steps: {
+				ask: {
+					id: 'ask',
+					name: 'Ask approver',
+					stepType: 'WaitForSignal',
+					onWait: 'w1',
+					onError: 'e1',
+					next: 'main_after'
+				},
+				w1: { id: 'w1', name: 'Log wait', stepType: 'Http', next: 'w2' },
+				w2: { id: 'w2', name: 'Notify Slack', stepType: 'Slack' },
+				e1: { id: 'e1', name: 'Retry prep', stepType: 'Transform', next: 'e2' },
+				e2: { id: 'e2', name: 'Recover', stepType: 'Http', next: 'main_after' },
+				main_after: { id: 'main_after', name: 'Continue', stepType: 'Slack', next: 'f_done' },
+				f_done: { id: 'f_done', name: 'Done', stepType: 'Finish' }
+			}
+		};
+		const chainRes = layoutExecutionPlan(chainPlan);
+		expectNoNodeOverlaps(chainRes.nodes);
+		expect(chainRes.nodes.some((n) => n.id === 'w2')).toBe(true);
+		expect(chainRes.nodes.some((n) => n.id === 'e2')).toBe(true);
+		// main_after appears exactly once and stays centered under Start (same center x as ask)
+		const mainAfterNodes = chainRes.nodes.filter((n) => n.id === 'main_after');
+		expect(mainAfterNodes).toHaveLength(1);
+		const askNode = chainRes.nodes.find((n) => n.id === 'ask')!;
+		expect(mainAfterNodes[0].position.x).toBe(askNode.position.x);
+		// Rejoin edge from e2 to main_after exists
+		expect(chainRes.edges.some((e) => e.source === 'e2' && e.target === 'main_after')).toBe(true);
+
+		// Out-of-order conditionalPaths preserves origIdx, and direct-to-merge preserves tail.slot
+		const cpPlan: ExecutionPlan = {
+			entryPoint: 'router',
+			steps: {
+				router: {
+					id: 'router',
+					name: 'Check',
+					stepType: 'Http',
+					conditionalPaths: [
+						{ priority: 2, condition: { logic: 'and', rules: [] }, next: 'merge_s' },
+						{ priority: 1, condition: { logic: 'and', rules: [] }, next: 'p_high' }
+					],
+					next: 'merge_s'
+				},
+				p_high: { id: 'p_high', name: 'High', stepType: 'Slack', next: 'merge_s' },
+				merge_s: { id: 'merge_s', name: 'After', stepType: 'Http', next: 'f1' },
+				f1: { id: 'f1', name: 'Done', stepType: 'Finish' }
+			}
+		};
+		const cpRes = layoutExecutionPlan(cpPlan);
+		const pill1 = cpRes.nodes.find((n) => n.type === 'pill' && n.data.label.startsWith('1 ·'))!;
+		const pill2 = cpRes.nodes.find((n) => n.type === 'pill' && n.data.label.startsWith('2 ·'))!;
+		const edgeHigh = cpRes.edges.find((e) => e.source === pill1.id && e.target === 'p_high')!;
+		expect(edgeHigh.data?.insertTarget).toEqual({
+			kind: 'conditional-path',
+			fromStepId: 'router',
+			pathIndex: 1
+		});
+		const edgeMerge = cpRes.edges.find((e) => e.source === pill2.id && e.target === 'merge_s')!;
+		expect(edgeMerge.data?.insertTarget).toEqual({
+			kind: 'conditional-path',
+			fromStepId: 'router',
+			pathIndex: 0
+		});
+	});
+
+	it('handles nested direct-to-outer-merge arms, empty null columns, onError recovery to Finish, and distinct Finish arms in A run mode', () => {
+		// 1. Nested Switch inside outer Condition whose arms jump directly to outer_merge (in stopAtIds)
+		const nestedMergePlan: ExecutionPlan = {
+			entryPoint: 'outer',
+			steps: {
+				outer: {
+					id: 'outer',
+					name: 'Outer',
+					stepType: 'Condition',
+					onTrue: 'inner_sw',
+					onFalse: 'outer_merge'
+				},
+				inner_sw: {
+					id: 'inner_sw',
+					name: 'Inner',
+					stepType: 'Switch',
+					cases: [
+						{ value: 'a', label: 'CaseA', next: 'a_step' },
+						{ value: 'b', label: 'CaseB', next: 'outer_merge' }
+					],
+					defaultCase: 'outer_merge'
+				},
+				a_step: { id: 'a_step', name: 'Step A', stepType: 'Http', next: 'outer_merge' },
+				outer_merge: { id: 'outer_merge', name: 'Merge', stepType: 'Slack', next: 'fin' },
+				fin: { id: 'fin', name: 'Done', stepType: 'Finish' }
+			}
+		};
+		const mkRunStep = (
+			stepId: string,
+			stepName: string,
+			stepType: string,
+			status: 'finished' | 'failed' | 'not_run'
+		) => ({
+			stepId,
+			number: 1,
+			stepName,
+			stepType,
+			kindLabel: stepType,
+			status,
+			startedAt: status === 'not_run' ? null : '2026-11-27T10:00:00Z',
+			durationMs: status === 'not_run' ? null : 10,
+			inputs: null,
+			outputs: status === 'finished' ? { ok: true } : null,
+			error: status === 'failed' ? { code: 'ERR', message: 'Boom' } : null,
+			connection: null,
+			attempts: []
+		});
+
+		const caseARes = layoutExecutionPlan(nestedMergePlan, {
+			runMode: true,
+			runSteps: [
+				mkRunStep('outer', 'Outer', 'Condition', 'finished'),
+				mkRunStep('inner_sw', 'Inner', 'Switch', 'finished'),
+				mkRunStep('a_step', 'Step A', 'Http', 'finished'),
+				mkRunStep('outer_merge', 'Merge', 'Slack', 'finished')
+			]
+		});
+		const innerPillsA = caseARes.nodes.filter(
+			(n) => n.type === 'pill' && n.data.ownerStepId === 'inner_sw'
+		);
+		expect(
+			innerPillsA.filter((p) => p.type === 'pill' && !p.data.faded).map((p) => p.data.label)
+		).toEqual(['CaseA']);
+
+		const otherwiseRes = layoutExecutionPlan(nestedMergePlan, {
+			runMode: true,
+			runSteps: [
+				mkRunStep('outer', 'Outer', 'Condition', 'finished'),
+				mkRunStep('inner_sw', 'Inner', 'Switch', 'finished'),
+				mkRunStep('a_step', 'Step A', 'Http', 'not_run'),
+				mkRunStep('outer_merge', 'Merge', 'Slack', 'finished')
+			]
+		});
+		const innerPillsOth = otherwiseRes.nodes.filter(
+			(n) => n.type === 'pill' && n.data.ownerStepId === 'inner_sw'
+		);
+		expect(
+			innerPillsOth.filter((p) => p.type === 'pill' && !p.data.faded).map((p) => p.data.label)
+		).toEqual(['Otherwise']);
+
+		// 2. Empty branch columns (targetId === null) in Switch and partial Condition
+		const emptyColSwitch: ExecutionPlan = {
+			entryPoint: 'sw',
+			steps: {
+				sw: {
+					id: 'sw',
+					name: 'Route',
+					stepType: 'Switch',
+					cases: [
+						{ value: 'a', label: 'A', next: 'sa' },
+						{ value: 'b', label: 'B', next: null }
+					],
+					defaultCase: null
+				},
+				sa: { id: 'sa', name: 'SA', stepType: 'Http' }
+			}
+		};
+		const emptySwRes = layoutExecutionPlan(emptyColSwitch, {
+			runMode: true,
+			runSteps: [
+				mkRunStep('sw', 'Route', 'Switch', 'finished'),
+				mkRunStep('sa', 'SA', 'Http', 'not_run')
+			]
+		});
+		const swPills = emptySwRes.nodes.filter(
+			(n) => n.type === 'pill' && n.data.ownerStepId === 'sw'
+		);
+		expect(swPills.find((p) => p.data.label === 'A')?.data.faded).toBe(true);
+		expect(swPills.find((p) => p.data.label === 'B')?.data.faded).toBe(true);
+		const othPill = swPills.find((p) => p.data.label === 'Otherwise')!;
+		expect(othPill.data.faded).toBe(false);
+		const othEdge = emptySwRes.edges.find((e) => e.source === othPill.id)!;
+		const othImplicitEnd = emptySwRes.nodes.find((n) => n.id === othEdge.target)!;
+		expect(othImplicitEnd.type === 'endPill' && othImplicitEnd.data.faded).toBe(false);
+
+		const partialCond: ExecutionPlan = {
+			entryPoint: 'c',
+			steps: {
+				c: { id: 'c', name: 'Cond', stepType: 'Condition', onTrue: 'sa', onFalse: null },
+				sa: { id: 'sa', name: 'SA', stepType: 'Http' }
+			}
+		};
+		const partialCondRes = layoutExecutionPlan(partialCond, {
+			runMode: true,
+			runSteps: [
+				mkRunStep('c', 'Cond', 'Condition', 'finished'),
+				mkRunStep('sa', 'SA', 'Http', 'not_run')
+			]
+		});
+		const saNode = partialCondRes.nodes.find((n) => n.id === 'sa')!;
+		const noPill = partialCondRes.nodes.find((n) => n.type === 'pill' && n.data.label === 'No')!;
+		expect(saNode.type === 'step' && saNode.data.faded).toBe(true);
+		expect(noPill.data.faded).toBe(false);
+		const noEdge = partialCondRes.edges.find((e) => e.source === noPill.id)!;
+		const noImplicitEnd = partialCondRes.nodes.find((n) => n.id === noEdge.target)!;
+		expect(noImplicitEnd.type === 'endPill' && noImplicitEnd.data.faded).toBe(false);
+
+		const emptyColsCond: ExecutionPlan = {
+			entryPoint: 'c',
+			steps: {
+				c: { id: 'c', name: 'Cond', stepType: 'Condition', onTrue: null, onFalse: null }
+			}
+		};
+		const emptyColsCondRes = layoutExecutionPlan(emptyColsCond, {
+			runMode: true,
+			runSteps: [mkRunStep('c', 'Cond', 'Condition', 'finished')]
+		});
+		const yesColPill = emptyColsCondRes.nodes.find(
+			(n) => n.type === 'pill' && n.data.label === 'Yes'
+		)!;
+		const noColPill = emptyColsCondRes.nodes.find(
+			(n) => n.type === 'pill' && n.data.label === 'No'
+		)!;
+		expect(yesColPill.data.faded).toBe(true);
+		expect(noColPill.data.faded).toBe(false);
+		const noColEdge = emptyColsCondRes.edges.find((e) => e.source === noColPill.id)!;
+		const noColEnd = emptyColsCondRes.nodes.find((n) => n.id === noColEdge.target)!;
+		expect(noColEnd.type === 'endPill' && noColEnd.data.faded).toBe(false);
+
+		// 3. onError recovery to Finish does not fade reached Finish copy
+		const recoverPlan: ExecutionPlan = {
+			entryPoint: 's1',
+			steps: {
+				s1: { id: 's1', name: 'Call API', stepType: 'Http', onError: 'err1', next: 'fin' },
+				err1: { id: 'err1', name: 'Recover', stepType: 'Slack', next: 'fin' },
+				fin: { id: 'fin', name: 'Done', stepType: 'Finish' }
+			}
+		};
+		const recoverRes = layoutExecutionPlan(recoverPlan, {
+			runMode: true,
+			runSteps: [
+				mkRunStep('s1', 'Call API', 'Http', 'failed'),
+				mkRunStep('err1', 'Recover', 'Slack', 'finished')
+			]
+		});
+		const endNodes = recoverRes.nodes.filter((n) => n.type === 'endPill');
+		const s1End = endNodes.find((n) => n.data.afterStepId === 's1')!;
+		const err1End = endNodes.find((n) => n.data.afterStepId === 'err1')!;
+		expect(s1End.data.faded).toBe(true);
+		expect(s1End.data.runStatus).toBeUndefined();
+		expect(err1End.data.faded).toBe(false);
+		expect(err1End.data.runStatus).toBe('finished');
+
+		// 4. Condition branching to two distinct Finish steps never activates both
+		const twoFinCond: ExecutionPlan = {
+			entryPoint: 'c',
+			steps: {
+				c: { id: 'c', name: 'Check', stepType: 'Condition', onTrue: 'f_yes', onFalse: 'f_no' },
+				f_yes: { id: 'f_yes', name: 'Approved', stepType: 'Finish' },
+				f_no: { id: 'f_no', name: 'Rejected', stepType: 'Finish' }
+			}
+		};
+		const twoFinExplicit = layoutExecutionPlan(twoFinCond, {
+			runMode: true,
+			runSteps: [
+				mkRunStep('c', 'Check', 'Condition', 'finished'),
+				mkRunStep('f_no', 'Rejected', 'Finish', 'finished')
+			]
+		});
+		expect(
+			twoFinExplicit.nodes.find((n) => n.type === 'endPill' && n.data.stepId === 'f_yes')?.data
+				.faded
+		).toBe(true);
+		expect(
+			twoFinExplicit.nodes.find((n) => n.type === 'endPill' && n.data.stepId === 'f_no')?.data.faded
+		).toBe(false);
+
+		const twoFinNoRunSteps = layoutExecutionPlan(twoFinCond, {
+			runMode: true,
+			runSteps: [mkRunStep('c', 'Check', 'Condition', 'finished')]
+		});
+		const activeEndCount = twoFinNoRunSteps.nodes.filter(
+			(n) => n.type === 'endPill' && !n.data.faded
+		).length;
+		expect(activeEndCount).toBe(1);
+	});
+
+	it('trims whitespace-only errorCode, updates END_PILL_WIDTH=280 bounds cleanly, and lays out nested Split -> Split and Split -> While -> Finish', () => {
+		expect(END_PILL_WIDTH).toBe(280);
+
+		// 1. Whitespace vs padded errorCode
+		const errPlan: ExecutionPlan = {
+			entryPoint: 'c',
+			steps: {
+				c: { id: 'c', name: 'Branch', stepType: 'Condition', onTrue: 'e_ws', onFalse: 'e_pad' },
+				e_ws: { id: 'e_ws', name: '', stepType: 'Error', errorCode: '   ' },
+				e_pad: { id: 'e_pad', name: '', stepType: 'Error', errorCode: '  BUDGET_TOO_LOW  ' }
+			}
+		};
+		const errRes = layoutExecutionPlan(errPlan);
+		const wsNode = errRes.nodes.find((n) => n.type === 'endPill' && n.data.stepId === 'e_ws');
+		const padNode = errRes.nodes.find((n) => n.type === 'endPill' && n.data.stepId === 'e_pad');
+		expect(wsNode?.type === 'endPill' && wsNode.data.detail).toBeNull();
+		expect(padNode?.type === 'endPill' && padNode.data.detail).toBe('BUDGET_TOO_LOW');
+		expectNoNodeOverlaps(errRes.nodes);
+
+		// 2. END_PILL_WIDTH (280) bounds on empty Split box, Parallel without joinStepId, linear implicit end, and side-path Condition
+		const emptyBoxRes = layoutExecutionPlan({
+			entryPoint: 'sp_empty',
+			steps: {
+				sp_empty: { id: 'sp_empty', name: 'Empty loop', stepType: 'Split', loopBody: null }
+			}
+		});
+		const emptyBox = emptyBoxRes.nodes.find((n) => n.id === 'sp_empty')!;
+		const emptyInnerEnd = emptyBoxRes.nodes.find(
+			(n) => n.type === 'endPill' && n.data.afterTarget?.kind === 'loop-body'
+		)!;
+		expect(emptyBox.position.x).toBeLessThanOrEqual(emptyInnerEnd.position.x);
+		expect(emptyBox.position.x + (emptyBox.width ?? 0)).toBeGreaterThanOrEqual(
+			emptyInnerEnd.position.x + END_PILL_WIDTH
+		);
+		expectNoNodeOverlaps(emptyBoxRes.nodes);
+
+		const parOpenRes = layoutExecutionPlan({
+			entryPoint: 'p1',
+			steps: {
+				p1: {
+					id: 'p1',
+					name: 'Par',
+					stepType: 'Parallel',
+					branches: [
+						{ id: 'b1', label: 'A', entryPoint: 's1' },
+						{ id: 'b2', label: 'B', entryPoint: 's2' }
+					],
+					joinStepId: null
+				},
+				s1: { id: 's1', name: 'S1', stepType: 'Http' },
+				s2: { id: 's2', name: 'S2', stepType: 'Http' }
+			}
+		});
+		expectNoNodeOverlaps(parOpenRes.nodes);
+
+		const linearImplicitRes = layoutExecutionPlan({
+			entryPoint: 's1',
+			steps: {
+				s1: { id: 's1', name: 'Single', stepType: 'Http' }
+			}
+		});
+		expect(linearImplicitRes.bounds.minX).toBeLessThanOrEqual(-END_PILL_WIDTH / 2);
+		expect(linearImplicitRes.bounds.maxX).toBeGreaterThanOrEqual(END_PILL_WIDTH / 2);
+		expectNoNodeOverlaps(linearImplicitRes.nodes);
+
+		const sideCondRes = layoutExecutionPlan({
+			entryPoint: 'cond',
+			steps: {
+				cond: {
+					id: 'cond',
+					name: 'Check',
+					stepType: 'Condition',
+					onTrue: 'main_step',
+					onFalse: 'side_step'
+				},
+				main_step: { id: 'main_step', name: 'Main', stepType: 'Http' },
+				side_step: { id: 'side_step', name: 'Side', stepType: 'Slack' }
+			}
+		});
+		expectNoNodeOverlaps(sideCondRes.nodes);
+
+		// 3. Nested Split -> Split (depth >= 2) and Split -> While -> Finish preserving inForEach
+		const nestedSplitPlan: ExecutionPlan = {
+			entryPoint: 'outer_split',
+			steps: {
+				outer_split: {
+					id: 'outer_split',
+					name: 'Each batch',
+					stepType: 'Split',
+					loopBody: 'inner_split',
+					next: 'f_done'
+				},
+				inner_split: {
+					id: 'inner_split',
+					name: 'Each item',
+					stepType: 'Split',
+					loopBody: 'inner_while',
+					next: 'f_batch'
+				},
+				inner_while: {
+					id: 'inner_while',
+					name: 'Retry item',
+					stepType: 'While',
+					loopBody: 'item_http',
+					next: 'f_item'
+				},
+				item_http: { id: 'item_http', name: 'Process item', stepType: 'Http' },
+				f_item: {
+					id: 'f_item',
+					name: 'Item done',
+					stepType: 'Finish',
+					outputs: { ok: { type: 'immediate', value: true } }
+				},
+				f_batch: { id: 'f_batch', name: 'Batch done', stepType: 'Finish' },
+				f_done: { id: 'f_done', name: 'Done', stepType: 'Finish' }
+			}
+		};
+		const nestedSplitRes = layoutExecutionPlan(nestedSplitPlan);
+		expectNoNodeOverlaps(nestedSplitRes.nodes);
+		const outerBox = nestedSplitRes.nodes.find((n) => n.id === 'outer_split')!;
+		const innerBox = nestedSplitRes.nodes.find((n) => n.id === 'inner_split')!;
+		const whileBox = nestedSplitRes.nodes.find((n) => n.id === 'inner_while')!;
+		expect(outerBox.type).toBe('box');
+		expect(innerBox.type).toBe('box');
+		expect(whileBox.type).toBe('box');
+		expect(outerBox.position.x).toBeLessThan(innerBox.position.x);
+		expect(outerBox.width ?? 0).toBeGreaterThan(innerBox.width ?? 0);
+		expect(innerBox.position.y).toBeGreaterThanOrEqual(outerBox.position.y + 70);
+		const itemFinish = nestedSplitRes.nodes.find(
+			(n) => n.type === 'endPill' && n.data.stepId === 'f_item'
+		);
+		expect(itemFinish?.type === 'endPill' && itemFinish.data.detail).toBe('Each item returns ok');
+	});
+
+	it('marks empty parallel branch edges with emptyPrompt even when joinStepId is set', () => {
+		const plan: ExecutionPlan = {
+			entryPoint: 'par',
+			steps: {
+				par: {
+					id: 'par',
+					name: 'At the same time',
+					stepType: 'Parallel',
+					branches: [
+						{ id: 'b1', label: 'Branch 1', entryPoint: null },
+						{ id: 'b2', label: 'Branch 2', entryPoint: null }
+					],
+					joinStepId: 'after'
+				},
+				after: { id: 'after', name: 'Notify', stepType: 'Slack', next: 'fin' },
+				fin: { id: 'fin', name: 'Done', stepType: 'Finish' }
+			}
+		};
+		const res = layoutExecutionPlan(plan);
+		const branchEdges = res.edges.filter(
+			(e) =>
+				e.target === 'join:par' &&
+				e.data?.insertTarget?.kind === 'parallel-branch' &&
+				e.data?.emptyPrompt === true
+		);
+		expect(branchEdges).toHaveLength(2);
+	});
+});

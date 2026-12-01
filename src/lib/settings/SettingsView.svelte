@@ -1,0 +1,366 @@
+<script lang="ts">
+	import { ApiRequestError, core, management, onboarding } from '#lib/api/client.js';
+	import type { AiToolState, ApiKey, People } from '#lib/api/types.js';
+	import { app, reloadSpaces } from '#lib/app/app.svelte.js';
+	import { canManageWorkspace, enabled } from '#lib/app/session.svelte.js';
+	import { ago, plural } from '#lib/domain/format.js';
+	import SectionHead from '#lib/items/SectionHead.svelte';
+	import { setPage } from '#lib/shell/shell.svelte.js';
+	import Button from '#lib/ui/Button.svelte';
+	import Dialog from '#lib/ui/Dialog.svelte';
+	import LoadError from '#lib/ui/LoadError.svelte';
+	import Status from '#lib/ui/Status.svelte';
+
+	// Settings (03, "Settings"): the workspace, its people, API keys and the AI tool.
+	// One page with sections; changing things needs user_management:access.
+	setPage({ plain: [{ label: 'Settings' }] });
+	const admin = $derived(canManageWorkspace());
+	const ws = $derived(app.workspace!);
+
+	// --- workspace
+	let hydratedTenant = $state<string | null>(null);
+	let name = $state('');
+	let description = $state('');
+	let timeZone = $state('');
+	let saving = $state(false);
+	let saved = $state(false);
+	let wsError = $state<string | null>(null);
+	$effect.pre(() => {
+		if (hydratedTenant !== ws.tenantId) {
+			hydratedTenant = ws.tenantId;
+			name = ws.name;
+			description = ws.description ?? '';
+			timeZone = ws.timeZone;
+		}
+	});
+	const zones = $derived.by(() => {
+		const all = Intl.supportedValuesOf('timeZone');
+		return all.includes(ws.timeZone) ? all : [ws.timeZone, ...all];
+	});
+	const changed = $derived(
+		name.trim() !== ws.name ||
+			description.trim() !== (ws.description ?? '') ||
+			timeZone !== ws.timeZone
+	);
+	async function saveWorkspace(e: SubmitEvent) {
+		e.preventDefault();
+		if (!changed || !name.trim()) return;
+		saving = true;
+		wsError = null;
+		try {
+			const { data } = await core.updateWorkspace({
+				name: name.trim(),
+				description: description.trim(),
+				timeZone
+			});
+			app.workspace = data;
+			name = data.name;
+			description = data.description ?? '';
+			timeZone = data.timeZone;
+			await reloadSpaces();
+			saved = true;
+			setTimeout(() => (saved = false), 3000);
+		} catch (err) {
+			wsError = err instanceof ApiRequestError ? err.message : 'The workspace could not be saved.';
+		} finally {
+			saving = false;
+		}
+	}
+
+	// --- people
+	let people = $state<People | null>(null);
+	let peopleError = $state(false);
+	function loadPeople() {
+		peopleError = false;
+		management.people().then(
+			(p) => (people = p),
+			() => (peopleError = true)
+		);
+	}
+	loadPeople();
+
+	// --- API keys
+	let keys = $state<ApiKey[] | null>(null);
+	let keysError = $state(false);
+	let keyName = $state('');
+	let made = $state<{ name: string; key: string } | null>(null);
+	let copied = $state(false);
+	let revoking = $state<ApiKey | null>(null);
+	let keyError = $state<string | null>(null);
+	function loadKeys() {
+		keysError = false;
+		management.apiKeys().then(
+			(k) => (keys = k),
+			() => (keysError = true)
+		);
+	}
+	if (enabled('api')) loadKeys();
+	const activeKeys = $derived((keys ?? []).filter((k) => !k.is_revoked));
+	const revokedCount = $derived((keys ?? []).length - activeKeys.length);
+	async function makeKey(e: SubmitEvent) {
+		e.preventDefault();
+		if (!keyName.trim()) return;
+		keyError = null;
+		try {
+			const k = await management.createApiKey(keyName.trim());
+			made = { name: k.name, key: k.key };
+			keyName = '';
+			copied = false;
+			loadKeys();
+		} catch (err) {
+			keyError = err instanceof ApiRequestError ? err.message : 'The key could not be made.';
+		}
+	}
+	async function revoke() {
+		const k = revoking;
+		revoking = null;
+		if (!k) return;
+		await management.revokeApiKey(k.id).catch(() => {});
+		loadKeys();
+	}
+	async function copyKey() {
+		if (!made) return;
+		await navigator.clipboard.writeText(made.key).catch(() => {});
+		copied = true;
+	}
+
+	// --- AI tool
+	let ai = $state<AiToolState | null>(null);
+	if (enabled('mcp'))
+		void onboarding.aiTool().then(
+			(r) => (ai = r.data),
+			() => {}
+		);
+	const toolName = (t: AiToolState['tool']) =>
+		t === 'claude'
+			? 'Claude'
+			: t === 'chatgpt'
+				? 'ChatGPT'
+				: t === 'grok'
+					? 'Grok'
+					: t === 'mistral'
+						? 'Mistral'
+						: t === 'gemini'
+							? 'Gemini'
+							: 'Your AI tool';
+
+	const row = 'grid grid-cols-1 gap-1.5 sm:grid-cols-kv-md sm:items-center sm:gap-4';
+	const field =
+		'h-9 w-full rounded-control border border-hairline px-3 text-body focus:border-border-focus disabled:bg-tint disabled:text-secondary';
+</script>
+
+<div class="mx-auto max-w-narrow px-4 pt-8 pb-16 sm:px-8" data-testid="settings">
+	<h1 class="page-heading">Settings</h1>
+	<p class="mt-2 text-secondary">
+		{ws.name}{admin ? '' : ' · You can see these settings but not change them.'}
+	</p>
+
+	<section class="mt-8" aria-label="Workspace" data-testid="settings-workspace">
+		<SectionHead title="WORKSPACE" />
+		<form
+			class="mt-2 flex flex-col gap-4 rounded-container border border-hairline p-4"
+			onsubmit={saveWorkspace}
+		>
+			<label class={row}>
+				<span class="text-support font-medium">Name</span>
+				<input
+					class={field}
+					bind:value={name}
+					disabled={!admin}
+					maxlength={60}
+					data-testid="workspace-name"
+				/>
+			</label>
+			<label class="grid grid-cols-1 gap-1.5 sm:grid-cols-kv-md sm:items-start sm:gap-4">
+				<span class="pt-1.5 text-support font-medium">
+					What {name.trim() || ws.name || 'your company'} does
+				</span>
+				<textarea
+					rows={3}
+					class="w-full rounded-control border border-hairline px-3 py-2 text-body focus:border-border-focus disabled:bg-tint disabled:text-secondary"
+					bind:value={description}
+					disabled={!admin}
+					placeholder="e.g. We sell outdoor gear online and in 12 stores across Germany and Austria."
+					data-testid="workspace-description"></textarea>
+			</label>
+			<label class={row}>
+				<span class="text-support font-medium">Time zone</span>
+				<select
+					class="{field} bg-white"
+					bind:value={timeZone}
+					disabled={!admin}
+					data-testid="time-zone"
+				>
+					{#each zones as z (z)}<option value={z}>{z.replaceAll('_', ' ')}</option>{/each}
+				</select>
+			</label>
+			<div class={row}>
+				<span class="text-support font-medium">Address</span>
+				<span class="mono text-support text-secondary">{ws.host}</span>
+			</div>
+			<p class="text-support text-muted sm:ml-44">
+				Times across Runtara, and schedules like "every day at 06:00", use this time zone.
+			</p>
+			{#if admin}
+				<div class="flex items-center justify-end gap-3">
+					{#if wsError}<span class="text-support text-failed-text" role="alert">
+							{wsError}
+						</span>{/if}
+					{#if saved}<span class="text-support text-secondary" data-testid="saved">
+							Saved.
+						</span>{/if}
+					<Button
+						variant="primary"
+						type="submit"
+						disabled={!changed || !name.trim() || saving}
+						testid="save-workspace"
+					>
+						Save
+					</Button>
+				</div>
+			{/if}
+		</form>
+	</section>
+
+	<section class="mt-8" aria-label="People" data-testid="settings-people">
+		<SectionHead title="PEOPLE" />
+		<div
+			class="mt-2 flex flex-wrap items-center justify-between gap-3 rounded-container border border-hairline px-4 py-3 text-support"
+		>
+			{#if peopleError}
+				<LoadError what="The people in this workspace" onretry={loadPeople} />
+			{:else if people}
+				<span>
+					{plural(people.members.length, 'member')}{people.invitations.length
+						? ` · ${plural(people.invitations.length, 'invitation')} waiting`
+						: ''}
+				</span>
+			{:else}<span class="text-muted">…</span>{/if}
+			<Button href="/settings/members" testid="open-team">
+				{admin ? 'Invite people' : 'See your team'}
+			</Button>
+		</div>
+	</section>
+
+	<section class="mt-8" aria-label="API keys" data-testid="settings-keys">
+		<SectionHead title="API KEYS{keys ? ` · ${activeKeys.length}` : ''}" />
+		{#if !enabled('api')}
+			<p class="mt-3 text-support text-muted">API keys are not enabled for this workspace.</p>
+		{:else if keysError}
+			<LoadError what="API keys" onretry={loadKeys} />
+		{:else if keys}
+			<p class="mt-2 text-support text-secondary">
+				Other systems use a key to start workflows and read results. Each key works for the whole
+				workspace.
+			</p>
+			{#if activeKeys.length}
+				<ul class="mt-3 rounded-container border border-hairline">
+					{#each activeKeys as k (k.id)}
+						<li
+							class="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-row px-4 py-2.5 text-support first:border-t-0"
+							data-testid="api-key"
+						>
+							<span class="min-w-0 flex-1 truncate font-medium">{k.name}</span>
+							<span class="mono text-muted">{k.key_prefix}…</span>
+							<span class="w-full text-muted sm:w-auto sm:text-right sm:whitespace-nowrap">
+								{k.last_used_at ? `used ${ago(k.last_used_at)}` : 'never used'} · made {ago(
+									k.created_at
+								)}
+							</span>
+							{#if admin}
+								<Button variant="text" onclick={() => (revoking = k)} testid="revoke-key">
+									Revoke
+								</Button>
+							{/if}
+						</li>
+					{/each}
+				</ul>
+			{:else}
+				<p class="mt-3 text-support text-muted">No keys yet.</p>
+			{/if}
+			{#if revokedCount}
+				<p class="mt-2 text-support text-muted">{plural(revokedCount, 'revoked key')} not shown.</p>
+			{/if}
+			{#if made}
+				<div
+					class="mt-3 rounded-container border border-ok-border bg-ok-surface p-4 text-support"
+					data-testid="new-key"
+				>
+					<p>
+						<span class="font-medium">{made.name}</span> is ready. Copy the key now: it is not shown again.
+					</p>
+					<div class="mt-2 flex flex-wrap items-center gap-2">
+						<code
+							class="min-w-0 flex-1 truncate rounded-control border border-hairline bg-white px-3 py-1.5 mono"
+							data-testid="new-key-value"
+						>
+							{made.key}
+						</code>
+						<Button onclick={copyKey}>{copied ? 'Copied' : 'Copy'}</Button>
+						<Button variant="text" onclick={() => (made = null)}>Done</Button>
+					</div>
+				</div>
+			{:else if admin}
+				<form class="mt-3 flex flex-wrap items-center gap-2" onsubmit={makeKey}>
+					<input
+						class="h-8 w-full rounded-control border border-hairline px-3 text-support focus:border-border-focus sm:w-65"
+						placeholder="What it is for, e.g. Shop backend"
+						aria-label="Key name"
+						bind:value={keyName}
+						data-testid="key-name"
+					/>
+					<Button type="submit" disabled={!keyName.trim()} testid="make-key">Make a key</Button>
+					{#if keyError}<span class="text-support text-failed-text" role="alert">
+							{keyError}
+						</span>{/if}
+				</form>
+			{/if}
+		{/if}
+	</section>
+
+	<section class="mt-8" aria-label="AI tool" data-testid="settings-ai">
+		<SectionHead title="AI TOOL" />
+		{#if !enabled('mcp')}
+			<p class="mt-3 text-support text-muted">MCP is not enabled for this workspace.</p>
+		{:else if ai}
+			<div
+				class="mt-2 flex flex-wrap items-center justify-between gap-3 rounded-container border border-hairline px-4 py-3 text-support"
+			>
+				<span data-testid="ai-status">
+					{#if ai.status === 'connected'}
+						<Status
+							tone="ok"
+							text="{toolName(ai.tool)} is connected{ai.connectedAt
+								? ` · since ${ago(ai.connectedAt)}`
+								: ''}"
+						/>
+					{:else if ai.status === 'waiting'}
+						<Status tone="waiting" text="Waiting for {toolName(ai.tool)}'s first request" />
+					{:else}
+						<Status tone="muted" text="No AI tool connected" />
+					{/if}
+				</span>
+				<Button href="/welcome?page=7&back=/settings">
+					{ai.status === 'connected' ? 'Connect another' : 'Connect your AI tool'}
+				</Button>
+			</div>
+			<p class="mt-2 text-support text-muted">
+				Address for MCP: <span class="mono text-secondary">{ai.mcpAddress}</span>
+			</p>
+		{/if}
+	</section>
+</div>
+
+<Dialog
+	open={revoking !== null}
+	title="Revoke {revoking?.name ?? 'this key'}?"
+	onclose={() => (revoking = null)}
+>
+	<p class="mt-3 text-body text-secondary" data-testid="confirm-text">
+		Anything using it stops working at once. This cannot be undone; make a new key instead.
+	</p>
+	<div class="mt-6 flex justify-end gap-2">
+		<Button variant="text" onclick={() => (revoking = null)}>Cancel</Button>
+		<Button variant="primary" onclick={revoke} testid="confirm">Revoke the key</Button>
+	</div>
+</Dialog>

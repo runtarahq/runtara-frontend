@@ -1,0 +1,105 @@
+import { describe, expect, it } from 'vitest';
+import type { RunDetail, RunStep } from '#lib/api/types.js';
+import { defaultStep, explanation, timeline } from './run';
+
+const step = (
+	n: number,
+	status: RunStep['status'],
+	startedAt: string | null,
+	durationMs: number | null
+): RunStep => ({
+	stepId: `s${n}`,
+	number: n,
+	stepName: `Step ${n}`,
+	stepType: 'Http',
+	kindLabel: 'HTTP',
+	status,
+	startedAt,
+	durationMs,
+	inputs: null,
+	outputs: null,
+	error: null,
+	connection: null,
+	attempts: []
+});
+const run = (p: Partial<RunDetail>): RunDetail => ({
+	id: 'r',
+	workflowId: 'w',
+	workflowName: 'W',
+	spaceId: 's',
+	spacePath: '',
+	startedBy: '',
+	startedAt: '2026-11-26T08:00:00Z',
+	durationMs: 1,
+	status: 'failed',
+	statusText: '',
+	decisionId: null,
+	version: 1,
+	startedByAt: '',
+	failedStep: 3,
+	retriedAt: null,
+	retriedFromStep: null,
+	runLabel: null,
+	parentInstanceId: null,
+	executionPhase: null,
+	suspensionReason: null,
+	terminationType: null,
+	queueDurationSeconds: null,
+	processingOverheadSeconds: null,
+	maxMemoryMb: null,
+	guestOutput: null,
+	state: null,
+	stateUpdatedAt: null,
+	...p
+});
+const steps = [1, 2, 3, 4, 5, 6].map((n) =>
+	step(
+		n,
+		n < 3 ? 'finished' : n === 3 ? 'failed' : 'not_run',
+		n <= 3 ? `2026-11-26T08:00:0${n}Z` : null,
+		500
+	)
+);
+const hhmm = (iso: string) => iso.slice(11, 16);
+
+describe('run detail', () => {
+	it('explains a failed run before the retry', () => {
+		expect(explanation(run({}), steps, hhmm)?.text).toBe(
+			'Steps 1 and 2 are saved. Retrying starts at step 3 with exactly the same data; nothing before it runs again.'
+		);
+		expect(explanation(run({ failedStep: 1 }), steps, hhmm)?.text).toBe(
+			'Retrying starts at step 1 with exactly the same data.'
+		);
+		expect(explanation(run({ failedStep: 5 }), steps, hhmm)?.text).toMatch(
+			/^Steps 1–4 are saved\./
+		);
+	});
+	it('explains a finished retry, in green', () => {
+		const e = explanation(
+			run({
+				status: 'finished',
+				failedStep: null,
+				retriedFromStep: 3,
+				retriedAt: '2026-11-26T09:14:00Z'
+			}),
+			steps,
+			hhmm
+		);
+		expect(e).toEqual({
+			tone: 'ok',
+			text: 'Finished. Steps 1 and 2 ran once, at 08:00. Steps 3–6 ran when you retried at 09:14 — nothing before step 3 ran again.'
+		});
+	});
+	it('has nothing to explain for a plain finished run', () => {
+		expect(explanation(run({ status: 'finished', failedStep: null }), steps, hhmm)).toBeNull();
+	});
+	it('selects the failed step by default', () => {
+		expect(defaultStep(steps)?.number).toBe(3);
+	});
+	it('places timeline bars by start and duration; steps not run have none', () => {
+		const t = timeline(steps);
+		expect(t.get('s1')!.left).toBe(0);
+		expect(t.get('s3')!.left).toBeGreaterThan(t.get('s2')!.left);
+		expect(t.has('s4')).toBe(false);
+	});
+});

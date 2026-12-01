@@ -17,10 +17,22 @@ server {
         add_header Cache-Control "no-cache" always;
     }
 
-    location /assets/ {
+    # Fingerprinted by SvelteKit: cache forever.
+    location /_app/immutable/ {
         include /tmp/runtara/security-headers.conf;
         add_header Cache-Control "public, max-age=31536000, immutable" always;
         try_files $uri =404;
+    }
+
+    # Cloudflare's header rules (static/_headers), not a page.
+    location = /_headers {
+        return 404;
+    }
+
+    # The API is on the server, never here: an /api path is not a console page.
+    location ^~ /api/ {
+        include /tmp/runtara/security-headers.conf;
+        return 404;
     }
 
     # For the container's own health check.

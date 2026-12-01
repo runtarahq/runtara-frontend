@@ -46,7 +46,9 @@ jobs:
       - run: npm ci --no-audit --no-fund
 
       - name: Test
-        run: npm test
+        run: |
+          npx playwright install chromium --with-deps
+          npm test
 
       - name: Build
         env:

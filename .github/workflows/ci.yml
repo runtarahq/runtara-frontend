@@ -21,13 +21,11 @@ jobs:
       fail-fast: false
       matrix:
         check:
-          # `lint` gates on ESLint errors only: most of today's warnings are
-          # react-refresh/only-export-components, an HMR-ergonomics rule.
           - { name: lint, cmd: 'npm run lint' }
           - { name: format, cmd: 'npm run format:check' }
-          - { name: typecheck, cmd: 'npx tsc -b --pretty' }
-          - { name: unit, cmd: 'npm test' }
-          - { name: knip, cmd: 'npm run knip' }
+          - { name: typecheck, cmd: 'npm run check' }
+          # Component tests run in Chromium (Vitest browser mode).
+          - { name: unit, cmd: 'npx playwright install chromium --with-deps && npm test' }
           - { name: build, cmd: 'npm run build' }
     steps:
       - uses: actions/checkout@v4
@@ -61,19 +59,12 @@ jobs:
       - name: Install Playwright browsers
         run: npx playwright install chromium --with-deps
 
-      - name: Build app
-        run: npm run build
-
-      - name: Serve preview build
-        run: |
-          npm run preview -- --port 8081 &
-          npx wait-on http://localhost:8081 --timeout 60000
-
-      - name: Run mocked Playwright project
+      # The suites build the console with the in-page mock server
+      # (npm run build:mock) and serve it themselves (playwright.config.ts).
+      - name: Run Playwright on Chromium
         env:
-          PLAYWRIGHT_BASE_URL: http://localhost:8081
           CI: 'true'
-        run: npx playwright test --project=mocked
+        run: npx playwright test --project=chromium
 
       - name: Upload Playwright artifacts
         if: always()
@@ -81,8 +72,8 @@ jobs:
         with:
           name: playwright-mocked-report
           path: |
-            e2e-report/
-            e2e-results/
+            playwright-report/
+            test-results/
           retention-days: 14
 
   # The console image (Dockerfile): builds, renders config.js from env at
@@ -116,11 +107,12 @@ jobs:
           done
           curl -fsS http://localhost:8080/config.js | tee /dev/stderr \
             | grep -F '"hosting":"static","authMode":"local","apiBaseUrl":"http://localhost:7001","tenantId":"ci"'
-          headers=$(curl -fsSI http://localhost:8080/ui/ci/workflows)
+          headers=$(curl -fsSI http://localhost:8080/workflows)
           echo "$headers"
           echo "$headers" | grep -i '^content-security-policy:.*connect-src .self. http://localhost:7001'
-          curl -fsS http://localhost:8080/ui/ci/workflows | grep -F '<script src="./config.js"></script>'
-          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/assets/missing.js)" = 404
+          curl -fsS http://localhost:8080/workflows | grep -F '<script src="/config.js"></script>'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/_app/immutable/missing.js)" = 404
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/api/runtime/missing)" = 404
 
       - name: Container log
         if: always()

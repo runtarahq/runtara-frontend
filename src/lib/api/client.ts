@@ -1,0 +1,554 @@
+// The console's HTTP client for the Core and Onboarding APIs (13-api.md).
+// Every call returns its data and the Live-Cursor the data already includes.
+// Existing runtime endpoints are backed by the OpenAPI-generated RuntimeApi client.
+import { withTenant } from '#lib/app/access.js';
+import { Api as RuntimeApi, type HttpResponse } from './generated/RuntaraRuntimeApi';
+import type * as T from './types';
+
+export type * as RuntimeApiTypes from './generated/RuntaraRuntimeApi';
+
+export class ApiRequestError extends Error {
+	constructor(
+		readonly status: number,
+		readonly code: string,
+		message: string,
+		/** The error response body, for errors that carry data (e.g. a 409 source_conflict). */
+		readonly body?: unknown
+	) {
+		super(message);
+	}
+}
+
+export interface Result<D> {
+	data: D;
+	cursor: T.Cursor;
+}
+
+type Query = Record<string, string | number | boolean | undefined | null>;
+
+/** Who is calling and for which workspace (13, Part 0); set once the session is known. */
+export interface RequestContext {
+	base: string;
+	tenant: string | null;
+	strip: boolean;
+	token: () => Promise<string | null>;
+	/** A 503: the server is in maintenance. */
+	onUnavailable?: () => void;
+	/** A 401: try silent refresh; return true to retry the request once. */
+	onUnauthorized?: () => Promise<boolean> | boolean;
+	/** A 403/429 refused for an entitlement. */
+	onDenied?: (denial: T.EntitlementDenial) => void;
+}
+
+const ctx: RequestContext = {
+	base: (import.meta.env.VITE_API_BASE ?? '').replace(/\/$/, ''),
+	tenant: null,
+	strip: true,
+	token: () => Promise.resolve(null)
+};
+
+export function configureRequests(next: Partial<RequestContext>) {
+	Object.assign(ctx, next);
+	if (next.base !== undefined) ctx.base = next.base.replace(/\/$/, '');
+}
+/** Tests in Node need an absolute origin. */
+export function setApiBase(url: string) {
+	ctx.base = url.replace(/\/$/, '');
+}
+export function apiBase() {
+	return ctx.base;
+}
+export function requestContext(): Readonly<RequestContext> {
+	return ctx;
+}
+
+/**
+ * A space id the console made up because the server has no spaces (headless): the server
+ * does not know it, so list queries leave it (and its cut) out instead of sending it.
+ */
+let placeholderSpaceId: string | null = null;
+export function setPlaceholderSpace(id: string | null) {
+	placeholderSpaceId = id;
+}
+
+export function url(path: string, query?: Query, noTenant = false): string {
+	const q = new URLSearchParams();
+	const dropScope = placeholderSpaceId !== null && query?.spaceId === placeholderSpaceId;
+	for (const [k, v] of Object.entries(query ?? {})) {
+		if (dropScope && (k === 'spaceId' || k === 'cut')) continue;
+		if (v !== undefined && v !== null && v !== '') q.set(k, String(v));
+	}
+	const qs = q.toString();
+	const resolved = noTenant ? path : withTenant(path, ctx.tenant, ctx.strip);
+	return `${ctx.base}${resolved}${qs ? `?${qs}` : ''}`;
+}
+
+export async function authHeaders(): Promise<Record<string, string>> {
+	const token = await ctx.token();
+	return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+const DENIALS = new Set([
+	'ENTITLEMENT_REQUIRED',
+	'AGENT_NOT_ENABLED',
+	'ENTITLEMENT_LIMIT_EXCEEDED'
+]);
+
+const NO_TENANT_PATHS = new Set(['/api/runtime/me/tenants', '/health']);
+
+function normalizeHeaders(h?: HeadersInit): Record<string, string> {
+	if (!h) return {};
+	if (h instanceof Headers) return Object.fromEntries(h.entries());
+	if (Array.isArray(h)) return Object.fromEntries(h);
+	return { ...h };
+}
+
+async function dispatchFetch(
+	targetUrl: string,
+	makeInit: () => Promise<RequestInit>,
+	retried = false
+): Promise<Response> {
+	let res: Response;
+	try {
+		res = await fetch(targetUrl, await makeInit());
+	} catch {
+		throw new ApiRequestError(0, 'network', 'Runtara cannot be reached right now.');
+	}
+	if (res.status === 503) {
+		ctx.onUnavailable?.();
+		throw new ApiRequestError(503, 'unavailable', 'Runtara is being updated.');
+	}
+	if (res.status === 401) {
+		if (!retried && ctx.onUnauthorized && (await ctx.onUnauthorized())) {
+			return dispatchFetch(targetUrl, makeInit, true);
+		}
+		throw new ApiRequestError(401, 'unauthorized', 'Your session has expired.');
+	}
+	if (res.status === 403 || res.status === 429) {
+		const body = (await res
+			.clone()
+			.json()
+			.catch(() => null)) as (T.EntitlementDenial & { success?: boolean }) | null;
+		if (body?.code && DENIALS.has(body.code)) {
+			ctx.onDenied?.(body);
+			throw new ApiRequestError(
+				res.status,
+				body.code,
+				body.message ?? 'Not enabled for this workspace.'
+			);
+		}
+	}
+	return res;
+}
+
+async function send(
+	method: string,
+	path: string,
+	opts: { query?: Query; body?: unknown; noTenant?: boolean }
+): Promise<Response> {
+	return dispatchFetch(url(path, opts.query, opts.noTenant), async () => ({
+		method,
+		headers: {
+			...(opts.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+			...(await authHeaders())
+		},
+		body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined
+	}));
+}
+
+async function runtimeFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+	const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+	const qIdx = raw.indexOf('?');
+	const path = qIdx >= 0 ? raw.slice(0, qIdx) : raw;
+	const qs = qIdx >= 0 ? raw.slice(qIdx) : '';
+	const resolved = NO_TENANT_PATHS.has(path) ? path : withTenant(path, ctx.tenant, ctx.strip);
+	const targetUrl = `${ctx.base}${resolved}${qs}`;
+
+	return dispatchFetch(targetUrl, async () => ({
+		...init,
+		headers: {
+			...normalizeHeaders(init?.headers),
+			...(await authHeaders())
+		},
+		body: init?.body ?? undefined
+	}));
+}
+
+/** OpenAPI-generated Runtara Runtime API client wired to tenant prefixing, auth refresh, and error hooks. */
+export const runtimeApi = new RuntimeApi({
+	baseUrl: '',
+	customFetch: runtimeFetch
+});
+
+type RawErrorBody = {
+	error?: string;
+	code?: string;
+	message?: string | null;
+};
+
+async function toGeneratedError(err: unknown): Promise<ApiRequestError> {
+	if (err instanceof ApiRequestError) return err;
+	if (err && typeof err === 'object' && 'status' in err) {
+		const res = err as HttpResponse<unknown, unknown>;
+		let body: RawErrorBody | null = null;
+		if (res.error && typeof res.error === 'object' && !(res.error instanceof Error)) {
+			body = res.error;
+		} else if (typeof res.clone === 'function' && !res.bodyUsed) {
+			body = (await res
+				.clone()
+				.json()
+				.catch(() => null)) as RawErrorBody | null;
+		}
+		return new ApiRequestError(
+			res.status,
+			body?.code ?? body?.error ?? 'unknown',
+			body?.message || body?.error || 'Something went wrong.'
+		);
+	}
+	return new ApiRequestError(0, 'unknown', 'Something went wrong.');
+}
+
+async function callGeneratedPlain<D>(promise: Promise<HttpResponse<unknown, unknown>>): Promise<D> {
+	try {
+		const res = await promise;
+		if (res.status === 204) return undefined as D;
+		return res.data as D;
+	} catch (err) {
+		throw await toGeneratedError(err);
+	}
+}
+
+async function callGeneratedEnvelope<D>(
+	promise: Promise<HttpResponse<unknown, unknown>>
+): Promise<Result<D>> {
+	let res: HttpResponse<unknown, unknown>;
+	try {
+		res = await promise;
+	} catch (err) {
+		throw await toGeneratedError(err);
+	}
+	const cursor = res.headers.get('Live-Cursor') ?? '';
+	if (res.status === 202 || res.status === 204) {
+		if (res.data === null || res.data === undefined) {
+			return { data: undefined as D, cursor };
+		}
+		if (typeof res.data === 'object' && 'data' in res.data) {
+			return { data: (res.data as T.ApiOk<D>).data, cursor };
+		}
+		return { data: res.data as D, cursor };
+	}
+	if (res.data && typeof res.data === 'object' && 'success' in res.data) {
+		const envelope = res.data as T.ApiOk<D> | (T.ApiError & { code?: string });
+		if (envelope.success === false) {
+			throw new ApiRequestError(
+				res.status,
+				envelope.code ?? envelope.error ?? 'unknown',
+				envelope.message || envelope.error || 'Something went wrong.'
+			);
+		}
+		return { data: envelope.data, cursor };
+	}
+	return { data: res.data as D, cursor };
+}
+
+async function request<D>(
+	method: string,
+	path: string,
+	opts: { query?: Query; body?: unknown; noTenant?: boolean } = {}
+): Promise<Result<D>> {
+	const res = await send(method, path, opts);
+	const cursor = res.headers.get('Live-Cursor') ?? '';
+	if (res.status === 202 || res.status === 204) {
+		const text = await res.text();
+		if (!text) return { data: undefined as D, cursor };
+		const json = JSON.parse(text) as T.ApiOk<D>;
+		return { data: json.data, cursor };
+	}
+	const json = (await res.json().catch(() => null)) as
+		T.ApiOk<D> | (T.ApiError & { code?: string }) | null;
+	if (!res.ok || !json || json.success === false) {
+		const err = json && json.success === false ? json : null;
+		throw new ApiRequestError(
+			res.status,
+			err?.code ?? err?.error ?? 'unknown',
+			err?.message || err?.error || 'Something went wrong.',
+			json ?? undefined
+		);
+	}
+	return { data: json.data, cursor };
+}
+
+/** Existing endpoints that answer plain JSON, without the { success, data } envelope. */
+async function getPlain<D>(path: string): Promise<D> {
+	const res = await send('GET', path, {});
+	if (!res.ok) throw new ApiRequestError(res.status, 'unknown', 'Something went wrong.');
+	return (await res.json()) as D;
+}
+
+/** Existing plain-JSON runtime endpoints: errors as { error, code?, message? }. */
+async function plain<D>(method: string, path: string, body?: unknown): Promise<D> {
+	const res = await send(method, path, { body });
+	if (!res.ok) {
+		const e = (await res.json().catch(() => null)) as {
+			error?: string;
+			code?: string;
+			message?: string | null;
+		} | null;
+		throw new ApiRequestError(
+			res.status,
+			e?.code ?? e?.error ?? 'unknown',
+			e?.message || e?.error || 'Something went wrong.'
+		);
+	}
+	const text = res.status === 204 ? '' : await res.text();
+	return (text ? JSON.parse(text) : undefined) as D;
+}
+
+const get = <D>(path: string, query?: Query) => request<D>('GET', path, { query });
+const post = <D>(path: string, body?: unknown) => request<D>('POST', path, { body: body ?? {} });
+const enc = (v: string) => encodeURIComponent(v);
+
+const RT = '/api/runtime';
+const OB = '/api/onboarding';
+
+export interface LibraryQuery {
+	spaceId?: string;
+	cut?: string;
+	deep?: boolean;
+	q?: string;
+	flag?: string;
+	sort?: string;
+	page?: number;
+	size?: number;
+}
+
+export const access = {
+	me: () => getPlain<T.Me>('/api/runtime/me'),
+	/** Asked without a tenant in the path. */
+	myTenants: async () => {
+		const res = await send('GET', '/api/runtime/me/tenants', { noTenant: true });
+		if (!res.ok)
+			throw new ApiRequestError(res.status, 'unknown', 'Your workspaces could not be loaded.');
+		return (await res.json()) as T.MyTenants;
+	},
+	entitlements: () => callGeneratedPlain<T.Entitlements>(runtimeApi.api.getEntitlementsHandler()),
+	/** At the server's root, without a tenant. */
+	health: async (): Promise<{ status: number; body: T.Health | null }> => {
+		const res = await fetch(`${ctx.base}/health`);
+		return { status: res.status, body: res.ok ? ((await res.json()) as T.Health) : null };
+	}
+};
+
+export const core = {
+	workspace: () => get<T.Workspace>(`${RT}/workspace`),
+	spaces: () => get<T.SpacesResponse>(`${RT}/spaces`),
+	createSpace: (req: T.CreateSpaceRequest) => post<T.Space>(`${RT}/spaces`, req),
+	updateWorkspace: (req: T.UpdateWorkspaceRequest) =>
+		request<T.Workspace>('PATCH', `${RT}/workspace`, { body: req }),
+	updateSpace: (spaceId: T.Id, req: T.UpdateSpaceRequest) =>
+		request<T.Space>('PATCH', `${RT}/spaces/${enc(spaceId)}`, { body: req }),
+	/** Removes a space with nothing inside it; `dryRun` only counts what would move. */
+	removeSpace: (spaceId: T.Id, opts?: { dryRun?: boolean }) =>
+		request<T.SpaceRemoval>('DELETE', `${RT}/spaces/${enc(spaceId)}`, {
+			query: opts?.dryRun ? { dryRun: true } : undefined
+		}),
+	rollup: (scope: T.Scope, children = false) =>
+		get<T.RollupResponse>(`${RT}/spaces/${enc(scope.spaceId)}/rollup`, {
+			cut: scope.cut,
+			children
+		}),
+	groups: (spaceId: string, by: string) =>
+		get<T.GroupsResponse>(`${RT}/spaces/${enc(spaceId)}/groups`, { by }),
+	overview: (scope: T.Scope) =>
+		get<T.SpaceOverview>(`${RT}/spaces/${enc(scope.spaceId)}/overview`, { cut: scope.cut }),
+	workflows: (q: LibraryQuery) =>
+		get<T.Page<T.WorkflowSummary>>(`${RT}/workflows`, { view: 'summary', ...q }),
+	connections: (q: LibraryQuery) =>
+		get<T.Page<T.ConnectionSummary>>(`${RT}/connections`, { view: 'summary', ...q }),
+	workflowOverview: (id: string) => get<T.WorkflowOverview>(`${RT}/workflows/${enc(id)}/overview`),
+	connectionOverview: (id: string) =>
+		get<T.ConnectionOverview>(`${RT}/connections/${enc(id)}/overview`),
+	runs: (q: T.RunQuery & { page?: number; size?: number }) =>
+		get<T.Page<T.RunSummary>>(`${RT}/executions`, { view: 'summary', ...q }),
+	runSummary: (req: T.ExecutionSummaryRequest) =>
+		post<T.ExecutionSummary>(`${RT}/executions/summary`, req),
+	run: (id: string) => get<T.RunDetail>(`${RT}/workflows/instances/${enc(id)}`),
+	steps: (workflowId: string, runId: string) =>
+		get<T.StepsResponse>(`${RT}/workflows/${enc(workflowId)}/instances/${enc(runId)}/steps`),
+	retry: (runId: string, fromStep: number) =>
+		post<T.RunDetail>(`${RT}/workflows/instances/${enc(runId)}/retry`, { fromStep }),
+	pause: (runId: string) =>
+		callGeneratedEnvelope<T.PauseResult>(runtimeApi.api.pauseInstanceHandler(enc(runId))),
+	resume: (runId: string) =>
+		callGeneratedEnvelope<void>(runtimeApi.api.resumeInstanceHandler(enc(runId))),
+	stop: (runId: string) =>
+		callGeneratedEnvelope<void>(runtimeApi.api.stopInstanceHandler(enc(runId))),
+	replay: (runId: string) =>
+		callGeneratedEnvelope<{ instanceId: string; status: string }>(
+			runtimeApi.api.replayInstanceHandler(enc(runId))
+		),
+	decisions: (who: 'me' | 'team', status: 'open' | 'all' = 'open', query?: T.DecisionQuery) =>
+		post<T.DecisionsResponse>(`${RT}/operations/requests/query`, {
+			for: who,
+			status,
+			question: query?.question,
+			filters: query?.filters,
+			sort: query?.sort
+		} satisfies T.OperationsRequestsQuery),
+	decisionQuestions: (who: 'me' | 'team') =>
+		get<T.DecisionQuestionsResponse>(`${RT}/operations/queues`, { for: who }),
+	decision: (id: string) => get<T.Decision>(`${RT}/operations/requests/${enc(id)}`),
+	answer: (d: T.Decision, payload: Record<string, unknown>, note?: string) =>
+		post<T.SubmitDecisionResponse>(
+			`${RT}/workflows/${enc(d.workflowId)}/instances/${enc(d.runId)}/actions/${enc(d.id)}/submit`,
+			{
+				operationId: crypto.randomUUID(),
+				requestId: d.requestId,
+				payload,
+				note: note?.trim() || undefined
+			} satisfies T.SubmitDecisionRequest
+		),
+	answerMany: (req: T.AnswerManyRequest) =>
+		post<T.AnswerManyResult>(`${RT}/operations/requests/submit-batch`, req),
+	search: (q: string) => get<T.SearchResponse>(`${RT}/search`, { q }),
+	issueStart: (req: T.IssueStartRequest) => post<T.PendingStart>(`${RT}/triggers`, req),
+	pendingStart: (id: string) => get<T.PendingStart>(`${RT}/triggers/${enc(id)}`),
+	sendSample: (id: string) => post<void>(`${RT}/triggers/${enc(id)}/sample`),
+	createFromStart: (id: string, req: T.CreateFromStartRequest) =>
+		post<T.CreateFromStartResponse>(`${RT}/triggers/${enc(id)}/workflow`, req),
+	cancelStart: (id: string) =>
+		callGeneratedEnvelope<void>(runtimeApi.api.deleteInvocationTrigger(enc(id))),
+	// Records (existing runtime endpoints, Spec 16).
+	runStates: () => callGeneratedEnvelope<T.WorkflowState[]>(runtimeApi.api.runStateHandler()),
+	queryRuns: (req: T.RunQueryRequest) =>
+		callGeneratedEnvelope<T.RunQueryResult>(runtimeApi.api.runQueryHandler(req)),
+	// DSL 4.0 Studio, Agents & REPL (plain & enveloped per runtara-server).
+	agents: () => callGeneratedPlain<T.ListAgentsResponse>(runtimeApi.api.listAgentsHandler()),
+	agent: (name: string) =>
+		callGeneratedPlain<T.AgentInfo>(runtimeApi.api.getAgentHandler(enc(name))),
+	agentCatalog: async (): Promise<T.AgentInfo[]> => {
+		const { agents } = await core.agents();
+		const settled = await Promise.allSettled(agents.map((a) => core.agent(a.id || a.name)));
+		const catalog: T.AgentInfo[] = [];
+		for (const res of settled) {
+			if (res.status === 'fulfilled') {
+				catalog.push(res.value);
+			}
+		}
+		return catalog;
+	},
+	workflowDetail: (id: string) =>
+		callGeneratedEnvelope<T.WorkflowDetail>(runtimeApi.api.getWorkflowHandler(enc(id))).then(
+			(r) => r.data
+		),
+	createWorkflow: (body: T.CreateWorkflowRequest) =>
+		callGeneratedEnvelope<T.WorkflowDetail>(
+			runtimeApi.api.createWorkflowHandler({
+				...body,
+				description: body.description ?? ''
+			})
+		).then((r) => r.data),
+	updateWorkflow: (id: string, body: T.UpdateWorkflowPayload) =>
+		plain<T.UpdateWorkflowResult>('POST', `${RT}/workflows/${enc(id)}/update`, body),
+	/** A version's Lisp source with its checksum (the latest when `version` is absent). */
+	workflowSource: (id: string, opts?: { version?: number; includeSidecar?: boolean }) =>
+		get<T.WorkflowSource>(`${RT}/workflows/${enc(id)}/source`, {
+			version: opts?.version,
+			includeSidecar: opts?.includeSidecar
+		}).then((r) => r.data),
+	/**
+	 * Save a workflow's source against the version and checksum it was read at (`base`).
+	 * A newer write in between fails with 409 `source_conflict`; see `sourceConflictOf`.
+	 */
+	saveWorkflowSource: (id: string, body: T.SaveSourceRequest) =>
+		request<T.SaveSourceResult>('PUT', `${RT}/workflows/${enc(id)}/source`, { body }).then(
+			(r) => r.data
+		),
+	deleteWorkflow: (id: string) => plain<void>('POST', `${RT}/workflows/${enc(id)}/delete`),
+	compileWorkflow: (id: string, version: string | number) =>
+		plain<T.CompileWorkflowResult>(
+			'POST',
+			`${RT}/workflows/${enc(id)}/versions/${enc(String(version))}/compile`
+		),
+	/**
+	 * Make `version` the live (current) one new runs get. Saves after it write a new version
+	 * (the draft) instead of changing the live one; runs already going keep theirs.
+	 */
+	setCurrentVersion: (id: string, version: number) =>
+		callGeneratedPlain<unknown>(runtimeApi.api.setCurrentVersionHandler(enc(id), version)),
+	/** Start a run; `version` pins the version to run (the server's default is the current one). */
+	executeWorkflow: (id: string, body: T.ExecuteWorkflowPayload, version?: number) =>
+		callGeneratedEnvelope<T.ExecuteWorkflowResult>(
+			runtimeApi.api.executeWorkflowHandler(
+				enc(id),
+				body,
+				version !== undefined ? { version } : undefined
+			)
+		).then((r) => r.data),
+	replEval: (body: T.ReplEvalRequest) => plain<T.ReplEvalResponse>('POST', `${RT}/repl/eval`, body),
+	// Connecting an app: the existing connection endpoints (plain JSON).
+	connectionTypes: () =>
+		callGeneratedPlain<T.ConnectionTypesResponse>(runtimeApi.api.listConnectionTypesHandler()),
+	connectionOffer: (req: T.CreateConnectionRequest) =>
+		callGeneratedPlain<T.ConnectionOfferResponse>(runtimeApi.api.offerForCreateHandler(req)),
+	createConnection: (req: T.CreateConnectionRequest) =>
+		callGeneratedPlain<T.CreateConnectionResponse>(runtimeApi.api.createConnectionHandler(req))
+};
+
+/** The stored source a save collided with, when `err` is a 409 source_conflict. */
+export function sourceConflictOf(err: unknown): T.SourceConflict | null {
+	if (!(err instanceof ApiRequestError) || err.code !== 'source_conflict') return null;
+	const current = (err.body as { current?: T.SourceConflict } | undefined)?.current;
+	return current && typeof current.source === 'string' ? current : null;
+}
+
+export const onboarding = {
+	setup: () => get<T.SetupState>(`${OB}/setup`),
+	patchSetup: (patch: T.SetupPatch) =>
+		request<T.SetupState>('PATCH', `${OB}/setup`, { body: patch }),
+	finishSetup: () => post<T.SetupState>(`${OB}/setup/finish`),
+	suggestion: (s: T.Structure) =>
+		get<T.OrganisationSuggestion>(`${OB}/structures/${enc(s)}/suggestion`),
+	createOrganisation: (req: T.CreateOrganisationRequest) =>
+		post<T.CreateOrganisationResponse>(`${OB}/organisation`, req),
+	aiTool: () => get<T.AiToolState>(`${OB}/ai-tool`),
+	setAiTool: (tool: T.AiTool) => request<T.AiToolState>('PUT', `${OB}/ai-tool`, { body: { tool } }),
+	gettingStarted: () => get<T.GettingStarted>(`${OB}/getting-started`),
+	dismissGettingStarted: () => post<T.GettingStarted>(`${OB}/getting-started/dismiss`),
+	suggestions: () => get<T.SuggestionsResponse>(`${OB}/suggestions`)
+};
+
+export const live = {
+	streamUrl: (clientId: string, lastEventId: string | null) =>
+		url('/api/live/stream', { clientId, lastEventId }),
+	setTopics: async (clientId: string, topics: string[]): Promise<Result<T.TopicsResponse>> => {
+		const res = await send('PUT', `/api/live/clients/${enc(clientId)}/topics`, {
+			body: { topics }
+		});
+		const cursor = res.headers.get('Live-Cursor') ?? '';
+		const json = (await res.json().catch(() => null)) as
+			T.ApiOk<T.TopicsResponse> | T.ApiError | T.TopicsResponse | null;
+		if (!res.ok || !json || ('success' in json && json.success === false)) {
+			const err = json && 'success' in json && json.success === false ? json : null;
+			throw new ApiRequestError(
+				res.status,
+				err?.error ?? 'unknown',
+				err?.message ?? 'Something went wrong.'
+			);
+		}
+		const data = 'data' in json ? json.data : json;
+		return { data, cursor: cursor || data.cursor };
+	}
+};
+
+/** Settings: API keys (existing /api/runtime/api-keys), people & invitations (/api/runtime/people/*). */
+export const management = {
+	apiKeys: () => callGeneratedPlain<T.ApiKey[]>(runtimeApi.api.listApiKeys()),
+	createApiKey: (name: string) =>
+		callGeneratedPlain<T.CreateApiKeyResponse>(runtimeApi.api.createApiKey({ name })),
+	revokeApiKey: (id: string) => callGeneratedPlain<void>(runtimeApi.api.revokeApiKey(enc(id))),
+	people: () => plain<T.People>('GET', `${RT}/people`),
+	invite: (req: T.InviteRequest) =>
+		plain<T.InviteResponse>('POST', `${RT}/people/invitations`, req),
+	revokeInvitation: (id: string) => plain<void>('DELETE', `${RT}/people/invitations/${enc(id)}`)
+};

@@ -1,52 +1,105 @@
-import js from '@eslint/js';
-import globals from 'globals';
-import reactHooks from 'eslint-plugin-react-hooks';
-import reactRefresh from 'eslint-plugin-react-refresh';
-import tseslint from 'typescript-eslint';
 import prettier from 'eslint-config-prettier';
+import path from 'node:path';
+import js from '@eslint/js';
+import { plugin as shadcn } from '@shadcn/lint';
+import svelte from 'eslint-plugin-svelte';
+import { defineConfig, includeIgnoreFile } from 'eslint/config';
+import globals from 'globals';
+import ts from 'typescript-eslint';
 
-export default tseslint.config(
-  {
-    ignores: [
-      'dist',
-      'dev-dist',
-      'e2e-report',
-      'e2e-results',
-      'playwright-report',
-      'storybook-static',
-      'coverage',
-    ],
-  },
-  {
-    extends: [js.configs.recommended, ...tseslint.configs.recommended],
-    files: ['**/*.{ts,tsx}'],
-    languageOptions: {
-      ecmaVersion: 2020,
-      globals: globals.browser,
-    },
-    plugins: {
-      'react-hooks': reactHooks,
-      'react-refresh': reactRefresh,
-    },
-    rules: {
-      ...reactHooks.configs.recommended.rules,
-      '@typescript-eslint/no-explicit-any': 'off',
-      '@typescript-eslint/no-unused-vars': 'warn',
-      '@typescript-eslint/no-empty-object-type': 'off',
-      'react-refresh/only-export-components': [
-        'warn',
-        { allowConstantExport: true },
-      ],
-    },
-  },
-  {
-    // Playwright fixtures require `async ({}, use) => {...}` destructuring even
-    // when no fixture is consumed; the `no-empty-pattern` rule conflicts with
-    // that convention.
-    files: ['e2e/**/*.ts'],
-    rules: {
-      'no-empty-pattern': 'off',
-    },
-  },
-  prettier
+const gitignorePath = path.resolve(import.meta.dirname, '.gitignore');
+
+export default defineConfig(
+	includeIgnoreFile(gitignorePath),
+	// Files served as they are (static/config.js) and generated OpenAPI clients, not hand-written code.
+	{ ignores: ['static/**', 'src/lib/api/generated/**', 'scripts/**', 'docker/**'] },
+	js.configs.recommended,
+	ts.configs.recommendedTypeChecked,
+	svelte.configs.recommended,
+	prettier,
+	svelte.configs.prettier,
+	{
+		languageOptions: {
+			parserOptions: { projectService: true },
+			globals: { ...globals.browser, ...globals.node }
+		},
+		rules: {
+			// typescript-eslint strongly recommend that you do not use the no-undef lint rule on TypeScript projects.
+			// see: https://typescript-eslint.io/troubleshooting/faqs/eslint/#i-get-errors-from-the-no-undef-rule-about-global-variables-not-being-defined-even-though-there-are-no-typescript-errors
+			'no-undef': 'off'
+		}
+	},
+	{
+		files: ['**/*.svelte', '**/*.svelte.ts', '**/*.svelte.js'],
+		languageOptions: {
+			parserOptions: {
+				projectService: true,
+				extraFileExtensions: ['.svelte'],
+				parser: ts.parser
+			}
+		}
+	},
+	{
+		plugins: { shadcn },
+		settings: {
+			shadcn: {
+				ui: '#lib/ui'
+			}
+		},
+		rules: {
+			'shadcn/no-restyle': ['error', { allow: ['layout'] }],
+			'shadcn/no-raw-colors': 'error',
+			'shadcn/no-arbitrary-values': 'error',
+			'shadcn/no-inline-styles': 'error',
+			'shadcn/no-unknown-classes': [
+				'error',
+				{
+					// @xyflow/svelte interaction hooks and classes styled in studio-canvas.css.
+					allow: [
+						'nopan',
+						'nodrag',
+						'nowheel',
+						'studio-flow',
+						'studio-container-header',
+						'studio-node-dimmed',
+						'studio-node-run-faded',
+						'studio-slot-handle-anchor',
+						'studio-slot-lane',
+						'studio-slot-interactive',
+						'studio-edge-ink',
+						'studio-edge-faded',
+						'studio-edge-error',
+						'studio-edge-dashed',
+						'studio-edge-default',
+						'studio-dataflow-edge',
+						'studio-dataflow-up',
+						'studio-dataflow-down',
+						'studio-dataflow-state',
+						'studio-dataflow-transitive',
+						'studio-dataflow-dim',
+						'studio-split-panes',
+						'studio-split-handle',
+						'studio-inspector-dock',
+						'studio-context-menu',
+						'svelte-flow__edge-path'
+					]
+				}
+			],
+			'shadcn/require-static-classes': 'error'
+		}
+	},
+	{
+		files: ['src/lib/ui/**'],
+		rules: {
+			'shadcn/no-restyle': 'off'
+		}
+	},
+	{
+		rules: {
+			// The console is served at the root path (no paths.base) on both Docker and
+			// Cloudflare, and internal links are built by the route helpers in
+			// src/lib/app/app.svelte.ts, so links and goto() need no resolve().
+			'svelte/no-navigation-without-resolve': ['error', { ignoreLinks: true, ignoreGoto: true }]
+		}
+	}
 );

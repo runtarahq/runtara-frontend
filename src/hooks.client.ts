@@ -1,0 +1,33 @@
+import { startAuth } from '#lib/app/auth.js';
+import { isMockMode, resolveConfig } from '#lib/app/config.js';
+import { session, startSession } from '#lib/app/session.svelte.js';
+import { createLiveClient } from '#lib/live/live.js';
+import { installLiveClient } from '#lib/live/use-live.svelte.js';
+import { installSealer } from '#lib/connect/seal.js';
+
+/**
+ * Runs before the app starts: the mock server when asked for, then signing in
+ * (13, Part 0), then the session: server health and which workspace. The live
+ * client is installed here and starts once the workspace is known.
+ */
+export async function init() {
+	const mock = isMockMode();
+	if (mock) {
+		const { startMocks } = await import('./mocks/browser');
+		await startMocks();
+		const { mockSealer } = await import('./mocks/sealer');
+		installSealer(mockSealer);
+	}
+	const config = resolveConfig(window.__RUNTARA_CONFIG__ ?? {}, import.meta.env, mock);
+	let auth;
+	try {
+		auth = await startAuth(config);
+	} catch (err) {
+		console.error('[runtara]', err);
+		session.phase = 'misconfigured';
+		return;
+	}
+	if (!auth) return new Promise<void>(() => {}); // on the way to the sign-in page
+	installLiveClient(createLiveClient());
+	await startSession(auth, config);
+}

@@ -11,16 +11,18 @@
 #     -e RUNTARA_UI_API_BASE_URL=http://localhost:7001 runtara-frontend
 
 # The bundle is the same on every platform: build it once, natively.
-FROM --platform=$BUILDPLATFORM node:22.12.0-alpine AS build
+FROM --platform=$BUILDPLATFORM node:26-alpine AS build
 ARG VERSION=dev
 ARG COMMIT=
 ARG BUILD_NUMBER=
+# mock: a demo image that runs against the in-page mock server, no runtara-server needed.
+ARG VITE_API_MODE=
 WORKDIR /src
-COPY package.json package-lock.json ./
-RUN HUSKY=0 npm ci --no-audit --no-fund
+COPY package.json package-lock.json .npmrc ./
+RUN npm ci --no-audit --no-fund
 COPY . .
 RUN VITE_RUNTARA_VERSION="$VERSION" VITE_RUNTARA_COMMIT="$COMMIT" \
-        VITE_RUNTARA_BUILD_NUMBER="$BUILD_NUMBER" npm run build \
+        VITE_RUNTARA_BUILD_NUMBER="$BUILD_NUMBER" VITE_API_MODE="$VITE_API_MODE" npm run build \
     && node docker/inline-script-hashes.mjs dist/index.html > inline-script-hashes \
     && rm dist/config.js
 

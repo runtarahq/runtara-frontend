@@ -1,0 +1,257 @@
+import { expect, test } from '@playwright/test';
+import {
+	clearApiIntercepts,
+	interceptApiStatus,
+	open,
+	reload,
+	sim,
+	topicsHeld,
+	waitForRouteReady,
+	withRuntimeConfig
+} from './helpers';
+
+test.describe('Baseline', () => {
+	test('a read-only role sees everything and changes nothing', async ({ page }) => {
+		await open(page, '/');
+		await sim(page, 'setPermissions', 'viewer');
+		await reload(page);
+		await expect(page.getByTestId('space-heading')).toHaveText('Acme');
+		await expect(page.getByTestId('new-workflow')).toHaveCount(0);
+		await expect(page.getByTestId('new-space')).toHaveCount(0);
+
+		await page.goto('/runs/run_8f2c41');
+		await expect(page.getByTestId('run-status')).toHaveText('Failed at step 3');
+		await expect(page.getByTestId('retry')).toHaveCount(0);
+		await expect(page.getByTestId('run-again')).toHaveCount(0);
+
+		await page.goto('/waiting');
+		await page.getByTestId('inbox-row').first().click();
+		await expect(page.getByTestId('read-only')).toHaveText(
+			'You can see this question but not answer it.'
+		);
+		await expect(page.getByTestId('send-answer')).toHaveCount(0);
+	});
+
+	test('an owner sees the controls; user management only when granted explicitly', async ({
+		page
+	}) => {
+		await open(page, '/');
+		await expect(page.getByTestId('new-workflow')).toBeVisible();
+		await page.getByTestId('avatar').click();
+		await expect(page.getByTestId('profile-menu')).toContainText('Lena Fischer');
+		await expect(page.getByTestId('manage-users')).toHaveCount(0);
+		await page.keyboard.press('Escape');
+		await sim(page, 'setPermissions', ['workflow:read', 'user_management:access']);
+		await reload(page);
+		await page.getByTestId('avatar').click();
+		await expect(page.getByTestId('manage-users')).toHaveAttribute('href', '/ui/management/');
+	});
+
+	test('features outside the plan say so', async ({ page }) => {
+		await open(page, '/');
+		await sim(page, 'setFeature', 'database', false);
+		await sim(page, 'setFeature', 'mcp', false);
+		// Records don't depend on the database feature: the Library still lists them.
+		await page.goto('/s/sales/library/records');
+		await expect(page.getByRole('tab', { name: /^Records/ })).toHaveAttribute(
+			'aria-selected',
+			'true'
+		);
+		await page.goto('/new?space=sp_operations');
+		await expect(page.getByRole('heading', { name: 'New workflow' })).toBeVisible();
+		await expect(page.getByTestId('ask-tool')).toHaveCount(0);
+	});
+
+	test('a request refused for the plan shows a notice', async ({ page }) => {
+		await open(page, '/');
+		await expect(page.locator('[data-testid="space-card"][data-space="Marketing"]')).toBeVisible();
+		await sim(page, 'failRequests', '/overview', {
+			status: 403,
+			body: {
+				code: 'ENTITLEMENT_REQUIRED',
+				feature: 'database',
+				message: 'Database is not enabled for this workspace.'
+			}
+		});
+		await page.locator('[data-testid="space-card"][data-space="Marketing"]').click();
+		await expect(page.getByTestId('notice')).toContainText('Database not enabled');
+		await expect(page.getByTestId('notice')).toContainText(
+			'Database is not enabled for this workspace.'
+		);
+	});
+
+	test('maintenance replaces the app and it comes back on its own', async ({ page }) => {
+		await open(page, '/');
+		await sim(page, 'setMaintenance', true);
+		await reload(page);
+		await expect(page.getByTestId('session-gate')).toHaveAttribute('data-phase', 'maintenance');
+		await expect(page.getByRole('heading', { name: 'Runtara is being updated.' })).toBeVisible();
+		await sim(page, 'setMaintenance', false);
+		await expect(page.getByTestId('space-heading')).toHaveText('Acme');
+	});
+
+	test('a console that does not fit the server says so once', async ({ page }) => {
+		await open(page, '/');
+		await sim(page, 'setServerVersion', '15.0.0');
+		await reload(page);
+		// The mock build is versioned "dev", so the check stays quiet, as it must for unreleased builds.
+		await expect(page.getByTestId('space-heading')).toHaveText('Acme');
+		await expect(page.getByTestId('notice')).toHaveCount(0);
+	});
+
+	test('versioned console tolerates minor diff of 1 and warns once on major mismatch', async ({
+		page
+	}) => {
+		await withRuntimeConfig(page, { version: '12.0.0' });
+		await open(page, '/');
+		await expect(page.getByTestId('space-heading')).toHaveText('Acme');
+		await expect(page.getByTestId('notice')).toHaveCount(0);
+
+		await sim(page, 'setServerVersion', '12.1.0');
+		await reload(page);
+		await expect(page.getByTestId('space-heading')).toHaveText('Acme');
+		await expect(page.getByTestId('notice')).toHaveCount(0);
+
+		await sim(page, 'setServerVersion', '15.0.0');
+		await reload(page);
+		const notice = page.getByTestId('notice');
+		await expect(notice).toHaveCount(1);
+		await expect(notice).toContainText('This console was not built for this server');
+		await expect(notice).toContainText('Console 12.0.0, server 15.0.0. Some pages may not work.');
+	});
+
+	test('mid-session 503 maintenance replaces the app and auto-recovers', async ({ page }) => {
+		await open(page, '/settings');
+		await waitForRouteReady(page, page.getByTestId('ai-status'));
+		await expect(page.getByTestId('api-key').first()).toBeVisible();
+		await expect(page.getByTestId('settings-people')).toContainText('members');
+		await expect(page.getByTestId('waiting-pill')).toBeVisible();
+		await expect.poll(async () => (await topicsHeld(page)).length).toBeGreaterThan(0);
+
+		await page.getByTestId('workspace-name').fill('Acme Updated');
+		await sim(page, 'setMaintenance', true);
+		await page.getByTestId('save-workspace').click();
+		await expect(page.getByTestId('session-gate')).toHaveAttribute('data-phase', 'maintenance');
+		await expect(page.getByRole('heading', { name: 'Runtara is being updated.' })).toBeVisible();
+		await sim(page, 'setMaintenance', false);
+		await expect(page.getByTestId('settings')).toBeVisible();
+		await expect(page.getByTestId('workspace-name')).toHaveValue('Acme');
+	});
+
+	test('external ?back=https://evil.com redirect is rejected and lands on /', async ({ page }) => {
+		await open(page, '/welcome?back=https://evil.com');
+		const expectedOrigin = new URL(page.url()).origin;
+		await expect(page.locator('a[href*="evil.com"]')).toHaveCount(0);
+		await page.getByTestId('setup-later').click();
+		await expect(page).toHaveURL(/\/$/);
+		const landed = new URL(page.url());
+		expect(landed.origin).toBe(expectedOrigin);
+		expect(landed.pathname).toBe('/');
+		expect(landed.hostname).not.toBe('evil.com');
+	});
+});
+
+test.describe('M1–M4 targets', () => {
+	test('ProfileMenu shows workspace name and Settings menuitem navigating to /settings', async ({
+		page
+	}) => {
+		await open(page, '/');
+		await page.getByTestId('avatar').click();
+		const menu = page.getByTestId('profile-menu');
+		await expect(menu).toContainText('Acme');
+		const settings = menu.getByRole('menuitem', { name: 'Settings' });
+		await expect(settings).toHaveAttribute('href', '/settings');
+		await settings.click();
+		await expect(page.getByTestId('settings')).toBeVisible();
+	});
+
+	test('canManageWorkspace() allows editing when permissions enforcement is off and denies viewer', async ({
+		page
+	}) => {
+		await interceptApiStatus(page, '/api/runtime/me', 200, {
+			org_id: 'org_acme',
+			tenant_slug: 'acme',
+			user_id: 'u_me',
+			email: 'lena@acme.test',
+			name: 'Lena Fischer',
+			role: null,
+			scope: 'full',
+			permissions: {}
+		});
+		await open(page, '/settings');
+		await expect(page.getByTestId('workspace-name')).toBeEnabled();
+		await expect(page.getByTestId('save-workspace')).toBeVisible();
+		await expect(page.getByTestId('settings')).not.toContainText('not change them');
+
+		await clearApiIntercepts(page);
+		await sim(page, 'setPermissions', 'viewer');
+		await reload(page);
+		await expect(page.getByTestId('settings')).toContainText(
+			'You can see these settings but not change them.'
+		);
+		await expect(page.getByTestId('workspace-name')).toBeDisabled();
+	});
+
+	test('protocol-relative ?back=//evil.com open redirect is rejected and lands on /', async ({
+		page
+	}) => {
+		await open(page, '/welcome?back=//evil.com');
+		const expectedOrigin = new URL(page.url()).origin;
+		await expect(page.locator('a[href*="evil.com"]')).toHaveCount(0);
+		await page.getByTestId('setup-later').click();
+		await expect(page).toHaveURL(/\/$/);
+		const landed = new URL(page.url());
+		expect(landed.origin).toBe(expectedOrigin);
+		expect(landed.pathname).toBe('/');
+		expect(landed.hostname).not.toBe('evil.com');
+	});
+
+	test('401 on SSE /api/live/stream stops reconnect loop', async ({ page }) => {
+		await interceptApiStatus(page, '/api/live/stream', 401, { error: 'unauthorized' });
+		await page.addInitScript(() => {
+			const w = window as unknown as {
+				__streamFetchCount?: number;
+				__streamLastStatus?: number;
+			};
+			w.__streamFetchCount = 0;
+			w.__streamLastStatus = 0;
+			const orig = window.fetch.bind(window);
+			window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+				const u = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+				const res = await orig(input, init);
+				if (u.includes('/api/live/stream')) {
+					w.__streamFetchCount = (w.__streamFetchCount ?? 0) + 1;
+					w.__streamLastStatus = res.status;
+				}
+				return res;
+			};
+		});
+		await open(page, '/');
+		await page.waitForFunction(() => {
+			const w = window as unknown as {
+				__streamFetchCount?: number;
+				__streamLastStatus?: number;
+			};
+			return (w.__streamFetchCount ?? 0) >= 1 && w.__streamLastStatus === 401;
+		});
+		await expect(page.getByTestId('reconnecting')).toHaveCount(0);
+		// Wait past LiveConnection's 1000-1200ms initial backoff window after dispatching 'online'
+		// so an active retry loop or online reconnect deterministically increments the count.
+		const countAfterBackoff = await page.evaluate(async () => {
+			window.dispatchEvent(new Event('online'));
+			await new Promise((r) => setTimeout(r, 1500));
+			return (window as unknown as { __streamFetchCount?: number }).__streamFetchCount ?? 0;
+		});
+		expect(countAfterBackoff).toBe(1);
+		await expect(page.getByTestId('reconnecting')).toHaveCount(0);
+	});
+
+	test('mid-session 503 on SSE /api/live/stream enters maintenance', async ({ page }) => {
+		await open(page, '/');
+		await interceptApiStatus(page, '/api/live/stream', 503, { status: 'maintenance' });
+		await sim(page, 'dropConnection');
+		await sim(page, 'restoreConnection');
+		await expect(page.getByTestId('session-gate')).toHaveAttribute('data-phase', 'maintenance');
+		await expect(page.getByRole('heading', { name: 'Runtara is being updated.' })).toBeVisible();
+	});
+});

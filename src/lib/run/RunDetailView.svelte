@@ -1,0 +1,785 @@
+<script lang="ts">
+	import { untrack } from 'svelte';
+	import { goto } from '$app/navigation';
+	import { ApiRequestError, core } from '#lib/api/client.js';
+	import type { RunDetail, RunStep, RunSummary } from '#lib/api/types.js';
+	import { app, spaceTree } from '#lib/app/app.svelte.js';
+	import { ago, clock, clockSeconds, duration } from '#lib/domain/format.js';
+	import {
+		defaultStep,
+		endReason,
+		stopReason,
+		explanation,
+		runActions,
+		timeline,
+		waitReason
+	} from '#lib/domain/run.js';
+	import { can } from '#lib/app/session.svelte.js';
+	import { humanise } from '#lib/domain/decisions.js';
+	import Dialog from '#lib/ui/Dialog.svelte';
+	import { runStatusLabel } from '#lib/domain/status.js';
+	import { topics } from '#lib/domain/topics.js';
+	import { minCursor } from '#lib/live/resource.js';
+	import { REFETCH, useLive } from '#lib/live/use-live.svelte.js';
+	import { setPage } from '#lib/shell/shell.svelte.js';
+	import Button from '#lib/ui/Button.svelte';
+	import LoadError from '#lib/ui/LoadError.svelte';
+	import Placeholder from '#lib/ui/Placeholder.svelte';
+	import Status from '#lib/ui/Status.svelte';
+	import LabelStatus from './LabelStatus.svelte';
+	import {
+		dayWords,
+		holderWords,
+		isWaitingTurn,
+		recordHref,
+		turnedAway,
+		turnedAwayEnded,
+		turnedAwayExplanation,
+		waitingExplanation,
+		whenWords
+	} from './run-label';
+
+	// One run, step by step (10). Live on run:<id>: each step changes in place.
+	let { runId }: { runId: string } = $props();
+	const tz = $derived(app.workspace?.timeZone);
+
+	const live = useLive<{ run: RunDetail; steps: RunStep[] }>(() => ({
+		topics: [topics.run(runId)],
+		load: async () => {
+			const run = await core.run(runId);
+			const steps = await core.steps(run.data.workflowId, runId);
+			return {
+				data: { run: run.data, steps: steps.data.steps },
+				cursor: minCursor(run.cursor, steps.cursor)
+			};
+		},
+		apply: (d, e) => {
+			if (e.type === 'run.changed' && e.data.run.id === runId) {
+				// A new status brings detail-only fields with it (end reason, state): refetch.
+				const r = e.data.run;
+				// Waiting its turn ends without a new status: the phase comes with the detail.
+				if (r.status !== d.run.status || d.run.executionPhase === 'waiting_for_label') {
+					return REFETCH;
+				}
+				return {
+					...d,
+					run: {
+						...d.run,
+						...r,
+						failedStep:
+							r.status === 'failed'
+								? (d.steps.find((s) => s.status === 'failed')?.number ?? d.run.failedStep)
+								: null
+					}
+				};
+			}
+			if (e.type === 'run.step' && e.data.runId === runId) {
+				const steps = d.steps.map((s) => (s.stepId === e.data.step.stepId ? e.data.step : s));
+				return { ...d, steps };
+			}
+			return d;
+		}
+	}));
+
+	const run = $derived(live.data?.run);
+	const steps = $derived(live.data?.steps ?? []);
+	let selectedId = $state<string | null>(null);
+	// The failed step is selected by default, and stays selected while the run changes.
+	$effect(() => {
+		if (selectedId === null && steps.length) selectedId = defaultStep(steps)?.stepId ?? null;
+	});
+	const selected = $derived(steps.find((s) => s.stepId === selectedId) ?? defaultStep(steps));
+	const bars = $derived(timeline(steps));
+	const label = $derived(run ? runStatusLabel(run.status) : null);
+	// Records (16): a run waiting its turn for its label, or a start turned away for it.
+	const away = $derived(run ? turnedAway(run) : null);
+	const waitingTurn = $derived(run ? isWaitingTurn(run) : false);
+	const recordLabel = $derived(run?.waitingFor?.label || run?.runLabel || away?.label || '');
+	/** The run this one is about: the one it waits for, or the one that had its label. */
+	let other = $state<RunSummary | null>(null);
+	/** The runs waiting ahead of this one (waiting its turn). */
+	let aheadFrom = $state<string | null>(null);
+	// Looked up once per change of what the run waits for or was turned away by, not per event.
+	const lookupKey = $derived(
+		run && (waitingTurn || away)
+			? [run.id, run.waitingFor?.holder, run.waitingFor?.ahead, away?.why, away?.holder].join('|')
+			: ''
+	);
+	let lookupSeq = 0;
+	$effect(() => {
+		const key = lookupKey;
+		const seq = ++lookupSeq;
+		const current = () => seq === lookupSeq;
+		other = null;
+		aheadFrom = null;
+		if (!key) return;
+		const r = untrack(() => run);
+		const a = untrack(() => away);
+		const waits = untrack(() => waitingTurn);
+		const forLabel = untrack(() => recordLabel);
+		if (!r) return;
+		const holder = waits ? (r.waitingFor?.holder ?? null) : (a?.holder ?? null);
+		if (holder) {
+			void core
+				.run(holder)
+				.then((res) => {
+					if (current()) other = res.data;
+				})
+				.catch(() => {});
+		} else if (a?.why === 'used' && a.label) {
+			// Only once: the run that used the label is its latest finished one.
+			void core
+				.runs({
+					workflowId: r.workflowId,
+					runLabel: a.label,
+					show: 'finished',
+					range: 'custom',
+					size: 1
+				})
+				.then((res) => {
+					if (current()) other = res.data.content[0] ?? null;
+				})
+				.catch(() => {});
+		}
+		if (waits && (r.waitingFor?.ahead ?? 0) > 0 && forLabel) {
+			void core
+				.runs({
+					workflowId: r.workflowId,
+					runLabel: forLabel,
+					show: 'running',
+					range: 'custom',
+					size: 50
+				})
+				.then((res) => {
+					const before = res.data.content
+						.filter((x) => x.id !== r.id && x.id !== holder && x.startedAt < r.startedAt)
+						.sort((x, y) => x.startedAt.localeCompare(y.startedAt));
+					if (current()) aheadFrom = before[0]?.startedAt ?? null;
+				})
+				.catch(() => {});
+		}
+	});
+	const ahead = $derived(run?.waitingFor?.ahead ?? 0);
+	const explain = $derived.by(() => {
+		if (!run) return null;
+		if (waitingTurn) {
+			return {
+				text: waitingExplanation(recordLabel, other, ahead, tz),
+				tone: 'plain' as const
+			};
+		}
+		if (away) return { text: turnedAwayExplanation(away, other, tz), tone: 'plain' as const };
+		return explanation(run, steps, (iso) => clock(iso, tz));
+	});
+	let busy = $state(false);
+	let error = $state<string | null>(null);
+
+	$effect(() => {
+		if (!run) return;
+		const tree = spaceTree();
+		const extra = [
+			{ label: run.workflowName, href: `/workflows/${run.workflowId}` },
+			{ label: run.id, mono: true }
+		];
+		setPage({ scope: tree.get(run.spaceId) ? { spaceId: run.spaceId } : null, extra });
+	});
+
+	async function retry() {
+		if (!run?.failedStep) return;
+		busy = true;
+		error = null;
+		try {
+			await core.retry(run.id, run.failedStep);
+			// Retried-at and from-which-step come with the detail; steps keep arriving live.
+			await live.refresh();
+		} catch (e) {
+			error = e instanceof ApiRequestError ? e.message : 'The run could not be retried.';
+		} finally {
+			busy = false;
+		}
+	}
+	async function again() {
+		if (!run) return;
+		confirming = null;
+		busy = true;
+		try {
+			const res = await core.replay(run.id);
+			await goto(`/runs/${res.data.instanceId}`);
+		} catch (e) {
+			error = e instanceof ApiRequestError ? e.message : 'The run could not be started again.';
+		} finally {
+			busy = false;
+		}
+	}
+
+	// Controls by state (10), each behind workflow:execute (03).
+	const actions = $derived(run ? runActions(run) : null);
+	const mayRun = $derived(can('workflow:execute'));
+	let confirming = $state<'pause' | 'stop' | 'again' | 'restart' | null>(null);
+	let pausedNote = $state<string | null>(null);
+	let copiedId = $state(false);
+	let copiedTimer: ReturnType<typeof setTimeout> | null = null;
+	let stepDetailEl = $state<HTMLElement | undefined>(undefined);
+
+	function selectStep(stepId: string) {
+		selectedId = stepId;
+		if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+			queueMicrotask(() => {
+				stepDetailEl?.scrollIntoView({ block: 'start', behavior: 'auto' });
+			});
+		}
+	}
+
+	async function copyRunId(id: string) {
+		try {
+			await navigator.clipboard?.writeText(id);
+			copiedId = true;
+			if (copiedTimer) clearTimeout(copiedTimer);
+			copiedTimer = setTimeout(() => {
+				copiedId = false;
+			}, 1500);
+		} catch {
+			copiedId = false;
+		}
+	}
+
+	async function act(kind: 'pause' | 'resume' | 'stop') {
+		if (!run) return;
+		confirming = null;
+		busy = true;
+		error = null;
+		try {
+			if (kind === 'pause') {
+				const res = await core.pause(run.id);
+				pausedNote = res.data.outcome === 'requested' ? 'It pauses before its next step.' : null;
+			} else if (kind === 'resume') {
+				pausedNote = null;
+				await core.resume(run.id);
+			} else {
+				pausedNote = null;
+				await core.stop(run.id);
+			}
+			await live.refresh();
+		} catch (e) {
+			error = e instanceof ApiRequestError ? e.message : 'That did not work. Try again.';
+		} finally {
+			busy = false;
+		}
+	}
+
+	// Runs this run started (control:start), and the run that started it.
+	let children = $state<RunSummary[]>([]);
+	$effect(() => {
+		const id = run?.id;
+		const status = run?.status;
+		if (!id) return;
+		void status;
+		void core
+			.runs({ parentInstanceId: id, range: 'custom', size: 50 })
+			.then((r) => (children = r.data.content))
+			.catch(() => (children = []));
+	});
+	const stateEntries = $derived(run?.state ? Object.entries(run.state) : []);
+	/** What the workflow returned, as fields when it returned a map. */
+	const resultEntries = $derived(
+		run?.outputs && typeof run.outputs === 'object' && !Array.isArray(run.outputs)
+			? Object.entries(run.outputs as Record<string, unknown>)
+			: []
+	);
+	const show = (v: unknown) =>
+		v === null || v === undefined ? '—' : typeof v === 'string' ? v : JSON.stringify(v);
+	const fieldLabel = (k: string) => (/^[a-z0-9_]+$/.test(k) ? humanise(k) : k);
+	const memory = (mb: number | null) => (mb === null ? '—' : `${Math.round(mb)} MB`);
+	const seconds = (s: number | null) => (s === null ? '—' : duration(s * 1000));
+	const json = (v: unknown) => JSON.stringify(v, null, 2);
+</script>
+
+{#if live.error && !run && !(live.error instanceof ApiRequestError && live.error.status === 404)}
+	<div class="mx-auto max-w-page px-4 sm:px-8">
+		<LoadError what="This run" onretry={() => void live.refresh()} />
+	</div>
+{:else if live.error && !run}
+	<Placeholder
+		title="This run does not exist."
+		note="It may be older than what is kept, or the link is wrong."
+	/>
+{:else if run && label}
+	<div
+		class="mx-auto max-w-page px-4 pt-8 pb-16 sm:px-8"
+		data-testid="run-detail"
+		data-status={run.status}
+	>
+		<div class="flex flex-wrap items-start justify-between gap-6">
+			<div class="min-w-0">
+				<div class="flex flex-wrap items-center gap-3">
+					<h1 class="page-heading">{run.workflowName}</h1>
+					{#if away}
+						<span class="text-support" data-testid="run-status">
+							<LabelStatus kind="turned-away" />
+						</span>
+					{:else if waitingTurn}
+						<span class="text-support" data-testid="run-status">
+							<LabelStatus kind="waiting-turn" pill />
+						</span>
+					{:else}
+						<span
+							class="rounded-full border border-hairline px-2.5 py-1 text-support"
+							data-testid="run-status"
+						>
+							<Status tone={label.tone} text={run.statusText || label.text} />
+						</span>
+					{/if}
+				</div>
+				<dl class="mt-3 flex flex-wrap gap-x-8 gap-y-1 text-support">
+					<div class="flex gap-2">
+						<dt class="text-muted">Started by</dt>
+						<dd>{run.startedByAt}</dd>
+					</div>
+					<div class="flex gap-2">
+						<dt class="text-muted">Duration</dt>
+						<dd class="mono">{run.durationMs === null ? '—' : duration(run.durationMs)}</dd>
+					</div>
+					<div class="flex gap-2">
+						<dt class="text-muted">Version</dt>
+						<dd class="mono">v{run.version}</dd>
+					</div>
+				</dl>
+			</div>
+			{#if waitingTurn}
+				<div class="flex flex-wrap gap-2" data-testid="run-actions">
+					{#if run.waitingFor?.holder}
+						<Button href="/runs/{run.waitingFor.holder}" testid="see-holder">
+							See the run it waits for
+						</Button>
+					{/if}
+					{#if recordLabel}
+						<Button href={recordHref(run.workflowId, recordLabel)} testid="open-record">
+							Open the record
+						</Button>
+					{/if}
+					{#if mayRun}
+						<Button onclick={() => (confirming = 'stop')} disabled={busy} testid="stop">
+							Stop
+						</Button>
+					{/if}
+				</div>
+			{:else if away}
+				<div class="flex flex-wrap gap-2" data-testid="run-actions">
+					{#if other}
+						<Button href="/runs/{other.id}" testid="see-holder">
+							{away.why === 'used'
+								? `See the run from ${dayWords(other.startedAt, tz)}`
+								: 'See the run that was working on it'}
+						</Button>
+					{/if}
+					{#if mayRun && away.why === 'held'}
+						<Button onclick={() => (confirming = 'restart')} disabled={busy} testid="start-again">
+							Start it again
+						</Button>
+					{/if}
+				</div>
+			{:else if actions}
+				<div class="flex flex-wrap gap-2" data-testid="run-actions">
+					{#if mayRun}
+						{#if actions.answer && run.decisionId}
+							<Button variant="primary" href="/waiting?d={run.decisionId}" testid="answer">
+								Answer it
+							</Button>
+						{/if}
+						{#if actions.retry}
+							<Button variant="primary" onclick={retry} disabled={busy} testid="retry">
+								Retry from step {run.failedStep}
+							</Button>
+						{/if}
+						{#if actions.resume}
+							<Button
+								variant="primary"
+								onclick={() => act('resume')}
+								disabled={busy}
+								testid="resume"
+							>
+								Resume
+							</Button>
+						{/if}
+						{#if actions.pause}
+							<Button onclick={() => (confirming = 'pause')} disabled={busy} testid="pause">
+								Pause
+							</Button>
+						{/if}
+						{#if actions.stop}
+							<Button onclick={() => (confirming = 'stop')} disabled={busy} testid="stop">
+								Stop
+							</Button>
+						{/if}
+						{#if actions.runAgain}
+							<Button onclick={() => (confirming = 'again')} disabled={busy} testid="run-again">
+								Run again from the start
+							</Button>
+						{/if}
+					{/if}
+					{#if actions.openWorkflow}
+						<Button href="/workflows/{run.workflowId}">Open the workflow</Button>
+					{/if}
+				</div>
+			{/if}
+		</div>
+		{#if pausedNote && (run.status === 'running' || run.status === 'retrying' || run.status === 'waiting')}
+			<p class="mt-3 text-support text-muted" role="status" data-testid="pause-requested">
+				{pausedNote}
+			</p>
+		{/if}
+		{#if explain}
+			<p
+				class="mt-5 text-body {explain.tone === 'ok' ? 'text-ok-text' : 'text-secondary'}"
+				data-testid="run-explanation"
+			>
+				{#if explain.tone === 'ok'}<span
+						class="mr-1.5 inline-block size-1.75 rounded-full bg-ok align-middle"
+						aria-hidden="true"
+					></span>{/if}{explain.text}
+			</p>
+		{/if}
+		{#if error}<p class="mt-3 text-support text-failed-text" role="alert">{error}</p>{/if}
+
+		<div class="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-split">
+			<ol
+				class="self-start rounded-container border border-hairline"
+				aria-label="Steps"
+				data-testid="steps"
+			>
+				{#each steps as s (s.stepId)}
+					{@const bar = bars.get(s.stepId)}
+					{@const st = s.status}
+					<li>
+						<button
+							type="button"
+							class="grid w-full grid-cols-run-step items-center gap-3 border-t border-row px-4 py-2.5 text-left text-support first:border-t-0 sm:grid-cols-run-step-wide {selected?.stepId ===
+							s.stepId
+								? 'bg-selected'
+								: 'hover:bg-tint'}"
+							aria-current={selected?.stepId === s.stepId ? 'step' : undefined}
+							onclick={() => selectStep(s.stepId)}
+							data-testid="step"
+							data-status={st}
+							data-number={s.number}
+						>
+							<span class="mono text-muted">{s.number}</span>
+							<span class="flex min-w-0 items-center gap-2 {st === 'not_run' ? 'text-muted' : ''}">
+								<span
+									class="size-1.75 shrink-0 rounded-full {st === 'finished'
+										? 'bg-ok'
+										: st === 'failed'
+											? 'bg-failed'
+											: st === 'running'
+												? 'bg-running'
+												: st === 'waiting'
+													? 'bg-waiting'
+													: 'border border-border-focus'}"
+									aria-hidden="true"
+								></span>
+								<span class="truncate font-medium">{s.stepName}</span>
+								<span class="hidden truncate text-muted sm:inline">{s.kindLabel}</span>
+								<span class="sr-only">
+									{st === 'not_run'
+										? 'Not run yet'
+										: st === 'finished'
+											? 'Finished'
+											: st === 'failed'
+												? 'Failed'
+												: st === 'running'
+													? 'Running'
+													: 'Waiting'}
+								</span>
+							</span>
+							<span class="relative hidden h-1.5 rounded-full bg-row-2 sm:block">
+								{#if bar}<span
+										class="absolute top-0 timeline-bar h-full rounded-full {st === 'failed'
+											? 'bg-failed'
+											: st === 'running'
+												? 'bg-running'
+												: 'bg-border-focus'}"
+										style:--bar-left="{bar.left * 100}%"
+										style:--bar-width="{bar.width * 100}%"
+									></span>{/if}
+							</span>
+							<span class="text-right mono text-muted">
+								{s.startedAt ? clockSeconds(s.startedAt, tz) : ''}
+							</span>
+						</button>
+					</li>
+				{/each}
+			</ol>
+
+			{#if selected}
+				<section
+					bind:this={stepDetailEl}
+					class="scroll-mt-4 rounded-container border border-hairline p-5"
+					aria-label="Selected step"
+					data-testid="step-detail"
+				>
+					<div class="text-support text-muted">Step {selected.number} · {selected.kindLabel}</div>
+					<h2 class="mt-1 text-title font-semibold">{selected.stepName}</h2>
+					{#if selected.attempts.length}
+						<h3 class="mt-5 text-micro font-semibold tracking-eyebrow text-muted">ATTEMPTS</h3>
+						<ol class="mt-2 text-support" data-testid="attempts">
+							{#each selected.attempts as a, i (i)}
+								<li class="flex gap-3 border-t border-row py-1.5 first:border-t-0">
+									<span class="mono text-muted">{clockSeconds(a.at, tz)}</span>
+									<span class={a.outcome === 'finished' ? 'text-ok-text' : 'text-failed-text'}>
+										{a.text}
+									</span>
+								</li>
+							{/each}
+						</ol>
+					{/if}
+					<h3 class="mt-5 text-micro font-semibold tracking-eyebrow text-muted">INPUT</h3>
+					<!-- Scrollable content must be reachable by keyboard (WCAG scrollable-region-focusable). -->
+					<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+					<pre
+						tabindex="0"
+						role="region"
+						aria-label="Input"
+						class="mt-2 max-h-55 overflow-auto rounded-control bg-tint p-3 mono">{selected.inputs ===
+						null
+							? '—'
+							: json(selected.inputs)}</pre>
+					{#if selected.status === 'failed'}
+						<h3 class="mt-5 text-micro font-semibold tracking-eyebrow text-failed-text">ERROR</h3>
+						<!-- Scrollable content must be reachable by keyboard (WCAG scrollable-region-focusable). -->
+						<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+						<pre
+							tabindex="0"
+							role="region"
+							aria-label="Error"
+							class="mt-2 max-h-55 overflow-auto rounded-control bg-failed-surface p-3 mono text-failed-text"
+							data-testid="step-error">{json(selected.error)}</pre>
+					{:else}
+						<h3 class="mt-5 text-micro font-semibold tracking-eyebrow text-muted">OUTPUT</h3>
+						<!-- Scrollable content must be reachable by keyboard (WCAG scrollable-region-focusable). -->
+						<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+						<pre
+							tabindex="0"
+							role="region"
+							aria-label="Output"
+							class="mt-2 max-h-55 overflow-auto rounded-control bg-tint p-3 mono">{selected.outputs ===
+								null || selected.outputs === undefined
+								? '—'
+								: json(selected.outputs)}</pre>
+					{/if}
+					{#if selected.connection}
+						<p class="mt-4 text-support text-secondary">
+							Called through <strong class="font-semibold text-ink">
+								{selected.connection.title}
+							</strong> · the key stayed sealed
+						</p>
+					{/if}
+				</section>
+			{/if}
+		</div>
+
+		<div class="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-split">
+			<section
+				class="rounded-container border border-hairline p-5"
+				aria-labelledby="run-details"
+				data-testid="run-details"
+			>
+				<h2 id="run-details" class="text-micro font-semibold tracking-eyebrow text-muted">
+					DETAILS
+				</h2>
+				<dl class="mt-3 grid grid-cols-kv gap-x-4 gap-y-1.5 text-support">
+					<dt class="text-muted">Run</dt>
+					<dd class="flex items-center gap-2">
+						<span class="mono">{run.id}</span>
+						<button
+							type="button"
+							class="inline-flex min-h-7 items-center px-1 text-meta text-link hover:text-link-hover"
+							onclick={() => void copyRunId(run.id)}
+							data-testid="copy-run-id"
+						>
+							{copiedId ? 'Copied' : 'Copy'}
+						</button>
+					</dd>
+					{#if recordLabel}<dt class="text-muted" title="The record's key">Label</dt>
+						<dd>
+							<a
+								class="inline-flex min-h-7 items-center mono link"
+								href={recordHref(run.workflowId, recordLabel)}
+								data-testid="run-label"
+							>
+								{recordLabel}
+							</a>
+						</dd>{/if}
+					{#if waitingTurn}
+						<dt class="text-muted">Waiting for</dt>
+						<dd data-testid="waiting-for">
+							{other ? holderWords(other, tz) : 'Another run with this label'}
+						</dd>
+						<dt class="text-muted">Ahead of it</dt>
+						<dd data-testid="ahead-of-it">
+							{ahead === 0
+								? 'No one. It is next.'
+								: `${ahead === 1 ? '1 run' : `${ahead} runs`}${aheadFrom ? `, from ${whenWords(aheadFrom, tz)}` : ''}`}
+						</dd>
+						<dt class="text-muted">Now</dt>
+						<dd data-testid="wait-reason">Waiting its turn</dd>
+					{/if}
+					{#if away}<dt class="text-muted">Ended</dt>
+						<dd data-testid="end-reason">{turnedAwayEnded(away)}</dd>{/if}
+					{#if run.parentInstanceId}
+						<dt class="text-muted">Started by run</dt>
+						<dd>
+							<a
+								class="inline-flex min-h-7 items-center mono link"
+								href="/runs/{run.parentInstanceId}"
+								data-testid="parent-run"
+							>
+								{run.parentInstanceId}
+							</a>
+						</dd>
+					{/if}
+					{#if !away && endReason(run.terminationType, run.status)}<dt class="text-muted">Ended</dt>
+						<dd data-testid="end-reason">{endReason(run.terminationType, run.status)}</dd>{/if}
+					{#if !away && stopReason(run.error)}<dt class="text-muted">Why it stopped</dt>
+						<dd data-testid="stop-reason">{stopReason(run.error)}</dd>{/if}
+					{#if waitReason(run.suspensionReason)}<dt class="text-muted">Now</dt>
+						<dd data-testid="wait-reason">{waitReason(run.suspensionReason)}</dd>{/if}
+					<dt class="text-muted">Waited to start</dt>
+					<dd class="mono">{seconds(run.queueDurationSeconds)}</dd>
+					<dt class="text-muted">Peak memory</dt>
+					<dd class="mono">{memory(run.maxMemoryMb)}</dd>
+				</dl>
+			</section>
+
+			{#if run.outputs !== undefined && run.outputs !== null}
+				<section
+					class="rounded-container border border-hairline p-5"
+					aria-labelledby="run-result"
+					data-testid="run-result"
+				>
+					<h2 id="run-result" class="text-micro font-semibold tracking-eyebrow text-muted">
+						RESULT{#if run.usedVersion}<span class="ml-2 font-normal tracking-normal normal-case">
+								version {run.usedVersion}
+							</span>{/if}
+					</h2>
+					{#if resultEntries.length}
+						<dl class="mt-3 grid grid-cols-kv gap-x-4 gap-y-1.5 text-support">
+							{#each resultEntries as [k, v] (k)}<dt class="text-muted">{fieldLabel(k)}</dt>
+								<dd class="break-words">{show(v)}</dd>{/each}
+						</dl>
+					{:else}
+						<pre
+							class="mt-3 max-h-55 overflow-auto rounded-control bg-tint p-3 mono text-support">{json(
+								run.outputs
+							)}</pre>
+					{/if}
+				</section>
+			{/if}
+
+			<section
+				class="rounded-container border border-hairline p-5"
+				aria-labelledby="run-state"
+				data-testid="run-state"
+			>
+				<h2 id="run-state" class="text-micro font-semibold tracking-eyebrow text-muted">
+					STATE{#if run.stateUpdatedAt}<span class="ml-2 font-normal tracking-normal normal-case">
+							updated {ago(run.stateUpdatedAt)}
+						</span>{/if}
+				</h2>
+				{#if stateEntries.length}
+					<dl class="mt-3 grid grid-cols-kv gap-x-4 gap-y-1.5 text-support">
+						{#each stateEntries as [k, v] (k)}<dt class="text-muted">{fieldLabel(k)}</dt>
+							<dd class="break-words">{show(v)}</dd>{/each}
+					</dl>
+				{:else}
+					<p class="mt-3 text-support text-muted">This run has published no state.</p>
+				{/if}
+			</section>
+
+			{#if children.length}
+				<section
+					class="rounded-container border border-hairline p-5"
+					aria-labelledby="run-children"
+					data-testid="run-children"
+				>
+					<h2 id="run-children" class="text-micro font-semibold tracking-eyebrow text-muted">
+						RUNS IT STARTED · {children.length}
+					</h2>
+					<ul class="mt-2 text-support">
+						{#each children as c (c.id)}
+							{@const l = runStatusLabel(c.status)}
+							<li class="flex items-center gap-3 border-t border-row py-1.5 first:border-t-0">
+								<a class="inline-flex min-h-7 items-center mono link" href="/runs/{c.id}">{c.id}</a>
+								<span class="min-w-0 flex-1 truncate">{c.workflowName}</span>
+								<Status tone={l.tone} text={c.statusText || l.text} />
+							</li>
+						{/each}
+					</ul>
+				</section>
+			{/if}
+
+			{#if run.guestOutput}
+				<section
+					class="rounded-container border border-hairline p-5 lg:col-span-2"
+					aria-labelledby="run-log"
+				>
+					<details data-testid="run-log">
+						<summary
+							id="run-log"
+							class="inline-flex min-h-7 cursor-pointer items-center text-micro font-semibold tracking-eyebrow text-muted"
+						>
+							WHAT THE RUN PRINTED
+						</summary>
+						<!-- Scrollable content must be reachable by keyboard (WCAG scrollable-region-focusable). -->
+						<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+						<pre
+							tabindex="0"
+							role="region"
+							aria-label="What the run printed"
+							class="mt-3 max-h-65 overflow-auto rounded-control bg-tint p-3 mono">{run.guestOutput}</pre>
+					</details>
+				</section>
+			{/if}
+		</div>
+	</div>
+
+	<Dialog
+		open={confirming !== null}
+		onclose={() => (confirming = null)}
+		title={confirming === 'pause'
+			? 'Pause this run?'
+			: confirming === 'stop'
+				? 'Stop this run?'
+				: confirming === 'restart'
+					? 'Start it again?'
+					: 'Run again from the start?'}
+	>
+		<p class="mt-3 text-body text-secondary" data-testid="confirm-text">
+			{#if confirming === 'pause'}
+				It stops before its next step and keeps everything it has done. Resume carries on from
+				there.
+			{:else if confirming === 'stop' && waitingTurn}
+				It leaves the line for {recordLabel} and never starts. The runs behind it move up.
+			{:else if confirming === 'stop'}
+				Steps that already ran are not undone, and a stopped run cannot be resumed.
+			{:else if confirming === 'restart'}
+				A new run starts with the same data, for {recordLabel}. If {recordLabel} is still in use, it is
+				turned away again.
+			{:else}
+				Every step runs again, including steps that send messages, write to other apps or move
+				money. The new run starts with the same data.
+			{/if}
+		</p>
+		<div class="mt-6 flex justify-end gap-2">
+			<Button variant="text" onclick={() => (confirming = null)}>Cancel</Button>
+			{#if confirming === 'pause'}
+				<Button variant="primary" onclick={() => act('pause')} testid="confirm">Pause</Button>
+			{:else if confirming === 'stop'}
+				<Button variant="primary" onclick={() => act('stop')} testid="confirm">Stop the run</Button>
+			{:else if confirming === 'restart'}
+				<Button variant="primary" onclick={again} testid="confirm">Start it again</Button>
+			{:else}
+				<Button variant="primary" onclick={again} testid="confirm">Run it again</Button>
+			{/if}
+		</div>
+	</Dialog>
+{/if}

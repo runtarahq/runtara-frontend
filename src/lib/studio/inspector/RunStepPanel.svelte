@@ -1,0 +1,197 @@
+<script lang="ts">
+	// The panel in A run (spec 15, "A run on the canvas"): read-only. What the step got and what
+	// it returned in this run, its status and time, and Open run to the run's own page (10).
+	import type { RunDetail, RunStep } from '#lib/api/types.js';
+	import Button from '#lib/ui/Button.svelte';
+	import Status from '#lib/ui/Status.svelte';
+	import {
+		errorLine,
+		NOTHING_RECORDED,
+		runName,
+		runStatusWords,
+		runTook,
+		stepOutputs,
+		stepStatusWords,
+		valueRows
+	} from '../run-words';
+	import type { FlowGraphView, FlowNode } from '../types';
+	import { durationWords, stepName } from '../words';
+
+	let {
+		flowGraph,
+		node,
+		runId,
+		run = null,
+		runStep,
+		reached = true,
+		onReplay
+	}: {
+		flowGraph: FlowGraphView;
+		node: FlowNode | null;
+		runId: string;
+		run?: RunDetail | null;
+		runStep?: RunStep;
+		/** False when the run did not reach this step. */
+		reached?: boolean;
+		onReplay?: () => void;
+	} = $props();
+
+	const openRunHref = $derived(`/runs/${encodeURIComponent(runId)}`);
+	const isStart = $derived(node?.kind === 'Start');
+	const isFinish = $derived(node?.kind === 'Finish');
+
+	const heading = $derived.by(() => {
+		if (!node || isStart) return flowGraph.workflowName || 'This run';
+		return stepName(node);
+	});
+
+	const runLabel = $derived(run ? runStatusWords(run.status) : null);
+
+	/** The dot and the words under the heading. */
+	const status = $derived.by(() => {
+		if (runStep) {
+			const label = stepStatusWords(runStep.status);
+			const took =
+				runStep.durationMs !== null && runStep.durationMs !== undefined
+					? ` · ${durationWords(runStep.durationMs)}`
+					: '';
+			return { tone: label.tone, text: `${label.text}${took} · in this run` };
+		}
+		if (!node || isStart || isFinish) {
+			if (!run || !runLabel) return null;
+			if (isFinish && !reached) return { tone: 'muted' as const, text: 'Not reached in this run' };
+			const took = runTook(run);
+			return {
+				tone: runLabel.tone,
+				text: `${runLabel.text}${took ? ` · ${took}` : ''} · ${runName(run)}`
+			};
+		}
+		if (!reached) return { tone: 'muted' as const, text: 'Not reached in this run' };
+		return null;
+	});
+
+	const error = $derived(runStep?.status === 'failed' ? errorLine(runStep.error, 400) : '');
+
+	function startInputs(r: RunDetail | null): unknown {
+		const inputs = r?.inputs;
+		if (inputs && typeof inputs === 'object' && !Array.isArray(inputs) && 'data' in inputs) {
+			return inputs.data;
+		}
+		return inputs;
+	}
+
+	const got = $derived.by(() => {
+		if (runStep) return valueRows(runStep.inputs);
+		if (!node || isStart) return valueRows(startInputs(run));
+		return [];
+	});
+	const returned = $derived.by(() => {
+		if (runStep) return valueRows(stepOutputs(runStep));
+		if (!node || isFinish) return reached ? valueRows(run?.outputs) : [];
+		return [];
+	});
+	const showGot = $derived(Boolean(runStep) || !node || isStart);
+	const showReturned = $derived(Boolean(runStep) || !node || (isFinish && reached));
+
+	let copied = $state(false);
+	async function copyRunId() {
+		try {
+			await navigator.clipboard.writeText(runId);
+			copied = true;
+			setTimeout(() => (copied = false), 1500);
+		} catch {
+			copied = false;
+		}
+	}
+</script>
+
+{#snippet rows(list: { key: string; value: string }[], testid: string)}
+	{#if list.length === 0}
+		<p class="mt-1 text-support text-secondary" data-testid={testid}>{NOTHING_RECORDED}.</p>
+	{:else}
+		<dl class="mt-1 space-y-1" data-testid={testid}>
+			{#each list as r, i (`${r.key}:${i}`)}
+				<div class="flex gap-3 text-support">
+					{#if r.key}<dt class="w-28 shrink-0 truncate text-secondary" title={r.key}>
+							{r.key}
+						</dt>{/if}
+					<dd class="min-w-0 flex-1 mono text-meta break-words text-ink">{r.value}</dd>
+				</div>
+			{/each}
+		</dl>
+	{/if}
+{/snippet}
+
+<div class="flex min-h-0 flex-1 flex-col" data-testid="inspector-run-panel">
+	<header class="border-b border-hairline px-4 py-3" data-testid="inspector-heading">
+		<h2 class="truncate text-lead font-semibold text-ink" title={heading}>{heading}</h2>
+		{#if status}
+			<p class="mt-0.5 text-support" data-testid="inspector-run-line">
+				<Status tone={status.tone} text={status.text} />
+			</p>
+		{/if}
+		{#if error}
+			<p class="mt-1 text-support text-failed-text" role="status" data-testid="inspector-run-error">
+				{error}
+			</p>
+		{/if}
+	</header>
+
+	<div class="min-h-0 flex-1 overflow-y-auto">
+		{#if node && !isStart && !isFinish && !runStep}
+			<section class="border-b border-hairline px-4 py-3">
+				<p class="text-support text-secondary" data-testid="inspector-run-not-reached">
+					{reached
+						? 'This run recorded nothing for this step.'
+						: 'This run did not reach this step.'}
+				</p>
+			</section>
+		{/if}
+
+		{#if showGot}
+			<section class="border-b border-hairline px-4 py-3" aria-label="What it got">
+				<h3 class="text-meta font-medium text-muted">What it got</h3>
+				{@render rows(got, 'inspector-run-got')}
+			</section>
+		{/if}
+
+		{#if showReturned}
+			<section class="border-b border-hairline px-4 py-3" aria-label="What it returned">
+				<h3 class="text-meta font-medium text-muted">What it returned</h3>
+				{@render rows(returned, 'inspector-run-returned')}
+			</section>
+		{/if}
+
+		<section class="flex flex-col items-start gap-2 px-4 py-3">
+			<Button href={openRunHref} testid="inspector-open-run">Open run ↗</Button>
+			{#if runStep && onReplay}
+				<button
+					type="button"
+					data-testid="inspector-replay-step"
+					class="text-support text-link hover:text-link-hover"
+					onclick={onReplay}
+				>
+					Try again with this run's values
+				</button>
+			{/if}
+			{#if !node}
+				<p class="flex items-center gap-2 text-meta text-muted" data-testid="inspector-run-id">
+					<span>Run ID</span>
+					<span class="mono text-secondary">{runId}</span>
+					<button
+						type="button"
+						class="text-link hover:text-link-hover"
+						onclick={() => void copyRunId()}
+					>
+						{copied ? 'Copied' : 'Copy'}
+					</button>
+				</p>
+			{/if}
+			<p class="text-meta text-muted">
+				{node
+					? 'Switch to Steps to edit this step.'
+					: 'Select a step to see what it got and returned.'}
+			</p>
+		</section>
+	</div>
+</div>

@@ -1,0 +1,170 @@
+import { describe, expect, it } from 'vitest';
+import type { FlowEdge, FlowNode, FlowNodeDetail } from '../types';
+import {
+	branchPillWords,
+	cardName,
+	cardSettings,
+	catchWords,
+	conditionWords,
+	finishReturnsWords,
+	mapLiteralKeys,
+	startsWithWords
+} from './card-words';
+import { dataFlowArc, dataFlowFieldWords } from './edges/dataflow-path';
+
+const span = { start: 0, end: 0, startLine: 1, startCol: 1, endLine: 1, endCol: 1 };
+const node = (
+	id: string,
+	kind: FlowNode['kind'],
+	detail: FlowNodeDetail,
+	label = id
+): FlowNode => ({ id, kind, label, span, detail });
+const edge = (slot: string, label?: string): FlowEdge => ({
+	id: `e-${slot}`,
+	from: 'b',
+	to: 'x',
+	kind: 'branch',
+	label,
+	insertAnchor: { kind: 'intoSlot', containerNodeId: 'b', slot }
+});
+
+describe('card words (rule 2: settings by a fixed rule, never code)', () => {
+	it('puts simple conditions in words and names anything else for what it is', () => {
+		expect(conditionWords('(= (:category err) "transient")')).toBe('category is transient');
+		expect(conditionWords('(>= (:amount data) 1000)')).toBe('amount is at least 1000');
+		expect(conditionWords('(< idx 2)')).toBe('idx is less than 2');
+		expect(conditionWords('low-stock')).toBe('low-stock is true');
+		expect(conditionWords('(some-fn (:a x) [1 2])')).toBeNull();
+		expect(catchWords('(= (:category err) "transient")', false, 1)).toBe(
+			'If it fails · when category is transient'
+		);
+		expect(catchWords('(re-find #"x" (:message err))', false, 1)).toBe(
+			'If it fails · when a condition holds'
+		);
+		expect(catchWords(undefined, true, 0)).toBe('If it fails');
+		expect(catchWords(undefined, true, 2)).toBe('If it fails · otherwise');
+	});
+
+	it('names the ways: Yes / No, numbered conditions, route values, Otherwise', () => {
+		const iff = node(
+			'if:1',
+			'If',
+			{ kind: 'if', condExpr: 'low-stock', hasElse: true },
+			'If low-stock'
+		);
+		expect(branchPillWords(edge('then', 'true'), iff)).toBe('Yes');
+		expect(branchPillWords(edge('else', 'false'), iff)).toBe('No');
+		const cond = node('tier', 'Cond', {
+			kind: 'cond',
+			arms: [{ testExpr: '(>= (:amount data) 1000)' }, { testExpr: '(pos? x)' }],
+			hasElse: true
+		});
+		expect(branchPillWords(edge('arm:0', '(>= (:amount data) 1000)'), cond)).toBe(
+			'1 · when amount is at least 1000'
+		);
+		expect(branchPillWords(edge('arm:1', '(pos? x)'), cond)).toBe('2 · when a condition holds');
+		expect(branchPillWords(edge('else', 'else'), cond)).toBe('Otherwise');
+		const cas = node('c', 'Case', {
+			kind: 'case',
+			scrutineeExpr: '(:mode data)',
+			arms: [{ matchValue: 'fast' }, { matchValue: 2 }],
+			hasElse: true
+		});
+		expect(branchPillWords(edge('arm:0', '"fast"'), cas)).toBe('fast');
+		expect(branchPillWords(edge('arm:1', '2'), cas)).toBe('2');
+		expect(branchPillWords(edge('else', 'else'), cas)).toBe('Otherwise');
+	});
+
+	it('names cards by what the author wrote, never by namespace or generated label', () => {
+		expect(
+			cardName(
+				node('log-stock-check', 'Log', {
+					kind: 'log',
+					level: 'info',
+					message: '"x"',
+					breakpoint: false
+				})
+			)
+		).toBe('Log stock check');
+		expect(
+			cardName(node('start', 'Start', { kind: 'start', dataParam: 'data' }, 'workflow.main'))
+		).toBe('Starts');
+		expect(
+			cardName(node('finish', 'Finish', { kind: 'finish', returnExpr: 'nil' }, 'Output'))
+		).toBe('Done');
+		expect(
+			cardName(
+				node('if:1', 'If', { kind: 'if', condExpr: 'low-stock', hasElse: true }, 'If low-stock')
+			)
+		).toBe('Yes / no');
+	});
+
+	it('writes settings lines without code', () => {
+		const log = (message: string) =>
+			node('l', 'Log', { kind: 'log', level: 'info', message, breakpoint: false });
+		expect(cardSettings(log('"Order received"'))).toBe('Info · Order received');
+		expect(cardSettings(log('(str "SKU " (:sku data))'))).toBe('Info · Writes to the log');
+		expect(
+			cardSettings(
+				node('w', 'WaitForSignal', {
+					kind: 'waitForSignal',
+					timeoutMs: '60000',
+					responseSchema: { approved: { type: 'boolean' } },
+					breakpoint: false
+				})
+			)
+		).toBe('Waits for approved · up to 1 minute');
+		expect(
+			cardSettings(node('d', 'Delay', { kind: 'delay', durationMs: '300000', breakpoint: false }))
+		).toBe('Waits 5 minutes');
+		expect(
+			cardSettings(
+				node('e', 'Error', {
+					kind: 'error',
+					category: 'permanent',
+					code: 'FATAL',
+					message: '"Fatal thing"',
+					breakpoint: false
+				})
+			)
+		).toBe('FATAL · Fatal thing');
+		expect(
+			cardSettings(
+				node('s', 'Split', {
+					kind: 'split',
+					syntax: 'wfSplit',
+					itemVar: 'item',
+					collectionExpr: '(:items data)',
+					parallelism: '2',
+					breakpoint: false
+				})
+			)
+		).toBe('Each item of items · 2 at once');
+	});
+
+	it('says what Done returns from the return map, and what Starts takes', () => {
+		expect(mapLiteralKeys('{:sku (:sku data)\n :status "ok" "str-key" {:a 1}}')).toEqual([
+			'sku',
+			'status',
+			'str-key'
+		]);
+		const fin = (returnExpr: string) =>
+			node('finish', 'Finish', { kind: 'finish', returnExpr }, 'Output');
+		expect(finishReturnsWords(fin('{:sku (:sku data) :status "ok"}'))).toBe('returns sku, status');
+		expect(finishReturnsWords(fin('nil'))).toBe('returns nothing');
+		expect(finishReturnsWords(fin('nil'), ['total'])).toBe('returns total');
+		expect(finishReturnsWords(fin('result'))).toBe('returns a value');
+		expect(startsWithWords(['sku', 'qty'])).toBe('with sku, qty');
+		expect(startsWithWords([])).toBe('');
+	});
+});
+
+describe('data-flow arcs', () => {
+	it('stay left of both cards (notes sit on the right) and label the field', () => {
+		const arc = dataFlowArc(100, 20, 100, 400, 0);
+		expect(arc.labelX).toBeLessThan(100);
+		expect(arc.path).toMatch(/^M 100 20 C 60 20, 60 400, 100 400$/);
+		expect(dataFlowFieldWords({ binding: 'data', paths: [['sku']] })).toBe('sku');
+		expect(dataFlowFieldWords({ binding: 'order-total' })).toBe('order-total');
+	});
+});

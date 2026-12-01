@@ -1,0 +1,510 @@
+<script lang="ts">
+	import { untrack } from 'svelte';
+	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
+	import { core } from '#lib/api/client.js';
+	import type {
+		ExecutionSummary,
+		Page,
+		RunFilter,
+		RunQuery,
+		RunRange,
+		RunSummary,
+		Scope
+	} from '#lib/api/types.js';
+	import { app, spaceTree } from '#lib/app/app.svelte.js';
+	import {
+		applyRun,
+		customRange,
+		matchesQuery,
+		noMatches,
+		rangeBounds,
+		runHref
+	} from '#lib/domain/activity.js';
+	import { clockSeconds, duration } from '#lib/domain/format.js';
+	import { runStatusLabel } from '#lib/domain/status.js';
+	import { topics } from '#lib/domain/topics.js';
+	import { REFETCH, useLive } from '#lib/live/use-live.svelte.js';
+	import Figure from '#lib/ui/Figure.svelte';
+	import LoadError from '#lib/ui/LoadError.svelte';
+	import Segmented from '#lib/ui/Segmented.svelte';
+	import Status from '#lib/ui/Status.svelte';
+	import LabelStatus from '#lib/run/LabelStatus.svelte';
+	import {
+		isWaitingTurn,
+		keepForShow,
+		serverShow,
+		turnedAway,
+		turnedAwayReason,
+		waitingLine,
+		type ActivityShow,
+		type LabelledRun
+	} from '#lib/run/run-label.js';
+
+	// Every run in a scope, newest first (09). Filters live in the URL, so a filtered view is a link.
+	let { scope }: { scope: Scope } = $props();
+	const tree = $derived(spaceTree());
+	const space = $derived(tree.get(scope.spaceId)!);
+	const cut = $derived(scope.cut ? tree.get(scope.cut) : null);
+	const tz = $derived(app.workspace?.timeZone);
+
+	const params = $derived(page.url.searchParams);
+	const SHOWS: ActivityShow[] = [
+		'all',
+		'failed',
+		'turned_away',
+		'waiting',
+		'running',
+		'finished',
+		'stopped'
+	];
+	const RANGES: RunRange[] = ['today', 'yesterday', '7d', 'custom'];
+	const show = $derived<ActivityShow>(SHOWS.find((x) => x === params.get('show')) ?? 'all');
+	const range = $derived<RunRange>(RANGES.find((x) => x === params.get('range')) ?? 'today');
+	const search = $derived(params.get('q') ?? '');
+	const workflowId = $derived(params.get('workflow') ?? '');
+	const runLabel = $derived(params.get('label') ?? '');
+	const from = $derived(params.get('from') ?? '');
+	const to = $derived(params.get('to') ?? '');
+	let size = $state(50);
+	// What is typed, kept in step with the URL without overwriting in-flight typing.
+	let searchText = $state(untrack(() => search));
+	let lastUrlSearch = untrack(() => search);
+
+	// Changes made in quick succession build on each other, not on a URL still being replaced.
+	let pendingHref: string | null = null;
+	function setParams(next: Record<string, string | null>) {
+		const u = new URL(pendingHref ?? page.url.href);
+		for (const [k, v] of Object.entries(next)) {
+			if (
+				v === null ||
+				v === '' ||
+				(k === 'show' && v === 'all') ||
+				(k === 'range' && v === 'today')
+			)
+				u.searchParams.delete(k);
+			else u.searchParams.set(k, v);
+		}
+		size = 50;
+		const href = u.href;
+		pendingHref = href;
+		void goto(u, { replace: true, reset: false }).finally(() => {
+			if (pendingHref === href) pendingHref = null;
+		});
+	}
+	$effect(() => {
+		if (search !== lastUrlSearch) {
+			const prev = lastUrlSearch;
+			lastUrlSearch = search;
+			if (searchText.trim() === prev.trim()) searchText = search;
+		}
+	});
+	$effect(() => {
+		const v = searchText;
+		if (v.trim() === search.trim()) return;
+		const t = setTimeout(() => {
+			const nextQ = v.trim() || null;
+			lastUrlSearch = nextQ ?? '';
+			setParams({ q: nextQ });
+		}, 250);
+		return () => clearTimeout(t);
+	});
+
+	const query = $derived<RunQuery>({
+		spaceId: scope.spaceId,
+		cut: scope.cut,
+		range,
+		search: search || undefined,
+		workflowId: workflowId || undefined,
+		runLabel: runLabel || undefined,
+		...(range === 'custom' ? customRange(from, to, tz) : {})
+	});
+	const filtered = $derived(
+		!!(search || workflowId || runLabel || show !== 'all' || range !== 'today')
+	);
+
+	// The workflows in scope, for the workflow filter.
+	let workflows = $state<{ id: string; name: string }[]>([]);
+	$effect(() => {
+		void core
+			.workflows({ spaceId: scope.spaceId, cut: scope.cut, deep: true, sort: 'name', size: 200 })
+			.then((r) => (workflows = r.data.content.map((w) => ({ id: w.id, name: w.name }))))
+			.catch(() => (workflows = []));
+	});
+
+	const runs = useLive<Page<RunSummary>>(() => {
+		const q = query;
+		const sh: RunFilter = serverShow(show);
+		const n = size;
+		const liveBounds = rangeBounds(range, from, to, tz);
+		return {
+			topics: [topics.activity(scope)],
+			load: () => core.runs({ ...q, show: sh, size: n }),
+			apply: (d, e) => {
+				if (e.type !== 'run.started' && e.type !== 'run.changed') return d;
+				if (q.range === 'yesterday') return d;
+				const run = e.data.run;
+				const known = d.content.some((x) => x.id === run.id);
+				if (!known && !matchesQuery(run, { ...q, ...liveBounds, show: sh })) return d;
+				const content = applyRun(d.content, run, sh, e.type === 'run.started');
+				const added = content.length - d.content.length;
+				return {
+					...d,
+					content,
+					totalElements: d.totalElements + added,
+					numberOfElements: content.length
+				};
+			}
+		};
+	});
+
+	function openRow(e: MouseEvent, href: string) {
+		if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+		if ((e.target as HTMLElement | null)?.closest('a, button, input, select, textarea')) return;
+		if (window.getSelection()?.toString()) return;
+		void goto(href);
+	}
+	const summary = useLive<ExecutionSummary>(() => {
+		const q = query;
+		return {
+			topics: [topics.activity(scope)],
+			load: () => core.runSummary(q),
+			apply: () => REFETCH
+		};
+	});
+
+	let copied = $state<string | null>(null);
+	async function copyId(id: string) {
+		try {
+			await navigator.clipboard.writeText(id);
+			copied = id;
+			setTimeout(() => (copied = copied === id ? null : copied), 1500);
+		} catch {
+			copied = null;
+		}
+	}
+	const runsLabel = $derived(
+		range === 'today'
+			? 'Runs today'
+			: range === 'yesterday'
+				? 'Runs yesterday'
+				: range === '7d'
+					? 'Runs in 7 days'
+					: 'Runs in these dates'
+	);
+
+	const line = $derived(
+		cut
+			? `Every run tagged ${space.name} and ${cut.name}.`
+			: `Every run in ${space.name} and the spaces inside it.`
+	);
+	const s = $derived(summary.data);
+	const list = $derived(runs.data);
+	/** The rows this view shows: turned-away runs are not failures, so Failed leaves them out. */
+	const rows = $derived<LabelledRun[]>(
+		(list?.content ?? []).filter((r) => keepForShow(r as LabelledRun, show))
+	);
+
+	// What a waiting or turned-away row is about, looked up once per run and kept.
+	let holders = $state<Record<string, RunSummary | null>>({});
+	let usedOn = $state<Record<string, string | null>>({});
+	$effect(() => {
+		for (const r of rows) {
+			const holder = isWaitingTurn(r) ? r.waitingFor?.holder : null;
+			if (holder && !(holder in untrack(() => holders))) {
+				holders = { ...untrack(() => holders), [holder]: null };
+				void core
+					.run(holder)
+					.then((res) => (holders = { ...holders, [holder]: res.data }))
+					.catch(() => {});
+			}
+			const away = turnedAway(r);
+			const key = away?.why === 'used' ? `${r.workflowId}\u0000${away.label}` : null;
+			if (away && key && !(key in untrack(() => usedOn))) {
+				usedOn = { ...untrack(() => usedOn), [key]: null };
+				void core
+					.runs({
+						workflowId: r.workflowId,
+						runLabel: away.label,
+						show: 'finished',
+						range: 'custom',
+						size: 1
+					})
+					.then((res) => (usedOn = { ...usedOn, [key]: res.data.content[0]?.startedAt ?? null }))
+					.catch(() => {});
+			}
+		}
+	});
+	function awayReason(r: LabelledRun): string | null {
+		const away = turnedAway(r);
+		if (!away) return null;
+		return turnedAwayReason(away, usedOn[`${r.workflowId}\u0000${away.label}`] ?? null, tz);
+	}
+	function waitLine(r: LabelledRun): string {
+		const holder = r.waitingFor?.holder;
+		return waitingLine(holder ? (holders[holder] ?? null) : null, r.waitingFor?.ahead ?? 0, tz);
+	}
+</script>
+
+<div class="mx-auto max-w-page px-4 pt-8 pb-16 sm:px-8">
+	<div class="flex flex-wrap items-start justify-between gap-6">
+		<div>
+			<h1 class="page-heading">Activity</h1>
+			<p class="mt-2 text-secondary">{line}</p>
+		</div>
+		{#if s}
+			<section
+				aria-label="Runs"
+				class="grid grid-cols-2 gap-x-8 gap-y-4 sm:flex sm:flex-wrap"
+				data-testid="activity-numbers"
+			>
+				<Figure label={runsLabel} value={s.total} testid="a-runs" />
+				<Figure label="Failed" value={s.byDisplayStatus.failed} tone="failed" testid="a-failed" />
+				<Figure
+					label="Waiting"
+					value={s.byDisplayStatus.waiting}
+					tone="waiting"
+					testid="a-waiting"
+				/>
+				<Figure
+					label="Running now"
+					value={s.byDisplayStatus.running + s.byDisplayStatus.retrying}
+					tone="running"
+					testid="a-running"
+				/>
+			</section>
+		{/if}
+	</div>
+
+	<div class="mt-6 flex flex-wrap items-center gap-3" data-testid="activity-filters">
+		<!-- Seven statuses do not fit a phone's width: the control scrolls, the page does not. -->
+		<div class="max-w-full overflow-x-auto" data-testid="show-filter">
+			<Segmented
+				label="Show"
+				value={show}
+				onchange={(v: ActivityShow) => setParams({ show: v })}
+				options={[
+					{ value: 'all', label: 'All' },
+					{ value: 'failed', label: 'Failed' },
+					{ value: 'turned_away', label: 'Turned away' },
+					{ value: 'waiting', label: 'Waiting' },
+					{ value: 'running', label: 'Running' },
+					{ value: 'finished', label: 'Finished' },
+					{ value: 'stopped', label: 'Stopped' }
+				]}
+			/>
+		</div>
+		<select
+			class="h-8 w-full rounded-control border border-hairline bg-white px-2.5 text-support sm:w-auto"
+			value={range}
+			onchange={(e) =>
+				setParams({
+					range: e.currentTarget.value,
+					...(e.currentTarget.value === 'custom' ? {} : { from: null, to: null })
+				})}
+			aria-label="Time range"
+			data-testid="range"
+		>
+			<option value="today">Today</option>
+			<option value="yesterday">Yesterday</option>
+			<option value="7d">Last 7 days</option>
+			<option value="custom">Custom dates</option>
+		</select>
+		{#if range === 'custom'}
+			<label class="flex items-center gap-1.5 text-support text-secondary">
+				From
+				<input
+					type="date"
+					class="h-8 rounded-control border border-hairline px-2"
+					value={from}
+					onchange={(e) => setParams({ from: e.currentTarget.value })}
+					data-testid="from"
+				/>
+			</label>
+			<label class="flex items-center gap-1.5 text-support text-secondary">
+				To
+				<input
+					type="date"
+					class="h-8 rounded-control border border-hairline px-2"
+					value={to}
+					onchange={(e) => setParams({ to: e.currentTarget.value })}
+					data-testid="to"
+				/>
+			</label>
+		{/if}
+		<select
+			class="h-8 w-full rounded-control border border-hairline bg-white px-2.5 text-support sm:w-auto sm:max-w-60"
+			value={workflowId}
+			onchange={(e) => setParams({ workflow: e.currentTarget.value || null })}
+			aria-label="Workflow"
+			data-testid="workflow-filter"
+		>
+			<option value="">All workflows</option>
+			{#each workflows as w (w.id)}<option value={w.id}>{w.name}</option>{/each}
+		</select>
+		<input
+			class="h-8 w-full rounded-control border border-hairline px-3 text-support focus:border-border-focus sm:w-60"
+			placeholder="Search label, workflow or run id"
+			aria-label="Search runs"
+			bind:value={searchText}
+			data-testid="run-search"
+		/>
+		{#if runLabel}
+			<span
+				class="inline-flex h-8 max-w-full items-center gap-1.5 rounded-full border border-hairline px-3 text-support"
+				data-testid="label-filter"
+			>
+				<span class="min-w-0 truncate">Label: {runLabel}</span>
+				<button
+					type="button"
+					class="inline-flex size-7 shrink-0 items-center justify-center rounded-full text-muted hover:text-ink"
+					aria-label="Clear the label filter"
+					onclick={() => setParams({ label: null })}
+				>
+					<span aria-hidden="true">×</span>
+				</button>
+			</span>
+		{/if}
+	</div>
+
+	{#if runs.error && !runs.data}
+		<LoadError what="Activity" onretry={() => void runs.refresh()} />
+	{/if}
+	{#if list}
+		{#if rows.length === 0 && (list.totalElements === 0 || list.totalElements <= list.content.length)}
+			<p class="mt-10 text-secondary" data-testid="activity-empty">
+				{!filtered && (s?.total ?? 0) === 0
+					? 'No runs yet. A run appears here the moment something starts a workflow.'
+					: noMatches(range)}
+			</p>
+		{:else}
+			<!-- Scrollable table must be reachable by keyboard (WCAG scrollable-region-focusable). -->
+			<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+			<div
+				class="relative mt-4 overflow-x-auto rounded-container border border-hairline"
+				tabindex="0"
+				role="region"
+				aria-label="Activity"
+			>
+				<table class="w-full min-w-225 text-support" data-testid="activity-table">
+					<thead class="bg-tint text-left text-meta text-muted">
+						<tr>
+							<th class="py-2 pl-4 font-medium">Time</th>
+							<th class="font-medium">Workflow</th>
+							<th class="font-medium">Lives in</th>
+							<th class="font-medium">Started by</th>
+							<th class="pr-6 text-right font-medium">Took</th>
+							<th class="pr-4 font-medium">Status</th>
+							<th class="pr-4"><span class="sr-only">Run id</span></th>
+						</tr>
+					</thead>
+					<tbody>
+						{#each rows as r (r.id)}
+							{@const label = runStatusLabel(r.status)}
+							{@const reason = awayReason(r)}
+							{@const waits = isWaitingTurn(r)}
+							<tr
+								class="cursor-pointer border-t border-row align-top hover:bg-tint sm:align-middle {reason !==
+								null
+									? 'text-muted'
+									: ''}"
+								data-testid="run-row"
+								data-run={r.id}
+								data-status={r.status}
+								data-turned-away={reason !== null ? '' : undefined}
+								data-waiting-turn={waits ? '' : undefined}
+								onclick={(e) => openRow(e, runHref(r))}
+							>
+								<td class="py-2.5 pr-4 pl-4 mono text-secondary">
+									<a
+										href={runHref(r)}
+										class="inline-flex min-h-7 items-center hover:underline"
+										aria-label="Open {r.workflowName} at {clockSeconds(r.startedAt, tz)}"
+									>
+										{clockSeconds(r.startedAt, tz)}
+									</a>
+								</td>
+								<td class="max-w-70 pr-4">
+									<span class="font-medium break-words">{r.workflowName}</span>
+									{#if r.runLabel}
+										<button
+											type="button"
+											class="ml-1.5 inline-flex min-h-7 items-center text-left mono text-meta break-words text-muted hover:text-ink"
+											title="The record's key. Show only runs with this label."
+											onclick={() => setParams({ label: r.runLabel ?? null })}
+											data-testid="run-label"
+										>
+											{r.runLabel}
+										</button>
+									{/if}
+									<!-- On phones the status column is off to the side: say it under the name. -->
+									<div class="mt-0.5 sm:hidden" aria-hidden="true">
+										{#if reason !== null}
+											<LabelStatus kind="turned-away" />
+										{:else if waits}
+											<LabelStatus kind="waiting-turn" />
+										{:else}
+											<Status
+												tone={label.tone}
+												text={r.status === 'failed' ? label.text : r.statusText || label.text}
+											/>
+										{/if}
+									</div>
+								</td>
+								<td class="max-w-50 truncate pr-4 text-secondary">{r.spacePath}</td>
+								<td class="max-w-55 truncate pr-4 text-secondary">{r.startedBy}</td>
+								<td class="pr-6 text-right whitespace-nowrap text-secondary tabular-nums">
+									{r.status === 'running' ||
+									r.status === 'retrying' ||
+									r.status === 'waiting' ||
+									waits ||
+									reason !== null
+										? '—'
+										: duration(r.durationMs)}
+								</td>
+								<td class="py-1.5 pr-4" data-testid="run-status">
+									{#if reason !== null}
+										<LabelStatus kind="turned-away" />
+										<div class="mt-0.5 text-meta text-muted" data-testid="turned-away-reason">
+											{reason}
+										</div>
+									{:else if waits}
+										<LabelStatus kind="waiting-turn" />
+										<div class="mt-0.5 text-meta text-waiting-text" data-testid="waiting-line">
+											{waitLine(r)}
+										</div>
+									{:else}
+										<Status
+											tone={label.tone}
+											text={r.status === 'failed' ? label.text : r.statusText || label.text}
+										/>
+									{/if}
+								</td>
+								<td class="pr-4 text-right">
+									<button
+										type="button"
+										class="inline-flex min-h-7 items-center text-meta text-muted hover:text-ink"
+										aria-label="Copy id {r.id}"
+										onclick={() => void copyId(r.id)}
+										data-testid="copy-run-id"
+									>
+										{copied === r.id ? 'Copied' : 'Copy id'}
+									</button>
+								</td>
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			</div>
+			{#if list.totalElements > list.content.length}
+				<button
+					type="button"
+					class="mt-3 inline-flex min-h-8 items-center text-support text-secondary hover:text-ink"
+					onclick={() => (size += 50)}
+				>
+					Show more
+				</button>
+			{/if}
+		{/if}
+	{/if}
+</div>
