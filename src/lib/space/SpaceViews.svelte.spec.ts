@@ -265,6 +265,7 @@ describe('Space views (M2)', () => {
 		});
 
 		const screen = await render(WorkspaceOverview);
+		await expect.element(screen.getByTestId('loose-workflows')).not.toBeInTheDocument();
 		await screen.getByRole('radio', { name: /Needs attention · 0/i }).click();
 		await expect.element(screen.getByTestId('spaces-attention-empty')).toBeVisible();
 		await screen.getByRole('radio', { name: /All · 1/i }).click();
@@ -317,6 +318,50 @@ describe('Space views (M2)', () => {
 		await expect.element(cleanScreen.getByTestId('needs-attention')).toBeVisible();
 		await expect.element(cleanScreen.getByTestId('clean-connections')).toBeVisible();
 		await cleanScreen.unmount();
+	});
+
+	it('WorkspaceOverview lists workflows that are in no space beside the space cards', async () => {
+		vi.spyOn(onboarding, 'gettingStarted').mockResolvedValue({
+			data: { dismissed: true, items: [] },
+			cursor: '1'
+		});
+		vi.spyOn(core, 'overview').mockResolvedValue({
+			data: {
+				scope: { spaceId: 'sp_top' },
+				rollup: makeRollup('sp_top'),
+				children: [{ space: SPACES[1], subSpaceNames: [], rollup: makeRollup('sp_mkt') }],
+				attention: [],
+				workflows: [
+					{
+						id: 'wf_loose',
+						name: 'Loose workflow',
+						spaceId: 'sp_top',
+						spacePath: '',
+						tags: [],
+						shares: [],
+						owner: null,
+						start: null,
+						stepCount: 2,
+						needsConnection: null,
+						samplesReceived: 0,
+						lastRun: null,
+						latestFailedRunId: null,
+						status: { tone: 'muted', text: 'Live' },
+						needsAttention: false,
+						runsToday: 0,
+						updated: '2026-11-27T10:00:00Z'
+					}
+				],
+				connections: []
+			},
+			cursor: '2'
+		});
+		const screen = await render(WorkspaceOverview);
+		await expect
+			.element(screen.getByRole('heading', { name: 'Not in a space · 1' }))
+			.toBeVisible();
+		await expect.element(screen.getByText('Loose workflow')).toBeVisible();
+		await screen.unmount();
 	});
 
 	it('GettingStarted links ai_tool to /welcome?page=7, renders done item.detail, guards dismiss, and gates decide_next & invite (A6)', async () => {
