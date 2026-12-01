@@ -45,6 +45,19 @@
 	let companyDescription = $state(setup.company?.description ?? '');
 	let structure = $state<Structure | null>(setup.structure);
 	let suggestion = $state<OrganisationSuggestion | null>(null);
+	// The example is built from what is on the page now, so it never names a value
+	// that was removed or renamed.
+	const crossNote = $derived.by(() => {
+		if (!suggestion) return null;
+		const [a, b] = suggestion.dimensions;
+		if (!b) {
+			const n = suggestion.note;
+			return n ? `${n.charAt(0).toUpperCase()}${n.slice(1)}.`.replace(/\.\.$/, '.') : null;
+		}
+		const x = a?.values[0];
+		const y = b.values[0];
+		return x && y ? `You can look at ${x} in ${y}, or all of ${y}.` : null;
+	});
 	let adding = $state<Record<string, string>>({});
 	// The workspace's open invitations: each is sent at once, as Your team sends them.
 	let invitations = $state<Invitation[]>([]);
@@ -574,11 +587,8 @@
 						</div>
 					{/each}
 				</div>
-				{#if suggestion.note}<p
-						class="mt-4 text-support text-secondary"
-						data-testid="suggestion-note"
-					>
-						{suggestion.note.charAt(0).toUpperCase() + suggestion.note.slice(1)}.
+				{#if crossNote}<p class="mt-4 text-support text-secondary" data-testid="suggestion-note">
+						{crossNote}
 					</p>{/if}
 				{#if error}<p class="mt-3 text-support text-failed-text" role="alert">{error}</p>{/if}
 			{/if}
