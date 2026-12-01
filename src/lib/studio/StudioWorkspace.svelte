@@ -21,7 +21,7 @@
 	import ReplDrawer from './repl/ReplDrawer.svelte';
 	import { ReplSessionState } from './repl/repl.svelte';
 	import { RunOverlayController } from './repl/run-overlay.svelte';
-	import { session } from '#lib/app/session.svelte.js';
+	import { can, session } from '#lib/app/session.svelte.js';
 	import { changeCountWords } from './draft-diff';
 	import PublishDialog from './PublishDialog.svelte';
 	import { createStudioStore, LispStudioState, type StudioViewMode } from './studio.svelte';
@@ -196,6 +196,9 @@
 	// Test run's label: the record's key (16). Kept between runs, as the person typed it.
 	let runLabelDraft = $state('');
 	let runLabelError = $state<string | null>(null);
+	let runInputErrors = $state<Record<string, string>>({});
+	let runError = $state<string | null>(null);
+	const canRun = $derived(can('workflow:execute'));
 
 	let statusBanner = $state<string | null>(null);
 
@@ -499,6 +502,8 @@
 					: formatValueLiteralForClojure(seeded[k]);
 		}
 		runInputDrafts = drafts;
+		runInputErrors = {};
+		runError = null;
 		runDialogOpen = true;
 	}
 
@@ -560,18 +565,75 @@
 			return;
 		}
 		runLabelError = null;
+		runError = null;
 		const inputSchema = activeFlowGraph?.config.inputs ?? {};
+		// Each input is checked against what the workflow says it takes, before anything is sent.
+		const errors: Record<string, string> = {};
+		for (const [k, rawField] of Object.entries(inputSchema)) {
+			const problem = runInputProblem(runInputDrafts[k] ?? '', rawField);
+			if (problem) errors[k] = problem;
+		}
+		runInputErrors = errors;
+		if (Object.keys(errors).length) {
+			document.getElementById(`run-input-${Object.keys(errors)[0]}`)?.focus();
+			return;
+		}
 		const data: Record<string, unknown> = {};
 		for (const [k, rawField] of Object.entries(inputSchema)) {
-			const rec =
-				rawField && typeof rawField === 'object' && !Array.isArray(rawField)
-					? (rawField as Record<string, unknown>)
-					: {};
-			const typeName = typeof rec.type === 'string' ? rec.type : 'string';
-			data[k] = parseValueFromDraft(runInputDrafts[k] ?? '', typeName);
+			data[k] = parseValueFromDraft(runInputDrafts[k] ?? '', fieldOf(rawField).type ?? 'string');
+		}
+		// The dialog stays open, with what was typed, until the run has started.
+		const instanceId = await activeStore.run({ data, runLabel: labelled.runLabel });
+		if (!instanceId) {
+			runError = activeStore.lastError ?? 'The run could not be started.';
+			return;
 		}
 		runDialogOpen = false;
-		await executeWorkflowWithData(data, labelled.runLabel);
+		runModeOn = true;
+		onSelectRun?.(instanceId);
+		void loadRecentRuns();
+	}
+
+	function fieldOf(rawField: unknown): {
+		type?: string;
+		required?: boolean;
+		enum?: unknown[];
+	} {
+		return rawField && typeof rawField === 'object' && !Array.isArray(rawField)
+			? (rawField)
+			: {};
+	}
+
+	/** What is wrong with a typed input for its field, or null. */
+	function runInputProblem(raw: string, rawField: unknown): string | null {
+		const f = fieldOf(rawField);
+		const t = raw.trim();
+		if (!t) return f.required && f.type !== 'boolean' ? 'Required.' : null;
+		switch (f.type) {
+			case 'number':
+				return Number.isFinite(Number(t)) ? null : 'Enter a number.';
+			case 'integer':
+				return Number.isInteger(Number(t)) ? null : 'Enter a whole number.';
+			case 'array':
+			case 'object': {
+				let v: unknown;
+				try {
+					v = JSON.parse(t);
+				} catch {
+					return f.type === 'array'
+						? 'Enter a JSON list, e.g. [{"sku": "A-1", "qty": 2}].'
+						: 'Enter a JSON object, e.g. {"key": "value"}.';
+				}
+				if (f.type === 'array' && !Array.isArray(v)) return 'Enter a list: [ … ].';
+				if (f.type === 'object' && (v === null || typeof v !== 'object' || Array.isArray(v)))
+					return 'Enter an object: { … }.';
+				return null;
+			}
+			default:
+				if (Array.isArray(f.enum) && f.enum.length && !f.enum.map(String).includes(t))
+					return `Use one of: ${f.enum.map(String).join(', ')}.`;
+				return null;
+		}
 	}
 
 	function handleSplitterPointerDown(e: PointerEvent) {
@@ -820,14 +882,15 @@
 				onValidate={() => void handleValidate()}
 				onHelpers={() => (helpersOpen = !helpersOpen)}
 			/>
-			<Button
-				variant="secondary"
-				disabled={activeStore.running || activeStore.hasErrorDiagnostics}
-				aria-busy={activeStore.running}
-				onclick={handleRunClick}
-			>
-				{activeStore.running ? 'Starting…' : 'Test run'}
-			</Button>
+			{#if canRun}<Button
+					variant="secondary"
+					disabled={activeStore.running || activeStore.hasErrorDiagnostics}
+					aria-busy={activeStore.running}
+					onclick={handleRunClick}
+					testid="test-run"
+				>
+					{activeStore.running ? 'Starting…' : 'Test run'}
+				</Button>{/if}
 			<Button
 				variant="brand"
 				disabled={publishBlocked}
@@ -1160,42 +1223,71 @@
 							{inputLabel(key, rawField)}
 						</label>
 					{:else}
-						<label for={`run-input-${key}`} class="mb-1 block text-support font-medium text-ink">
-							{inputLabel(key, rawField)}
-						</label>
+						<div class="mb-1 flex items-baseline gap-1 text-support">
+							<label for={`run-input-${key}`} class="font-medium text-ink">
+								{inputLabel(key, rawField)}
+							</label>
+							{#if !fieldOf(rawField).required}<span class="text-muted">· optional</span>{/if}
+						</div>
 						{#if kind === 'json'}
 							<textarea
 								id={`run-input-${key}`}
 								rows="3"
 								value={runInputDrafts[key] ?? ''}
+								aria-invalid={runInputErrors[key] ? 'true' : undefined}
+								aria-describedby={runInputErrors[key] ? `run-input-${key}-error` : undefined}
 								oninput={(e) => {
 									runInputDrafts = { ...runInputDrafts, [key]: e.currentTarget.value };
+									if (runInputErrors[key]) runInputErrors = { ...runInputErrors, [key]: '' };
 								}}
-								class="w-full rounded-control border border-line bg-white px-2.5 py-1.5 mono text-meta text-ink"
-							></textarea>
+								class="w-full rounded-control border bg-white px-2.5 py-1.5 mono text-meta text-ink {runInputErrors[
+									key
+								]
+									? 'border-failed'
+									: 'border-line'}"></textarea>
 						{:else}
 							<input
 								id={`run-input-${key}`}
 								type={kind === 'number' ? 'number' : 'text'}
 								step={kind === 'number' ? 'any' : undefined}
 								value={runInputDrafts[key] ?? ''}
+								aria-invalid={runInputErrors[key] ? 'true' : undefined}
+								aria-describedby={runInputErrors[key] ? `run-input-${key}-error` : undefined}
 								oninput={(e) => {
 									runInputDrafts = { ...runInputDrafts, [key]: e.currentTarget.value };
+									if (runInputErrors[key]) runInputErrors = { ...runInputErrors, [key]: '' };
 								}}
-								class="h-8 w-full rounded-control border border-line bg-white px-2.5 text-support text-ink"
+								class="h-8 w-full rounded-control border bg-white px-2.5 text-support text-ink {runInputErrors[
+									key
+								]
+									? 'border-failed'
+									: 'border-line'}"
 							/>
 						{/if}
 					{/if}
-					{#if hint}
+					{#if runInputErrors[key]}
+						<p
+							id={`run-input-${key}-error`}
+							class="mt-1 text-meta text-failed-text"
+							data-testid="run-input-error"
+						>
+							{runInputErrors[key]}
+						</p>
+					{:else if hint}
 						<p class="mt-1 text-meta text-muted">{hint}</p>
 					{/if}
 				</div>
 			{/each}
+			{#if runError}
+				<p class="text-support text-failed-text" role="alert" data-testid="run-error">{runError}</p>
+			{/if}
 			<div class="flex items-center justify-end gap-2 pt-2">
 				<Button type="button" variant="secondary" onclick={() => (runDialogOpen = false)}>
 					Cancel
 				</Button>
-				<Button type="submit" variant="primary">Run</Button>
+				<Button type="submit" variant="primary" disabled={activeStore.running}>
+					{activeStore.running ? 'Starting…' : 'Run'}
+				</Button>
 			</div>
 		</form>
 	</Dialog>

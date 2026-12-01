@@ -887,3 +887,18 @@ describe('API client security and contracts', () => {
 		});
 	});
 });
+
+describe('plainRefusal', () => {
+	it('puts a permission refusal in words, and leaves other errors alone', async () => {
+		const { plainRefusal } = await import('./client');
+		expect(plainRefusal(403, 'Your role does not permit workflow:execute')).toBe(
+			'Your role here does not let you run workflows. An owner or admin can change your role.'
+		);
+		expect(plainRefusal(403, 'Only an owner may change an owner.')).toBe(
+			'Only an owner may change an owner.'
+		);
+		expect(plainRefusal(400, 'does not permit workflow:execute')).toBe(
+			'does not permit workflow:execute'
+		);
+	});
+});
