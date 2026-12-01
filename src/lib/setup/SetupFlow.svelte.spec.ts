@@ -300,6 +300,42 @@ describe('SetupFlow (7-page onboarding)', () => {
 		await screen.unmount();
 	});
 
+	it('Page 5 builds the two-dimension example from the chips on the page', async () => {
+		app.setup = makeSetup({
+			page: 5,
+			company: { name: 'Acme', description: '' },
+			structure: 'team_region'
+		});
+		const dim = (key: string, label: string, values: string[]) => ({
+			key,
+			name: label,
+			label,
+			noun: key,
+			noneLabel: `No ${key}`,
+			values
+		});
+		vi.spyOn(onboarding, 'suggestion').mockResolvedValue({
+			data: {
+				structure: 'team_region',
+				dimensions: [
+					dim('function', 'Teams', ['Sales', 'Finance']),
+					dim('region', 'Regions', ['DACH', 'Nordics'])
+				],
+				note: 'you can look at Finance in DACH, or all of DACH'
+			},
+			cursor: '2'
+		});
+		const screen = await render(SetupFlow, { startPage: 5, back: null });
+		await expect
+			.element(screen.getByTestId('suggestion-note'))
+			.toHaveTextContent('You can look at Sales in DACH, or all of DACH.');
+		await screen.getByRole('button', { name: 'Remove DACH' }).click();
+		await expect
+			.element(screen.getByTestId('suggestion-note'))
+			.toHaveTextContent('You can look at Sales in Nordics, or all of Nordics.');
+		await screen.unmount();
+	});
+
 	it('Page 5 edits structure suggestion chips (remove, add, duplicate error, empty disable) and submits createOrganisation', async () => {
 		app.setup = makeSetup({
 			page: 5,
