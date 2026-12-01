@@ -98,7 +98,7 @@ afterEach(() => {
 describe('StepPickerDialog', () => {
 	it('groups steps in words: Apps, Paths, Waiting, Other, with no DSL names', async () => {
 		const { dialog } = await mountPicker();
-		expect(groupNames()).toEqual(['Apps', 'Paths', 'Waiting', 'Other']);
+		expect(groupNames()).toEqual(['Paths', 'Waiting', 'Other', 'Apps']);
 
 		const labels = optionLabels();
 		expect(labels).toContain('S Send a message Slack');
@@ -158,20 +158,16 @@ describe('StepPickerDialog', () => {
 		const search = page.getByRole('combobox', { name: /Search steps/i });
 		const active = () => document.querySelector('[role="option"][aria-selected="true"]');
 
-		expect(active()?.textContent).toContain('Send a message');
-		await userEvent.keyboard('{ArrowDown}');
-		expect(active()?.textContent).toContain('Http request');
-		await userEvent.keyboard('{ArrowDown}');
-		// Crossed from Apps into Paths.
+		// The workflow's own steps come first; app actions after them, by app.
 		expect(active()?.textContent).toContain('Yes / no');
 		expect(search.element().getAttribute('aria-activedescendant')).toBe(active()?.id);
-		await userEvent.keyboard('{ArrowUp}{ArrowUp}{ArrowUp}');
-		// Wrapped around to the last result.
-		expect(active()?.textContent).toContain('AI step');
+		await userEvent.keyboard('{ArrowUp}');
+		// Wrapped around to the last result: an app's action.
+		expect(active()?.textContent).toContain('Send a message');
+		await userEvent.keyboard('{ArrowUp}');
+		expect(active()?.textContent).toContain('Http request');
 
-		await userEvent.keyboard('{ArrowUp}{ArrowUp}{ArrowUp}{ArrowUp}{ArrowUp}');
-		expect(active()?.textContent).toContain('Remember values');
-		await userEvent.keyboard('{ArrowDown}');
+		await userEvent.type(search, 'remembered');
 		expect(active()?.textContent).toContain('Read remembered values');
 		await userEvent.keyboard('{Enter}');
 
@@ -188,6 +184,7 @@ describe('StepPickerDialog', () => {
 
 	it('adds an app action at once, named in words but called by its id', async () => {
 		const { edits } = await mountPicker();
+		await userEvent.type(page.getByRole('combobox', { name: /Search steps/i }), 'send a message');
 		await userEvent.keyboard('{Enter}');
 		await expect.poll(() => edits.length).toBe(1);
 		expect(edits[0]).toEqual({

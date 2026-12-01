@@ -34,7 +34,8 @@
 		capabilityId?: string;
 	}
 
-	export const PICKER_GROUPS: PickerGroup[] = ['Apps', 'Paths', 'Waiting', 'Other'];
+	// The workflow's own steps first; the many app actions after them, by app.
+	export const PICKER_GROUPS: PickerGroup[] = ['Paths', 'Waiting', 'Other', 'Apps'];
 
 	/** Kinds that need something typed before they can be added; the rest are added at once. */
 	export const KINDS_WITH_SETTINGS: ReadonlySet<PickerKind> = new Set<PickerKind>([
@@ -302,6 +303,9 @@
 				});
 			}
 		}
+		appOpts.sort(
+			(a, b) => (a.meta ?? '').localeCompare(b.meta ?? '') || a.label.localeCompare(b.label)
+		);
 		return [...appOpts, ...STATIC_OPTIONS];
 	});
 
