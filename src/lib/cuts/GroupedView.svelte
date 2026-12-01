@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
 	import { core } from '#lib/api/client.js';
 	import type { GroupsResponse, Id, LiveEvent, SpaceOverview } from '#lib/api/types.js';
 	import { addSpace, app, replaceSpace, spaceHref, spaceTree } from '#lib/app/app.svelte.js';
@@ -27,11 +28,19 @@
 	const choices = $derived(
 		isTop ? tree.dimensions : [tree.otherDimension(spaceId)!].filter(Boolean)
 	);
-	let by = $state<Id>('');
-	$effect.pre(() => {
-		if (!by || !choices.some((d) => d.id === by))
-			by = (choices.find((d) => d.position === 1) ?? choices[0])?.id ?? '';
-	});
+	// The chosen dimension is in the address (`by=<key>`), so a reload or a shared link keeps it.
+	const by = $derived<Id>(
+		choices.find((d) => d.key === page.url.searchParams.get('by'))?.id ??
+			(choices.find((d) => d.position === 1) ?? choices[0])?.id ??
+			''
+	);
+	function groupBy(id: Id) {
+		const key = choices.find((d) => d.id === id)?.key;
+		if (!key) return;
+		const u = new URL(page.url.href);
+		u.searchParams.set('by', key);
+		void goto(u, { replaceState: true, noScroll: true, keepFocus: true });
+	}
 	const dim = $derived(tree.dimension(by));
 
 	const overview = useLive<SpaceOverview>(() => ({
@@ -147,7 +156,7 @@
 					]}
 					onchange={(v: string) => {
 						if (v === 'overview') void goto('/');
-						else by = v;
+						else groupBy(v);
 					}}
 				/>
 			{:else if dim}
