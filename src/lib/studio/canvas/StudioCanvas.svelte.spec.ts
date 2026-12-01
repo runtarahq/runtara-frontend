@@ -468,7 +468,7 @@ describe('StudioCanvas (@xyflow/svelte v2)', () => {
 		expect(onInsertAt).toHaveBeenCalledTimes(1);
 	});
 
-	it('disables edge insert buttons when readonly is true', async () => {
+	it('shows no edge insert buttons when readonly is true', async () => {
 		const flowGraph = await projectGraph(SMOKE_SOURCE, true);
 		const onInsertAt = vi.fn();
 
@@ -479,20 +479,15 @@ describe('StudioCanvas (@xyflow/svelte v2)', () => {
 			onInsertAt
 		});
 
+		// The edges are drawn; none offers to insert a step.
 		await expect
-			.poll(
-				() =>
-					document.querySelector(
-						'[data-testid="studio-edge-plus"] button[aria-label="Insert step"]'
-					),
-				{ timeout: 5000 }
-			)
-			.not.toBeNull();
-		const insertBtn = document.querySelector(
-			'[data-testid="studio-edge-plus"] button[aria-label="Insert step"]'
-		) as HTMLButtonElement;
-		expect(insertBtn.disabled).toBe(true);
-		insertBtn.click();
+			.poll(() => document.querySelectorAll('[data-testid="studio-edge-plus"]').length, {
+				timeout: 5000
+			})
+			.toBeGreaterThan(0);
+		expect(
+			document.querySelector('[data-testid="studio-edge-plus"] button[aria-label="Insert step"]')
+		).toBeNull();
 		expect(onInsertAt).not.toHaveBeenCalled();
 	});
 

@@ -599,9 +599,7 @@
 		required?: boolean;
 		enum?: unknown[];
 	} {
-		return rawField && typeof rawField === 'object' && !Array.isArray(rawField)
-			? (rawField)
-			: {};
+		return rawField && typeof rawField === 'object' && !Array.isArray(rawField) ? rawField : {};
 	}
 
 	/** What is wrong with a typed input for its field, or null. */
