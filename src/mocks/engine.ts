@@ -65,7 +65,6 @@ import type {
 	RunSummary,
 	Scope,
 	SearchResponse,
-	SetupInvite,
 	SetupPatch,
 	SetupState,
 	Space,
@@ -2706,30 +2705,6 @@ export class Engine {
 			const description = (patch.company.description ?? '').trim();
 			companyNext = { name, description };
 		}
-		let normalizedInvitations: SetupInvite[] | undefined;
-		if (patch.invitations !== undefined) {
-			const seen = new Set<string>();
-			const normalized: SetupInvite[] = [];
-			for (const inv of patch.invitations) {
-				const email = (inv.email ?? '').trim().toLowerCase();
-				if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
-					throw new ApiFailure(422, 'invalid_email', `${inv.email} is not an email address.`);
-				}
-				if (seen.has(email)) {
-					throw new ApiFailure(422, 'duplicate_email', `${email} is already on the list.`);
-				}
-				seen.add(email);
-				const role: MemberRole = inv.role ?? 'member';
-				if (!['owner', 'admin', 'member', 'viewer'].includes(role)) {
-					throw new ApiFailure(422, 'invalid_role', 'Pick a role.');
-				}
-				const spaceId = inv.spaceId ?? null;
-				if (spaceId !== null) this.space(spaceId);
-				normalized.push({ email, role, spaceId });
-			}
-			normalizedInvitations = normalized;
-		}
-
 		if (patch.page !== undefined) s.page = patch.page;
 		if (patch.areas !== undefined) s.areas = [...patch.areas];
 		if (patch.somethingElse !== undefined) s.somethingElse = patch.somethingElse;
@@ -2738,35 +2713,13 @@ export class Engine {
 			s.company = companyNext;
 		}
 		if (patch.structure !== undefined) s.structure = patch.structure;
-		if (normalizedInvitations !== undefined) s.invitations = normalizedInvitations;
 		this.changed();
 		return s;
 	}
 
 	finishSetup(): SetupState {
 		const s = this.db.onboarding.setup;
-		const groups = new Map<string, { role: MemberRole; spaceId: Id | null; emails: string[] }>();
-		for (const inv of s.invitations ?? []) {
-			const key = `${inv.role}\0${inv.spaceId ?? ''}`;
-			const g = groups.get(key) ?? { role: inv.role, spaceId: inv.spaceId, emails: [] };
-			g.emails.push(inv.email);
-			groups.set(key, g);
-		}
-		let invited = 0;
-		const skipped: NonNullable<SetupState['skipped']> = [];
-		for (const g of groups.values()) {
-			try {
-				const res = this.invite({ emails: g.emails, role: g.role, spaceId: g.spaceId });
-				invited += res.invitations.length;
-				skipped.push(...res.skipped);
-			} catch {
-				for (const email of g.emails) skipped.push({ email, reason: 'invalid' });
-			}
-		}
-		s.invitations = [];
 		s.finished = true;
-		s.invited = invited;
-		s.skipped = skipped;
 		this.changed();
 		return { ...s };
 	}

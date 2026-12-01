@@ -105,7 +105,6 @@ async function completeFreshOnboarding(
 	await expect(
 		page.getByRole('heading', { name: 'Connect your favourite AI tool.' })
 	).toBeVisible();
-	await expect(page.getByTestId('setup-invite-banner')).toBeVisible();
 	if (opts.connectClaude) {
 		await page.getByTestId('tool-claude').click();
 		await expect.poll(() => topicsHeld(page)).toContain('onboarding:ai-tool');

@@ -1,7 +1,7 @@
 import { page, userEvent } from 'vitest/browser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
-import { core, live as liveApi, onboarding } from '#lib/api/client.js';
+import { core, live as liveApi, management, onboarding } from '#lib/api/client.js';
 import type { SetupState } from '#lib/api/types.js';
 import { app, reloadSpaces } from '#lib/app/app.svelte.js';
 import { notices } from '#lib/app/notices.svelte.js';
@@ -24,7 +24,6 @@ function makeSetup(overrides: Partial<SetupState> = {}): SetupState {
 		somethingElse: '',
 		company: { name: '', description: '' },
 		structure: null,
-		invitations: [],
 		finished: false,
 		...overrides
 	};
@@ -191,52 +190,66 @@ describe('SetupFlow (7-page onboarding)', () => {
 		await expect.element(screen.getByTestId('setup-invite-space')).not.toBeInTheDocument();
 	});
 
-	it('Page 6 validates emails, keeps invalid/duplicate in box, supports remove & Later', async () => {
+	it('Page 6 sends invitations at once, keeps what was skipped in the box, withdraws, and Later moves on', async () => {
 		await reloadSpaces();
 		app.setup = makeSetup({
 			page: 6,
 			company: { name: 'Acme', description: '' },
 			structure: 'team'
 		});
+		const sent = {
+			id: 'inv_1',
+			email: 'mia@acme.example',
+			role: 'member' as const,
+			spaceId: null,
+			invitedAt: '2026-12-01T00:00:00Z',
+			invitedBy: 'u1',
+			expiresAt: '2026-12-08T00:00:00Z',
+			link: 'https://app.example/invitations/accept?tenant=t1&token=abc',
+			emailed: false
+		};
+		const invite = vi.spyOn(management, 'invite').mockResolvedValue({
+			invitations: [sent],
+			skipped: [{ email: 'not-an-email', reason: 'invalid' }]
+		});
+		const revoke = vi.spyOn(management, 'revokeInvitation').mockResolvedValue(undefined);
 		const screen = await render(SetupFlow, { startPage: 6, back: null });
 
 		await expect
 			.element(screen.getByTestId('setup-primary'))
 			.toHaveTextContent('Add someone first');
-		await expect.element(screen.getByTestId('setup-primary')).toBeDisabled();
 		await expect.element(screen.getByTestId('setup-invite-space')).toBeVisible();
 
 		await screen.getByTestId('setup-invite-emails').fill('mia@acme.example, not-an-email');
 		await screen.getByTestId('setup-invite-add').click();
-
+		expect(invite).toHaveBeenCalledWith({
+			emails: ['mia@acme.example', 'not-an-email'],
+			role: 'member',
+			spaceId: null
+		});
 		await expect.element(page.getByText('not-an-email is not an email address.')).toBeVisible();
 		await expect.element(screen.getByTestId('setup-invite-emails')).toHaveValue('not-an-email');
-		await expect.element(screen.getByText('READY TO SEND · 1')).toBeVisible();
+		await expect.element(screen.getByText('SENT · 1')).toBeVisible();
+		await expect.element(screen.getByTestId('setup-copy-link')).toBeVisible();
 		await expect
 			.element(screen.getByTestId('setup-primary'))
 			.toHaveTextContent('Next · 1 invitation');
 
-		await screen.getByTestId('setup-invite-emails').fill('mia@acme.example');
-		await screen.getByTestId('setup-invite-add').click();
-		await expect.element(page.getByText('mia@acme.example is already on the list.')).toBeVisible();
-
-		await screen.getByRole('button', { name: 'Remove mia@acme.example' }).click();
+		await screen
+			.getByRole('button', { name: 'Withdraw the invitation to mia@acme.example' })
+			.click();
+		expect(revoke).toHaveBeenCalledWith('inv_1');
 		await expect
 			.element(screen.getByTestId('setup-primary'))
 			.toHaveTextContent('Add someone first');
 
-		await screen.getByTestId('setup-invite-emails').fill('jonas@acme.example');
-		await screen.getByTestId('setup-invite-add').click();
-		await expect.element(screen.getByText('READY TO SEND · 1')).toBeVisible();
-
 		await screen.getByTestId('setup-later').click();
-		expect(onboarding.patchSetup).toHaveBeenCalledWith({ page: 7, invitations: [] });
 		await expect
 			.element(screen.getByRole('heading', { name: 'Connect your favourite AI tool.' }))
 			.toBeVisible();
 	});
 
-	it('Page 7 shows invite banner, hides primary CTA when MCP disabled, and warns on skipped invites', async () => {
+	it('Page 7 hides the primary CTA when MCP is disabled, and Later finishes setup', async () => {
 		vi.spyOn(onboarding, 'aiTool').mockResolvedValue({
 			data: {
 				tool: null,
@@ -247,26 +260,11 @@ describe('SetupFlow (7-page onboarding)', () => {
 			cursor: '4'
 		});
 		vi.spyOn(onboarding, 'finishSetup').mockResolvedValue({
-			data: makeSetup({
-				page: 7,
-				finished: true,
-				invited: 1,
-				skipped: [{ email: 'bad@acme.example', reason: 'member' }]
-			}),
+			data: makeSetup({ page: 7, finished: true }),
 			cursor: '5'
 		});
-		app.setup = makeSetup({
-			page: 7,
-			invitations: [
-				{ email: 'a@acme.example', role: 'member', spaceId: null },
-				{ email: 'b@acme.example', role: 'viewer', spaceId: null }
-			]
-		});
+		app.setup = makeSetup({ page: 7 });
 		const screen = await render(SetupFlow, { startPage: 7, back: null });
-
-		await expect
-			.element(screen.getByTestId('setup-invite-banner'))
-			.toHaveTextContent('Your 2 invitations go out when you leave this page.');
 		await expect.element(screen.getByTestId('setup-primary')).toBeVisible();
 
 		// Disable MCP entitlement: primary button hides, Later & Back remain.
@@ -279,20 +277,17 @@ describe('SetupFlow (7-page onboarding)', () => {
 
 		await screen.getByTestId('setup-later').click();
 		expect(onboarding.finishSetup).toHaveBeenCalledTimes(1);
-		expect(notices.some((n) => n.tone === 'warning' && n.text?.includes('bad@acme.example'))).toBe(
-			true
-		);
 		expect(mockGoto).toHaveBeenCalledWith('/');
 	});
 
-	it('Page 6 preserves typed valid emails in setup-invite-emails when patchSetup rejects', async () => {
+	it('Page 6 keeps the typed emails when the invitations cannot be sent', async () => {
 		await reloadSpaces();
 		app.setup = makeSetup({
 			page: 6,
 			company: { name: 'Acme', description: '' },
 			structure: 'team'
 		});
-		vi.spyOn(onboarding, 'patchSetup').mockRejectedValueOnce(new Error('Network error'));
+		vi.spyOn(management, 'invite').mockRejectedValueOnce(new Error('Network error'));
 
 		const screen = await render(SetupFlow, { startPage: 6, back: null });
 		const input = screen.getByTestId('setup-invite-emails');

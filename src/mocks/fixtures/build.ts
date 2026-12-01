@@ -44,7 +44,6 @@ export function emptyDb(fixture: Db['fixture'], name: string, finished: boolean)
 				somethingElse: '',
 				company: { name: '', description: '' },
 				structure: null,
-				invitations: [],
 				finished
 			},
 			aiTool: null,

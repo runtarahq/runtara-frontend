@@ -131,7 +131,7 @@ test.describe('Baseline', () => {
 	}) => {
 		await open(page, '/settings/members');
 		await expect(page.getByText('Separate them with commas, spaces or new lines.')).toBeVisible();
-		await expect(page.getByRole('combobox', { name: 'Role' })).toBeVisible();
+		await expect(page.getByRole('combobox', { name: 'Role', exact: true })).toBeVisible();
 
 		await expect(
 			page.getByTestId('invitation').filter({ hasText: 'priya.shah@acme.example' })

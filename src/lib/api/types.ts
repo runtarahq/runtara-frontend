@@ -1044,25 +1044,16 @@ export type Structure = 'team' | 'region' | 'team_region' | 'client' | 'clean';
 export type AiTool = 'claude' | 'chatgpt' | 'grok' | 'mistral' | 'gemini' | 'other';
 export type SetupPage = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
-export interface SetupInvite {
-	email: string;
-	role: MemberRole;
-	spaceId: Id | null;
-}
-
 export interface SetupState {
 	page: SetupPage;
 	areas: HelpArea[];
 	somethingElse: string;
 	company: { name: string; description: string };
 	structure: Structure | null;
-	invitations: SetupInvite[];
 	finished: boolean;
-	invited?: number;
-	skipped?: InviteResponse['skipped'];
 }
 
-export type SetupPatch = Partial<Omit<SetupState, 'finished' | 'invited' | 'skipped'>>;
+export type SetupPatch = Partial<Omit<SetupState, 'finished'>>;
 
 export interface SuggestedDimension {
 	key: string;

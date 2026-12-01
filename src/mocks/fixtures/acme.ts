@@ -393,7 +393,6 @@ export function acmeFixture(now = Date.now()): Db {
 			somethingElse: '',
 			company: { name: 'Acme', description: db.workspace.description },
 			structure: 'team_region',
-			invitations: [],
 			finished: true
 		},
 		aiTool: 'claude',

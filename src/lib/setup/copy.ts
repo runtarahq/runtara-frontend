@@ -83,8 +83,6 @@ export function inviteInitials(name: string | null, email: string): string {
 		.toUpperCase();
 }
 
-export const INVITE_EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
-
 export function parseInviteTokens(raw: string): string[] {
 	return raw
 		.split(/[\s,;]+/)

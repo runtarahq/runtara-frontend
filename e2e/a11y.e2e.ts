@@ -115,7 +115,6 @@ test.describe('Baseline', () => {
 		await expect(
 			page.getByRole('heading', { name: 'Connect your favourite AI tool.' })
 		).toBeVisible();
-		await expect(page.getByTestId('setup-invite-banner')).toBeVisible();
 		await page.getByTestId('tool-claude').click();
 		await audit(page, page.getByTestId('connect-how'));
 	});

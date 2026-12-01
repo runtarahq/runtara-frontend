@@ -2,19 +2,18 @@
 	import RuntaraLogo from '#lib/ui/RuntaraLogo.svelte';
 	import { goto } from '$app/navigation';
 	import { tick } from 'svelte';
-	import { ApiRequestError, onboarding } from '#lib/api/client.js';
+	import { ApiRequestError, management, onboarding } from '#lib/api/client.js';
 	import type {
 		AiTool,
 		AiToolState,
 		HelpArea,
 		MemberRole,
 		OrganisationSuggestion,
-		SetupInvite,
+		Invitation,
 		SetupPage,
 		Structure
 	} from '#lib/api/types.js';
 	import { app, hasTree, reloadSpaces, spaceTree } from '#lib/app/app.svelte.js';
-	import { notify } from '#lib/app/notices.svelte.js';
 	import { enabled } from '#lib/app/session.svelte.js';
 	import { plural } from '#lib/domain/format.js';
 	import { topics } from '#lib/domain/topics.js';
@@ -22,7 +21,6 @@
 	import Button from '#lib/ui/Button.svelte';
 	import {
 		AREAS,
-		INVITE_EMAIL_RE,
 		INVITE_ROLES,
 		PROMISES,
 		STRUCTURES,
@@ -48,7 +46,21 @@
 	let structure = $state<Structure | null>(setup.structure);
 	let suggestion = $state<OrganisationSuggestion | null>(null);
 	let adding = $state<Record<string, string>>({});
-	let invitations = $state<SetupInvite[]>([...(setup.invitations ?? [])]);
+	// The workspace's open invitations: each is sent at once, as Your team sends them.
+	let invitations = $state<Invitation[]>([]);
+	let invitationsLoaded = false;
+	$effect(() => {
+		if (page !== 6 || invitationsLoaded) return;
+		invitationsLoaded = true;
+		void management.people().then(
+			(p) =>
+				(invitations = [
+					...invitations.filter((i) => i.link),
+					...p.invitations.filter((o) => !invitations.some((i) => i.id === o.id))
+				]),
+			() => {}
+		);
+	});
 	let inviteEmails = $state('');
 	let inviteRole = $state<MemberRole>('member');
 	let inviteSpaceId = $state<string>('');
@@ -240,80 +252,47 @@
 
 	async function addInvites() {
 		if (parsedEmails.length === 0 || busy) return;
-		const kept: string[] = [];
-		const errs: string[] = [];
-		const added: SetupInvite[] = [];
-		const existing = invitations.map((inv) => inv.email.toLowerCase());
 		const spaceId = showWorksIn && inviteSpaceId ? inviteSpaceId : null;
-
-		for (const raw of parsedEmails) {
-			const email = raw.toLowerCase();
-			if (!INVITE_EMAIL_RE.test(email)) {
-				errs.push(`${raw} is not an email address.`);
-				kept.push(raw);
-			} else if (existing.includes(email)) {
-				errs.push(`${email} is already on the list.`);
-				kept.push(raw);
-			} else {
-				existing.push(email);
-				added.push({ email, role: inviteRole, spaceId });
-			}
-		}
-
-		inviteErrors = errs;
-		if (added.length === 0) {
-			inviteEmails = kept.join(', ');
-			return;
-		}
-
 		busy = true;
 		error = null;
 		try {
-			const res = await onboarding.patchSetup({ invitations: [...invitations, ...added] });
-			invitations = res.data.invitations;
-			app.setup = res.data;
-			inviteEmails = kept.join(', ');
+			const r = await management.invite({ emails: parsedEmails, role: inviteRole, spaceId });
+			invitations = [...r.invitations, ...invitations];
+			inviteErrors = r.skipped.map((s) =>
+				s.reason === 'member'
+					? `${s.email} is already in.`
+					: s.reason === 'invited'
+						? `${s.email} is already invited.`
+						: `${s.email} is not an email address.`
+			);
+			inviteEmails = r.skipped.map((s) => s.email).join(', ');
 		} catch (e) {
-			error = e instanceof ApiRequestError ? e.message : 'The invitations could not be prepared.';
+			error = e instanceof ApiRequestError ? e.message : 'The invitations could not be sent.';
 		} finally {
 			busy = false;
 		}
 	}
 
-	async function removeInvite(email: string) {
+	async function removeInvite(invitation: Invitation) {
 		if (busy) return;
 		busy = true;
 		error = null;
 		try {
-			const next = invitations.filter((inv) => inv.email !== email);
-			const res = await onboarding.patchSetup({ invitations: next });
-			invitations = res.data.invitations;
-			app.setup = res.data;
+			await management.revokeInvitation(invitation.id);
+			invitations = invitations.filter((inv) => inv.id !== invitation.id);
 		} catch (e) {
-			error = e instanceof ApiRequestError ? e.message : 'The invitation could not be removed.';
+			error = e instanceof ApiRequestError ? e.message : 'The invitation could not be withdrawn.';
 		} finally {
 			busy = false;
 		}
 	}
 
-	async function later6() {
-		if (busy) return;
-		if (invitations.length > 0) {
-			busy = true;
-			error = null;
-			try {
-				const res = await onboarding.patchSetup({ page: 7, invitations: [] });
-				invitations = res.data.invitations;
-				app.setup = res.data;
-				go(7, false);
-			} catch (e) {
-				error = e instanceof ApiRequestError ? e.message : 'The invitations could not be cleared.';
-			} finally {
-				busy = false;
-			}
-		} else {
-			go(7);
-		}
+	async function copyInvite(invitation: Invitation) {
+		if (invitation.link) await navigator.clipboard?.writeText(invitation.link).catch(() => {});
+	}
+
+	function later6() {
+		if (!busy) go(7);
 	}
 
 	function inviteSpaceLabel(spaceId: string | null): string {
@@ -379,18 +358,7 @@
 		error = null;
 		try {
 			if (!setup.finished) {
-				const res = (await onboarding.finishSetup()).data;
-				app.setup = res;
-				invitations = [];
-				if (res.skipped?.length) {
-					notify({
-						tone: 'warning',
-						sticky: true,
-						key: 'setup-skipped-invites',
-						title: `${plural(res.skipped.length, 'invitation')} could not be sent.`,
-						text: `Check Settings › Your team: ${res.skipped.map((s) => s.email).join(', ')}`
-					});
-				}
+				app.setup = (await onboarding.finishSetup()).data;
 			}
 			await reloadSpaces();
 			await goto(back ?? '/');
@@ -625,7 +593,7 @@
 				Invite your team.
 			</h1>
 			<p class="mt-2.5 text-secondary">
-				Prepare the invitations now. They are sent when you finish setup.
+				Each one gets a link that works for 7 days, for the email it was sent to.
 			</p>
 			<div class="mt-6 flex flex-col gap-3 rounded-container border border-hairline p-4">
 				<label class="flex flex-col gap-1.5">
@@ -691,10 +659,10 @@
 			{#if invitations.length > 0}
 				<div class="mt-6" data-testid="ready-to-send">
 					<h2 class="text-micro font-semibold tracking-eyebrow text-muted uppercase">
-						READY TO SEND · {invitations.length}
+						SENT · {invitations.length}
 					</h2>
 					<ul class="mt-2 rounded-container border border-hairline">
-						{#each invitations as inv (inv.email)}
+						{#each invitations as inv (inv.id)}
 							<li
 								class="flex items-center gap-3 border-t border-row px-3.5 py-2.5 text-support first:border-t-0"
 								data-testid="setup-invite-row"
@@ -709,13 +677,20 @@
 								<span class="text-muted">
 									{structure === 'clean'
 										? roleName(inv.role)
-										: `${roleName(inv.role)} · ${inviteSpaceLabel(inv.spaceId)}`}
+										: `${roleName(inv.role)} · ${inviteSpaceLabel(inv.spaceId ?? null)}`}
 								</span>
+								{#if inv.link}<Button
+										variant="text"
+										onclick={() => void copyInvite(inv)}
+										testid="setup-copy-link"
+									>
+										{inv.emailed ? 'Emailed · copy link' : 'Copy link'}
+									</Button>{/if}
 								<button
 									type="button"
 									class="inline-flex size-6 items-center justify-center rounded-full text-muted hover:text-ink"
-									aria-label="Remove {inv.email}"
-									onclick={() => void removeInvite(inv.email)}
+									aria-label="Withdraw the invitation to {inv.email}"
+									onclick={() => void removeInvite(inv)}
 								>
 									<span aria-hidden="true">×</span>
 								</button>
@@ -727,10 +702,10 @@
 
 			<p class="mt-4 text-support text-muted" data-testid="setup-invite-note">
 				{#if structure === 'clean'}
-					Each link works for 7 days after it is sent. Everyone sees the whole company.
+					Everyone sees the whole company.
 				{:else}
-					Each link works for 7 days after it is sent. Everyone sees the whole company; Works in is
-					where they start, and whose questions reach them first.
+					Everyone sees the whole company; Works in is where they start, and whose questions reach
+					them first.
 				{/if}
 			</p>
 
@@ -823,13 +798,6 @@
 						</p>
 					</div>
 				{/if}
-			{/if}
-			{#if invitations.length > 0 && !setup.finished}
-				<p class="mt-6 text-support text-secondary" data-testid="setup-invite-banner">
-					{invitations.length === 1
-						? 'Your invitation goes out when you leave this page.'
-						: `Your ${invitations.length} invitations go out when you leave this page.`}
-				</p>
 			{/if}
 			{#if error}<p class="mt-3 text-support text-failed-text" role="alert">{error}</p>{/if}
 			<div class="sticky bottom-0 -mx-6 mt-8 flex items-center gap-2 bg-white px-6 py-4">
