@@ -9,6 +9,7 @@ import {
 	runPhrase,
 	serverShow,
 	shortRunName,
+	starterColumn,
 	starterWords,
 	turnedAway,
 	turnedAwayEnded,
@@ -142,6 +143,10 @@ describe('runs in words', () => {
 		).toBe('the run the schedule started on 12 Nov at 09:00');
 		expect(starterWords('webhook')).toBe('a start address');
 		expect(starterWords('child_run')).toBe('another workflow');
+		expect(starterColumn({ startedBy: 'schedule' })).toBe('Schedule');
+		expect(starterColumn({ startedBy: 'webhook' })).toBe('Start address');
+		expect(starterColumn({ startedBy: 'manual' })).toBe('By hand');
+		expect(starterColumn({ startedBy: 'manual', startedByUser: 'u_unknown' })).toBe('Someone');
 		expect(shortRunName({ startedAt: '2026-11-29T08:05:00Z' }, TZ, NOW)).toBe(
 			'the 29 Nov 08:05 run'
 		);

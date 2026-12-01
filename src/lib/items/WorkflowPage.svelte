@@ -6,6 +6,7 @@
 	import { runHref } from '#lib/domain/activity.js';
 	import { ago, duration, num, plural } from '#lib/domain/format.js';
 	import { runStatusLabel } from '#lib/domain/status.js';
+	import { starterColumn } from '#lib/run/run-label.js';
 	import { topics } from '#lib/domain/topics.js';
 	import { REFETCH, useLive } from '#lib/live/use-live.svelte.js';
 	import { setPage } from '#lib/shell/shell.svelte.js';
@@ -185,7 +186,7 @@
 										>
 											<span class="w-22 shrink-0 text-secondary">{ago(r.startedAt)}</span>
 											<span class="min-w-0 flex-1 truncate text-muted">
-												{r.runLabel ?? r.startedBy}
+												{r.runLabel ?? starterColumn(r)}
 											</span>
 											<span
 												class="hidden w-16 shrink-0 text-right text-secondary tabular-nums sm:block"
