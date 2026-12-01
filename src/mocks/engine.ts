@@ -2458,7 +2458,7 @@ export class Engine {
 			success: true,
 			message: 'Workflow saved successfully',
 			workflowId: w.id,
-			version: String(w.version),
+			version: w.version,
 			timestamp: w.updated,
 			warnings: [],
 			compilation: { status: 'queued' }
