@@ -181,7 +181,12 @@
 							</a>
 						</li>
 					{:else}
-						<li class="min-w-0 {phoneHidden(i)}">
+						<!-- On a phone the page you are on keeps its name; the one above it gives way. -->
+						<li
+							class="min-w-0 {phoneHidden(i)} {c.current
+								? 'max-w-3/5 shrink-0'
+								: 'max-w-24 sm:max-w-none'}"
+						>
 							{#if c.current}
 								<span
 									class="block truncate rounded-control bg-row-2 px-2 py-0.5 font-medium"
@@ -243,9 +248,18 @@
 		onclick={() => (shell.commandOpen = true)}
 		data-testid="jump"
 	>
-		<span class="sr-only sm:not-sr-only">Jump to anything</span><kbd class="mono text-micro">
-			⌘K
-		</kbd>
+		<span class="sr-only sm:not-sr-only">Jump to anything</span>
+		<!-- On a phone there is no ⌘K: a magnifier says what the button does. -->
+		<svg
+			class="size-4 sm:hidden"
+			viewBox="0 0 16 16"
+			fill="none"
+			stroke="currentColor"
+			stroke-width="1.6"
+			aria-hidden="true"
+		>
+			<circle cx="7" cy="7" r="4.5" /><path d="m10.5 10.5 3 3" />
+		</svg><kbd class="hidden mono text-micro sm:inline">⌘K</kbd>
 	</button>
 
 	<div class="flex shrink-0 items-center gap-3">
