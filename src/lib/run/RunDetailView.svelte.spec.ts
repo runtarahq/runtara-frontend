@@ -282,7 +282,7 @@ describe('RunDetailView (M2)', () => {
 				status: 'failed',
 				statusText: `Failed at step 2: ${env}`,
 				error: env,
-				failedStep: 'error_2'
+				failedStep: 2
 			}),
 			cursor: '1'
 		});
