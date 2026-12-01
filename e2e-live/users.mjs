@@ -305,7 +305,8 @@ async function main() {
 	const ownerLink = printed.match(/Accept link \(shown once\): (\S+)/)[1];
 	issuer.as('owner', 'owner@acme.test');
 	const owner = await (await browser.newContext()).newPage();
-	await owner.goto(ownerLink);
+	const opened = await owner.goto(ownerLink);
+	if (opened?.status() !== 200) throw new Error(`the invitation link answered ${opened?.status()}`);
 	await owner.getByRole('heading').first().waitFor();
 	await eventually(() => owner.url().startsWith(`${consoleUrl}/welcome`), 30);
 	const ownerToken = issuer.token('owner');
