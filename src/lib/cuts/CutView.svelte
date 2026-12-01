@@ -8,6 +8,7 @@
 	import { topics } from '#lib/domain/topics.js';
 	import { REFETCH, useLive } from '#lib/live/use-live.svelte.js';
 	import Attention from '#lib/space/Attention.svelte';
+	import AddToCutDialog from './AddToCutDialog.svelte';
 	import Button from '#lib/ui/Button.svelte';
 	import LoadError from '#lib/ui/LoadError.svelte';
 	import Monogram from '#lib/ui/Monogram.svelte';
@@ -72,6 +73,7 @@
 	const d = $derived(overview.data);
 	// Long lists are grouped by the space's own sub-spaces (07).
 	const groups = $derived(d ? groupBySubSpace(d.workflows) : null);
+	let adding = $state(false);
 	const tagNames = (ids: string[]) =>
 		ids
 			.map((id) => tree.get(id)?.name)
@@ -214,6 +216,11 @@
 			<p class="flex-1">
 				Anything you create here is tagged {space.name} and {value.name} — it shows up in both.
 			</p>
+			{#if can('workflow:update')}
+				<Button onclick={() => (adding = true)} testid="add-existing">
+					Add existing workflows…
+				</Button>
+			{/if}
 			{#if can('workflow:create')}
 				<Button variant="primary" href="/new?space={scope.spaceId}&cut={scope.cut}">
 					New workflow here
@@ -222,3 +229,7 @@
 		</div>
 	{/if}
 </div>
+
+{#if adding}
+	<AddToCutDialog {scope} onclose={() => (adding = false)} ondone={() => void overview.refresh()} />
+{/if}

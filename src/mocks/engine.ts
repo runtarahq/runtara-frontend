@@ -2701,6 +2701,30 @@ export class Engine {
 		return evaluateMockRepl(req);
 	}
 
+	/** PATCH /workflows/{id}/placement: where it lives and which other-dimension spaces it is in. */
+	placeWorkflow(id: Id, req: { spaceId?: Id; tags?: Id[] }): WorkflowSummary {
+		this.requirePerm('workflow:update');
+		const w = this.db.workflows.find((x) => x.id === id);
+		if (!w) throw new ApiFailure(404, 'not_found', 'No such workflow.');
+		if (req.spaceId === undefined && req.tags === undefined)
+			throw new ApiFailure(400, 'validation_error', 'Give a spaceId or tags.');
+		if (req.spaceId !== undefined) {
+			if (!this.db.spaces.some((s) => s.id === req.spaceId))
+				throw new ApiFailure(404, 'not_found', 'No such space.');
+			w.spaceId = req.spaceId;
+		}
+		if (req.tags !== undefined) {
+			for (const t of req.tags)
+				if (!this.db.spaces.some((s) => s.id === t))
+					throw new ApiFailure(404, 'not_found', 'No such space.');
+			w.tags = [...req.tags];
+		}
+		w.updated = new Date().toISOString();
+		this.changed();
+		this.publishWorkflow(w);
+		return this.workflowSummary(w);
+	}
+
 	/** GET /triggers: every start, pending or a workflow's, in the server's trigger shape. */
 	listTriggers(): InvocationTrigger[] {
 		this.requirePerm('trigger:read');

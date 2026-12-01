@@ -185,3 +185,34 @@ test('GroupedView shows space header, actions, Needs attention, non-link No regi
 	await expect(apacRow).toContainText('—');
 	await expect(apacRow).toContainText('Nothing yet');
 });
+
+test('existing workflows are added to a cut, and a workflow is moved to another space', async ({
+	page
+}) => {
+	await open(page, '/s/marketing?region=nordics');
+	await waitForRouteReady(page, page.getByTestId('space-heading'));
+	const rows = page.getByTestId('cut-row');
+	const before = await rows.count();
+	await page.getByTestId('add-existing').click();
+	const dialog = page.getByTestId('add-to-cut');
+	const first = dialog.getByRole('checkbox').first();
+	const name = (await dialog.locator('label').first().innerText()).split('\n')[0].trim();
+	await first.check();
+	await page.getByTestId('add-to-cut-save').click();
+	await expect(rows).toHaveCount(before + 1);
+	await expect(page.locator(`[data-testid="cut-row"][data-name="${name}"]`)).toBeVisible();
+
+	// Move it: it now lives in Sales.
+	await page
+		.locator(`[data-testid="cut-row"][data-name="${name}"]`)
+		.getByRole('link')
+		.first()
+		.click();
+	await waitForRouteReady(page, page.getByTestId('workflow-page'));
+	await page.getByTestId('move-workflow').click();
+	await page.getByTestId('place-home').selectOption({ label: 'Sales' });
+	await page.getByTestId('place-save').click();
+	await expect(page.getByTestId('place-workflow')).toHaveCount(0);
+	await page.goto('/s/sales/library/workflows');
+	await expect(page.locator(`[data-testid="library-row"][data-name="${name}"]`)).toBeVisible();
+});

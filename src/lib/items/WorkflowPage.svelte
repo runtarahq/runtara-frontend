@@ -6,6 +6,7 @@
 	import { goto } from '$app/navigation';
 	import { notify } from '#lib/app/notices.svelte.js';
 	import Dialog from '#lib/ui/Dialog.svelte';
+	import PlaceWorkflowDialog from './PlaceWorkflowDialog.svelte';
 	import WorkflowSettings from './WorkflowSettings.svelte';
 	import { runHref } from '#lib/domain/activity.js';
 	import { ago, duration, num, plural } from '#lib/domain/format.js';
@@ -119,6 +120,7 @@
 	);
 	const uses = $derived(d ? d.connections.length : 0);
 
+	let placing = $state(false);
 	// Deleting: confirmed, then back to where it lived. Its runs and their history go with it.
 	let deleting = $state(false);
 	let deleteBusy = $state(false);
@@ -152,6 +154,11 @@
 				{#snippet actions()}
 					{#if can('workflow:update')}
 						<Button href="/workflows/{w.id}/edit" testid="open-editor">Edit</Button>
+					{/if}
+					{#if can('workflow:update')}
+						<Button variant="text" onclick={() => (placing = true)} testid="move-workflow">
+							Move…
+						</Button>
 					{/if}
 					{#if canOn('workflow:delete', w.owner?.kind === 'person' ? w.owner.id : null)}
 						<Button variant="text" onclick={() => (deleting = true)} testid="delete-workflow">
@@ -334,6 +341,14 @@
 			{/if}
 		{/if}
 	</div>
+{/if}
+
+{#if placing && w}
+	<PlaceWorkflowDialog
+		workflow={w}
+		onclose={() => (placing = false)}
+		ondone={() => void overview.refresh()}
+	/>
 {/if}
 
 {#if deleting && w}
