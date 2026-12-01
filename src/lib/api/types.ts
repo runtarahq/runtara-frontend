@@ -548,6 +548,8 @@ export interface RunSummary {
 	spaceId: Id;
 	spacePath: string;
 	startedBy: string;
+	/** The person who started it (their subject), when one did. */
+	startedByUser?: string | null;
 	startedAt: string;
 	durationMs: number | null;
 	status: RunStatus;

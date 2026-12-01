@@ -6,13 +6,18 @@ import { clock, duration } from '#lib/domain/format.js';
 import { runStatusLabel } from '#lib/domain/status.js';
 import type { FlowEdge, FlowGraphView, FlowNode } from './types';
 import { branchWords } from './words';
+import { personName } from '#lib/app/people.svelte.js';
 
 export const NOTHING_RECORDED = 'Nothing recorded';
 
 const MANUAL = new Set(['', 'manual', 'by hand', 'started by hand', 'hand', 'test run', 'studio']);
 
 /** "started by hand", "started by Lena", "started on schedule", "every hour". */
-export function runWho(run: Pick<RunSummary, 'startedBy'> & { runLabel?: string | null }): string {
+export function runWho(
+	run: Pick<RunSummary, 'startedBy' | 'startedByUser'> & { runLabel?: string | null }
+): string {
+	const person = personName(run.startedByUser);
+	if (person) return `started by ${person}`;
 	const raw = (run.startedBy ?? '').trim();
 	const lower = raw.toLowerCase();
 	if (MANUAL.has(lower)) return 'started by hand';
