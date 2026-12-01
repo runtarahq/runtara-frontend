@@ -3,7 +3,7 @@
 	import { ApiRequestError, core, management, onboarding } from '#lib/api/client.js';
 	import type { AiToolState, ApiKey, People } from '#lib/api/types.js';
 	import { app, reloadSpaces } from '#lib/app/app.svelte.js';
-	import { canManageWorkspace, enabled } from '#lib/app/session.svelte.js';
+	import { can, canManageWorkspace, enabled } from '#lib/app/session.svelte.js';
 	import { ago, plural } from '#lib/domain/format.js';
 	import SectionHead from '#lib/items/SectionHead.svelte';
 	import { setPage } from '#lib/shell/shell.svelte.js';
@@ -202,12 +202,12 @@
 					data-testid="workspace-name"
 				/>
 			</label>
-			{#if admin && nameProblem}<p
-					class="-mt-2 text-support text-failed-text sm:ml-44"
-					data-testid="name-problem"
-				>
-					{nameProblem}
-				</p>{/if}
+			{#if admin && nameProblem}<div class={row}>
+					<span aria-hidden="true"></span>
+					<p class="-mt-2 text-support text-failed-text" data-testid="name-problem">
+						{nameProblem}
+					</p>
+				</div>{/if}
 			<label class="grid grid-cols-1 gap-1.5 sm:grid-cols-kv-md sm:items-start sm:gap-4">
 				<span class="pt-1.5 text-support font-medium">
 					What {name.trim() || ws.name || 'your company'} does
@@ -238,16 +238,18 @@
 					{#each zones as z (z)}<option value={z}></option>{/each}
 				</datalist>
 			</label>
-			<p
-				id="time-zone-help"
-				class="-mt-2 text-support sm:ml-44 {admin && !zoneKnown
-					? 'text-failed-text'
-					: 'text-muted'}"
-			>
-				{admin && !zoneKnown
-					? 'Pick a time zone from the list, e.g. UTC or Europe/Berlin.'
-					: 'Times across Runtara, and schedules like "every day at 06:00", use this time zone.'}
-			</p>
+			<!-- Under the field, in the field's column. -->
+			<div class={row}>
+				<span aria-hidden="true"></span>
+				<p
+					id="time-zone-help"
+					class="-mt-2 text-support {admin && !zoneKnown ? 'text-failed-text' : 'text-muted'}"
+				>
+					{admin && !zoneKnown
+						? 'Pick a time zone from the list, e.g. UTC or Europe/Berlin.'
+						: 'Times across Runtara, and schedules like "every day at 06:00", use this time zone.'}
+				</p>
+			</div>
 			<div class={row}>
 				<span class="text-support font-medium">Address</span>
 				<span class="mono text-support text-secondary">{ws.host}</span>
@@ -396,9 +398,9 @@
 						<Status tone="muted" text="No AI tool connected" />
 					{/if}
 				</span>
-				<Button href="/welcome?page=7&back=/settings">
-					{ai.status === 'connected' ? 'Connect another' : 'Connect your AI tool'}
-				</Button>
+				{#if can('workflow:update')}<Button href="/welcome?page=7&back=/settings">
+						{ai.status === 'connected' ? 'Connect another' : 'Connect your AI tool'}
+					</Button>{/if}
 			</div>
 			<p class="mt-2 text-support text-muted">
 				Address for MCP: <span class="mono text-secondary">{ai.mcpAddress}</span>
