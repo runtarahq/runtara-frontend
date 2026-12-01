@@ -10,7 +10,7 @@ function run(
 	label: string | null,
 	m: number,
 	state: unknown,
-	status: RunRec['status'] = 'finished'
+	status: RunRec['status'] = 'completed'
 ): RunRec {
 	return {
 		id,
@@ -49,9 +49,9 @@ const RUNS: RunRec[] = [
 
 describe('mock run queries', () => {
 	it('maps console statuses to the engine words', () => {
-		expect(engineStatus('finished')).toBe('completed');
-		expect(engineStatus('waiting')).toBe('suspended');
-		expect(engineStatus('stopped')).toBe('cancelled');
+		expect(engineStatus('completed')).toBe('completed');
+		expect(engineStatus('suspended')).toBe('suspended');
+		expect(engineStatus('cancelled')).toBe('cancelled');
 		expect(runRow(RUNS[0]).status).toBe('failed');
 	});
 

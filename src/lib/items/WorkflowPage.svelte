@@ -190,7 +190,9 @@
 											<span
 												class="hidden w-16 shrink-0 text-right text-secondary tabular-nums sm:block"
 											>
-												{r.status === 'running' || r.status === 'waiting' || r.status === 'retrying'
+												{r.status === 'running' ||
+												r.status === 'suspended' ||
+												r.status === 'retrying'
 													? '—'
 													: duration(r.durationMs)}
 											</span>

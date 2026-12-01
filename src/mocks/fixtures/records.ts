@@ -141,7 +141,7 @@ export function addRecords(db: Db) {
 		split.stateSchema = SPLIT_SCHEMA;
 		let n = 1030;
 		for (const r of runsOf(split.id)) {
-			const waiting = r.status === 'waiting' && r.decisionId;
+			const waiting = r.status === 'suspended' && r.decisionId;
 			const [customer] = pick(CUSTOMERS);
 			const state: Record<string, unknown> = {
 				customer: waiting ? 'Jana Weber' : customer,
@@ -149,7 +149,7 @@ export function addRecords(db: Db) {
 				back_on: new Date(Date.parse(r.startedAt) + 3 * 86_400_000).toISOString().slice(0, 10),
 				extra_shipping: 6.9
 			};
-			if (!waiting && r.status === 'finished') state.decision = R() < 0.6 ? 'split' : 'wait';
+			if (!waiting && r.status === 'completed') state.decision = R() < 0.6 ? 'split' : 'wait';
 			r.runLabel = waiting ? 'order 1042' : `order ${n++}`;
 			r.state = state;
 			r.stateUpdatedAt = r.startedAt;

@@ -28,15 +28,7 @@ const DEFAULT_FRESH_START_DELAY_MS = 400;
 const DEFAULT_FRESH_NOT_FOUND_RETRY_INTERVAL_MS = 400;
 const DEFAULT_MAX_FRESH_NOT_FOUND_RETRIES = 5;
 
-const TERMINAL_RUN_STATUSES = new Set([
-	'finished',
-	'failed',
-	'stopped',
-	'cancelled',
-	'canceled',
-	'completed',
-	'sample'
-]);
+const TERMINAL_RUN_STATUSES = new Set(['failed', 'cancelled', 'canceled', 'completed', 'sample']);
 
 function isNonTerminalRunStatus(status: string | null | undefined): boolean {
 	if (!status) return false;

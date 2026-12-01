@@ -38,21 +38,21 @@ export function engineStatus(s: RunStatus): string {
 		case 'running':
 		case 'retrying':
 			return 'running';
-		case 'waiting':
+		case 'suspended':
 		case 'paused':
 			return 'suspended';
 		case 'failed':
 			return 'failed';
-		case 'finished':
+		case 'completed':
 			return 'completed';
-		case 'stopped':
+		case 'cancelled':
 			return 'cancelled';
 		default:
 			return 'pending';
 	}
 }
 
-const ENDED: RunStatus[] = ['failed', 'finished', 'stopped'];
+const ENDED: RunStatus[] = ['failed', 'completed', 'cancelled'];
 
 export function runRow(r: RunRec): RunRow {
 	const started = Date.parse(r.startedAt);

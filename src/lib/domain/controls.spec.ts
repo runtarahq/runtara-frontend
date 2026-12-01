@@ -26,7 +26,7 @@ describe('run controls by state (10)', () => {
 		expect(at('paused')).toMatchObject({ resume: true, stop: true, pause: false });
 	});
 	it('a waiting run points to its question', () => {
-		expect(at('waiting', { decisionId: 'd1' })).toMatchObject({
+		expect(at('suspended', { decisionId: 'd1' })).toMatchObject({
 			answer: true,
 			pause: true,
 			stop: true
@@ -40,14 +40,14 @@ describe('run controls by state (10)', () => {
 		});
 	});
 	it('a finished run runs again or opens its workflow; a stopped one only runs again', () => {
-		expect(at('finished')).toMatchObject({ runAgain: true, openWorkflow: true, pause: false });
-		expect(at('stopped')).toMatchObject({ runAgain: true, openWorkflow: false, resume: false });
+		expect(at('completed')).toMatchObject({ runAgain: true, openWorkflow: true, pause: false });
+		expect(at('cancelled')).toMatchObject({ runAgain: true, openWorkflow: false, resume: false });
 	});
 	it('says why a run ended or what it waits for, in words', () => {
 		expect(endReason('user_initiated')).toBe('Stopped by a person');
 		expect(endReason('queue_timeout')).toBe('Gave up waiting to start');
 		expect(endReason(null)).toBeNull();
-		expect(endReason('normal_completion', 'finished')).toBe('Finished');
+		expect(endReason('normal_completion', 'completed')).toBe('Finished');
 		expect(endReason('normal_completion', 'failed')).toBeNull();
 		expect(waitReason('waiting_instances')).toBe('Waiting for the runs it started');
 		expect(waitReason('paused')).toBe('Paused by a person');
@@ -80,7 +80,7 @@ describe('Activity filters (09)', () => {
 			matchesQuery(run, { workflowId: 'wf_reorder', runLabel: 'hourly reorder', show: 'failed' })
 		).toBe(true);
 		expect(matchesQuery(run, { runLabel: 'hourly' })).toBe(false);
-		expect(matchesQuery(run, { show: 'finished' })).toBe(false);
+		expect(matchesQuery(run, { show: 'completed' })).toBe(false);
 		expect(matchesQuery(run, { createdFrom: '2026-11-26T10:00:00Z' })).toBe(false);
 	});
 	it('turns two dates into a range that includes the whole last day', () => {

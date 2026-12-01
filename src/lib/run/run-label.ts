@@ -196,7 +196,7 @@ export function holderWords(
 	const live =
 		holder.status === 'running' || holder.status === 'retrying'
 			? 'still running'
-			: holder.status === 'waiting' || holder.status === 'paused'
+			: holder.status === 'suspended' || holder.status === 'paused'
 				? 'waiting'
 				: null;
 	return live ? `${name}, ${live}` : name;

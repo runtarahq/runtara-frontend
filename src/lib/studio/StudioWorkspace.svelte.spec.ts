@@ -925,7 +925,7 @@ describe('StudioWorkspace.svelte (Chromium browser)', () => {
 			startedByAt: 'Manual · 10:00',
 			startedAt: '2026-11-28T00:00:00Z',
 			durationMs: 25,
-			status: 'finished',
+			status: 'completed',
 			statusText: 'Finished',
 			decisionId: null,
 			runLabel: null,
@@ -955,7 +955,7 @@ describe('StudioWorkspace.svelte (Chromium browser)', () => {
 				stepName: 'log-total',
 				stepType: 'Log',
 				kindLabel: 'Log',
-				status: 'finished',
+				status: 'completed',
 				startedAt: '2026-11-28T00:00:00Z',
 				durationMs: 15,
 				inputs: { level: 'info', message: 'Order ORD-77 total=220' },
@@ -1454,7 +1454,7 @@ describe('StudioWorkspace.svelte (Chromium browser)', () => {
 					startedByAt: 'Manual · 10:00',
 					startedAt: '2026-11-29T00:00:00Z',
 					durationMs: 12,
-					status: 'finished',
+					status: 'completed',
 					statusText: 'Finished',
 					decisionId: null,
 					runLabel: null,
@@ -1491,7 +1491,7 @@ describe('StudioWorkspace.svelte (Chromium browser)', () => {
 						stepName: 'log-ok',
 						stepType: 'Log',
 						kindLabel: 'Log',
-						status: 'finished',
+						status: 'completed',
 						startedAt: '2026-11-29T00:00:00Z',
 						durationMs: 8,
 						inputs: { message: 'ok' },
@@ -1827,7 +1827,7 @@ describe('StudioWorkspace.svelte (Chromium browser)', () => {
 				startedBy: 'Manual',
 				startedAt: new Date().toISOString(),
 				durationMs: 1200,
-				status: 'finished',
+				status: 'completed',
 				statusText: 'Finished',
 				decisionId: null,
 				runLabel: null,
@@ -1859,7 +1859,7 @@ describe('StudioWorkspace.svelte (Chromium browser)', () => {
 				stepName: stepId,
 				stepType: 'Log',
 				kindLabel: 'Log',
-				status: 'finished',
+				status: 'completed',
 				startedAt: '2026-11-30T10:00:00Z',
 				durationMs: 240,
 				inputs: { message: stepId },
@@ -2023,7 +2023,7 @@ describe('StudioWorkspace.svelte (Chromium browser)', () => {
 			const { store, screen } = await mountWorkspace(BRANCH_SOURCE, { viewMode: 'flow' });
 			root = screen.container;
 			await userEvent.click(page.getByRole('radio', { name: 'A run' }));
-			await expect.poll(() => nodeEl('log-a')?.getAttribute('data-run-status')).toBe('finished');
+			await expect.poll(() => nodeEl('log-a')?.getAttribute('data-run-status')).toBe('completed');
 
 			store.selectedNodeId = 'log-a';
 			const inspector = page.getByTestId('studio-inspector');

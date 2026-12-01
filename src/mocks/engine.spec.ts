@@ -290,13 +290,13 @@ describe('mock engine Spec 14/15 editor foundations', () => {
 			.items.find((d) => d.question.includes('#1042'))!;
 		const splitSteps = e.steps(splitDecision.runId);
 		const waitStep = splitSteps.find((s) => s.stepId === 'step_ask_split');
-		expect(waitStep?.status).toBe('waiting');
+		expect(waitStep?.status).toBe('suspended');
 		expect(splitSteps.find((s) => s.stepId === 'step_route')?.status).toBe('not_run');
 
 		// Translate articles for DACH emits iterationStats on Split step
 		const wfTranslate = e.db.workflows.find((w) => w.name === 'Translate articles for DACH')!;
 		const translateRun = e.db.runs.find(
-			(r) => r.workflowId === wfTranslate.id && r.status === 'finished'
+			(r) => r.workflowId === wfTranslate.id && r.status === 'completed'
 		)!;
 		const translateSteps = e.steps(translateRun.id);
 		const loopStep = translateSteps.find((s) => s.stepId === 'step_for_each');
@@ -364,7 +364,7 @@ describe('mock engine Spec 14/15 editor foundations', () => {
 		const waitingPage = e.listRuns({
 			spaceId: top.id,
 			range: 'today',
-			show: 'waiting',
+			show: 'suspended',
 			page: 0,
 			size: 50
 		});

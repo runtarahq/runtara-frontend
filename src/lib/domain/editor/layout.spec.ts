@@ -356,7 +356,7 @@ describe('deterministic layout engine', () => {
 					stepName: 'Read inventory',
 					stepType: 'Table',
 					kindLabel: 'Table',
-					status: 'finished',
+					status: 'completed',
 					startedAt: '2026-11-27T10:00:00Z',
 					durationMs: 50,
 					inputs: null,
@@ -371,7 +371,7 @@ describe('deterministic layout engine', () => {
 					stepName: 'Any below reorder point?',
 					stepType: 'Condition',
 					kindLabel: 'Yes / no',
-					status: 'finished',
+					status: 'completed',
 					startedAt: '2026-11-27T10:00:01Z',
 					durationMs: 10,
 					inputs: null,
@@ -433,7 +433,7 @@ describe('deterministic layout engine', () => {
 					stepName: 'Route',
 					stepType: 'Switch',
 					kindLabel: 'Switch',
-					status: 'finished',
+					status: 'completed',
 					startedAt: '2026-11-27T10:00:00Z',
 					durationMs: 5,
 					inputs: null,
@@ -448,7 +448,7 @@ describe('deterministic layout engine', () => {
 					stepName: 'Step A',
 					stepType: 'Http',
 					kindLabel: 'HTTP',
-					status: 'finished',
+					status: 'completed',
 					startedAt: '2026-11-27T10:00:01Z',
 					durationMs: 20,
 					inputs: null,
@@ -463,7 +463,7 @@ describe('deterministic layout engine', () => {
 					stepName: 'Merge',
 					stepType: 'Slack',
 					kindLabel: 'Slack',
-					status: 'finished',
+					status: 'completed',
 					startedAt: '2026-11-27T10:00:02Z',
 					durationMs: 20,
 					inputs: null,
@@ -587,7 +587,7 @@ describe('deterministic layout engine', () => {
 			stepId: string,
 			stepName: string,
 			stepType: string,
-			status: 'finished' | 'failed' | 'not_run'
+			status: 'completed' | 'failed' | 'not_run'
 		) => ({
 			stepId,
 			number: 1,
@@ -598,7 +598,7 @@ describe('deterministic layout engine', () => {
 			startedAt: status === 'not_run' ? null : '2026-11-27T10:00:00Z',
 			durationMs: status === 'not_run' ? null : 10,
 			inputs: null,
-			outputs: status === 'finished' ? { ok: true } : null,
+			outputs: status === 'completed' ? { ok: true } : null,
 			error: status === 'failed' ? { code: 'ERR', message: 'Boom' } : null,
 			connection: null,
 			attempts: []
@@ -607,10 +607,10 @@ describe('deterministic layout engine', () => {
 		const caseARes = layoutExecutionPlan(nestedMergePlan, {
 			runMode: true,
 			runSteps: [
-				mkRunStep('outer', 'Outer', 'Condition', 'finished'),
-				mkRunStep('inner_sw', 'Inner', 'Switch', 'finished'),
-				mkRunStep('a_step', 'Step A', 'Http', 'finished'),
-				mkRunStep('outer_merge', 'Merge', 'Slack', 'finished')
+				mkRunStep('outer', 'Outer', 'Condition', 'completed'),
+				mkRunStep('inner_sw', 'Inner', 'Switch', 'completed'),
+				mkRunStep('a_step', 'Step A', 'Http', 'completed'),
+				mkRunStep('outer_merge', 'Merge', 'Slack', 'completed')
 			]
 		});
 		const innerPillsA = caseARes.nodes.filter(
@@ -623,10 +623,10 @@ describe('deterministic layout engine', () => {
 		const otherwiseRes = layoutExecutionPlan(nestedMergePlan, {
 			runMode: true,
 			runSteps: [
-				mkRunStep('outer', 'Outer', 'Condition', 'finished'),
-				mkRunStep('inner_sw', 'Inner', 'Switch', 'finished'),
+				mkRunStep('outer', 'Outer', 'Condition', 'completed'),
+				mkRunStep('inner_sw', 'Inner', 'Switch', 'completed'),
 				mkRunStep('a_step', 'Step A', 'Http', 'not_run'),
-				mkRunStep('outer_merge', 'Merge', 'Slack', 'finished')
+				mkRunStep('outer_merge', 'Merge', 'Slack', 'completed')
 			]
 		});
 		const innerPillsOth = otherwiseRes.nodes.filter(
@@ -656,7 +656,7 @@ describe('deterministic layout engine', () => {
 		const emptySwRes = layoutExecutionPlan(emptyColSwitch, {
 			runMode: true,
 			runSteps: [
-				mkRunStep('sw', 'Route', 'Switch', 'finished'),
+				mkRunStep('sw', 'Route', 'Switch', 'completed'),
 				mkRunStep('sa', 'SA', 'Http', 'not_run')
 			]
 		});
@@ -681,7 +681,7 @@ describe('deterministic layout engine', () => {
 		const partialCondRes = layoutExecutionPlan(partialCond, {
 			runMode: true,
 			runSteps: [
-				mkRunStep('c', 'Cond', 'Condition', 'finished'),
+				mkRunStep('c', 'Cond', 'Condition', 'completed'),
 				mkRunStep('sa', 'SA', 'Http', 'not_run')
 			]
 		});
@@ -701,7 +701,7 @@ describe('deterministic layout engine', () => {
 		};
 		const emptyColsCondRes = layoutExecutionPlan(emptyColsCond, {
 			runMode: true,
-			runSteps: [mkRunStep('c', 'Cond', 'Condition', 'finished')]
+			runSteps: [mkRunStep('c', 'Cond', 'Condition', 'completed')]
 		});
 		const yesColPill = emptyColsCondRes.nodes.find(
 			(n) => n.type === 'pill' && n.data.label === 'Yes'
@@ -728,7 +728,7 @@ describe('deterministic layout engine', () => {
 			runMode: true,
 			runSteps: [
 				mkRunStep('s1', 'Call API', 'Http', 'failed'),
-				mkRunStep('err1', 'Recover', 'Slack', 'finished')
+				mkRunStep('err1', 'Recover', 'Slack', 'completed')
 			]
 		});
 		const endNodes = recoverRes.nodes.filter((n) => n.type === 'endPill');
@@ -737,7 +737,7 @@ describe('deterministic layout engine', () => {
 		expect(s1End.data.faded).toBe(true);
 		expect(s1End.data.runStatus).toBeUndefined();
 		expect(err1End.data.faded).toBe(false);
-		expect(err1End.data.runStatus).toBe('finished');
+		expect(err1End.data.runStatus).toBe('completed');
 
 		// 4. Condition branching to two distinct Finish steps never activates both
 		const twoFinCond: ExecutionPlan = {
@@ -751,8 +751,8 @@ describe('deterministic layout engine', () => {
 		const twoFinExplicit = layoutExecutionPlan(twoFinCond, {
 			runMode: true,
 			runSteps: [
-				mkRunStep('c', 'Check', 'Condition', 'finished'),
-				mkRunStep('f_no', 'Rejected', 'Finish', 'finished')
+				mkRunStep('c', 'Check', 'Condition', 'completed'),
+				mkRunStep('f_no', 'Rejected', 'Finish', 'completed')
 			]
 		});
 		expect(
@@ -765,7 +765,7 @@ describe('deterministic layout engine', () => {
 
 		const twoFinNoRunSteps = layoutExecutionPlan(twoFinCond, {
 			runMode: true,
-			runSteps: [mkRunStep('c', 'Check', 'Condition', 'finished')]
+			runSteps: [mkRunStep('c', 'Check', 'Condition', 'completed')]
 		});
 		const activeEndCount = twoFinNoRunSteps.nodes.filter(
 			(n) => n.type === 'endPill' && !n.data.faded

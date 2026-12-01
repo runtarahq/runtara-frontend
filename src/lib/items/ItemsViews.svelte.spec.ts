@@ -359,7 +359,7 @@ describe('Item views (M2)', () => {
 			type: 'run.changed',
 			at: '2026-11-27T10:00:01Z',
 			topics: ['activity:sp_top'],
-			data: { run: { ...runEvent, status: 'finished', statusText: 'Finished' } }
+			data: { run: { ...runEvent, status: 'completed', statusText: 'Finished' } }
 		});
 		await expect.poll(() => ovSpy.mock.calls.length).toBe(4);
 

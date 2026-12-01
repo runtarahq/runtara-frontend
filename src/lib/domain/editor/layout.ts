@@ -102,7 +102,7 @@ function summarizeRunStepOutput(rs?: RunStep): string | null {
 		const err = rs.error as { message?: string; code?: string } | null;
 		return err?.message ?? err?.code ?? 'Failed';
 	}
-	if (rs.status === 'waiting') return 'Waiting on a person';
+	if (rs.status === 'suspended') return 'Waiting on a person';
 	if (rs.status === 'running') return 'Running…';
 	if (rs.status === 'not_run') return null;
 	const out = rs.outputs;
@@ -225,7 +225,7 @@ export function layoutExecutionPlan(
 		}
 
 		if (slot.kind === 'on-wait') {
-			if (rs?.status !== 'waiting' && rs?.status !== 'finished') return false;
+			if (rs?.status !== 'suspended' && rs?.status !== 'completed') return false;
 			if (targetId && steps[targetId] && lookupRunStep(steps[targetId])) {
 				return takenStepIds.has(targetId);
 			}
@@ -233,7 +233,7 @@ export function layoutExecutionPlan(
 		}
 
 		// Normal forward slots require the step to have finished (unless parallel-branch whose parent Parallel may still be running/waiting)
-		if (slot.kind !== 'parallel-branch' && rs && rs.status !== 'finished') {
+		if (slot.kind !== 'parallel-branch' && rs && rs.status !== 'completed') {
 			return false;
 		}
 		if (
@@ -245,7 +245,7 @@ export function layoutExecutionPlan(
 			const tStep = steps[targetId];
 			if (tStep?.stepType === 'Finish') {
 				if (lookupRunStep(tStep)) return takenStepIds.has(targetId);
-				return rs?.status === 'finished';
+				return rs?.status === 'completed';
 			}
 			if (tStep?.stepType === 'Error') {
 				if (lookupRunStep(tStep)) return takenStepIds.has(targetId);
@@ -376,7 +376,7 @@ export function layoutExecutionPlan(
 		const tStep = steps[targetId];
 		if (tStep?.stepType === 'Finish' || tStep?.stepType === 'Error') {
 			if (lookupRunStep(tStep)) return takenStepIds.has(targetId);
-			return rs?.status === 'finished';
+			return rs?.status === 'completed';
 		}
 		return takenStepIds.has(targetId);
 	};
@@ -508,7 +508,7 @@ export function layoutExecutionPlan(
 				? isBranchEdgeTaken(steps[callerFromStepId], callerSlot, endStep.id)
 				: callerFromStepId
 					? takenStepIds.has(callerFromStepId) &&
-						lookupRunStep(steps[callerFromStepId])?.status === 'finished'
+						lookupRunStep(steps[callerFromStepId])?.status === 'completed'
 					: takenStepIds.has(endStep.id);
 		const callerTaken = !parentFaded && rawCallerTaken;
 
@@ -573,7 +573,7 @@ export function layoutExecutionPlan(
 						: undefined,
 				problemSeverity: stepProblems[0]?.severity,
 				problemCode: stepProblems[0]?.code,
-				runStatus: reached ? (rs?.status ?? 'finished') : undefined,
+				runStatus: reached ? (rs?.status ?? 'completed') : undefined,
 				faded: runMode && !reached
 			}
 		};
@@ -597,7 +597,7 @@ export function layoutExecutionPlan(
 			(forceFaded ||
 				!afterStepId ||
 				!takenStepIds.has(afterStepId) ||
-				(afterRs !== undefined && afterRs.status !== 'finished'));
+				(afterRs !== undefined && afterRs.status !== 'completed'));
 		const node: EndPillFlowNode = {
 			id: `end:implicit#${endCounter}`,
 			type: 'endPill',

@@ -69,15 +69,16 @@ export function runStatusWords(status: string): StatusLabel {
 
 /** How long a run took, or nothing while it is still going. */
 export function runTook(run: Pick<RunSummary, 'status' | 'durationMs'>): string {
-	if (run.status === 'running' || run.status === 'waiting' || run.status === 'retrying') return '';
+	if (run.status === 'running' || run.status === 'suspended' || run.status === 'retrying')
+		return '';
 	return run.durationMs === null || run.durationMs === undefined ? '' : duration(run.durationMs);
 }
 
 const STEP_WORDS: Record<StepStatus, StatusLabel> = {
-	finished: { tone: 'ok', text: 'Finished' },
+	completed: { tone: 'ok', text: 'Finished' },
 	failed: { tone: 'failed', text: 'Failed' },
 	running: { tone: 'running', text: 'Running' },
-	waiting: { tone: 'waiting', text: 'Waiting' },
+	suspended: { tone: 'waiting', text: 'Waiting' },
 	not_run: { tone: 'muted', text: 'Not run' }
 };
 
@@ -94,7 +95,7 @@ export function stepStatusWords(status: string): StatusLabel {
 export function stepTime(step: Pick<RunStep, 'status' | 'durationMs'>): string {
 	const d = step.durationMs;
 	const took = d === null || d === undefined || !Number.isFinite(d) ? '' : duration(d);
-	if (step.status === 'finished') return took || 'Finished';
+	if (step.status === 'completed') return took || 'Finished';
 	if (step.status === 'failed') return took ? `Failed · ${took}` : 'Failed';
 	return stepStatusWords(step.status).text;
 }
@@ -173,7 +174,7 @@ export function stepOutputs(step: Pick<RunStep, 'outputs'>): unknown {
 export function returnedLine(step: Pick<RunStep, 'status' | 'outputs' | 'error'>): string {
 	if (step.status === 'failed') return errorLine(step.error) || 'Failed';
 	if (step.status === 'running') return 'Running…';
-	if (step.status === 'waiting') return 'Waiting';
+	if (step.status === 'suspended') return 'Waiting';
 	if (step.status === 'not_run') return 'Not run';
 	const outputs = stepOutputs(step);
 	if (isEmpty(outputs)) return NOTHING_RECORDED;

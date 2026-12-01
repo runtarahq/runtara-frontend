@@ -5,12 +5,12 @@ export function matchesRunFilter(status: RunStatus, show: RunFilter): boolean {
 	switch (show) {
 		case 'all':
 			return true;
-		case 'waiting':
-			return status === 'waiting' || status === 'paused';
+		case 'suspended':
+			return status === 'suspended' || status === 'paused';
 		case 'running':
 			return status === 'running' || status === 'retrying';
-		case 'finished':
-			return status === 'finished' || status === 'sample';
+		case 'completed':
+			return status === 'completed' || status === 'sample';
 		default:
 			return status === show;
 	}
@@ -18,7 +18,7 @@ export function matchesRunFilter(status: RunStatus, show: RunFilter): boolean {
 
 /** A failed row opens run detail; a waiting row opens the decision; others open their run. */
 export function runHref(run: RunSummary): string {
-	if (run.status === 'waiting' && run.decisionId) return `/waiting?d=${run.decisionId}`;
+	if (run.status === 'suspended' && run.decisionId) return `/waiting?d=${run.decisionId}`;
 	return `/runs/${run.id}`;
 }
 

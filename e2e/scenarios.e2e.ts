@@ -292,7 +292,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Coverage', () => {
 		});
 
 		const liveRow = page.getByTestId('run-row').filter({ hasText: 'Approve expenses' }).first();
-		await expect(liveRow).toHaveAttribute('data-status', 'waiting');
+		await expect(liveRow).toHaveAttribute('data-status', 'suspended');
 		const runId = await liveRow.getAttribute('data-run');
 		expect(runId).toBeTruthy();
 
@@ -308,7 +308,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Coverage', () => {
 
 		await page.goto(`/runs/${runId}`);
 		await expect(page.getByTestId('run-status')).toHaveText(/Running|Finished/);
-		await page.goto('/activity?show=waiting');
+		await page.goto('/activity?show=suspended');
 		await expect(page.locator(`[data-testid="run-row"][data-run="${runId}"]`)).toHaveCount(0);
 	});
 
@@ -329,7 +329,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Coverage', () => {
 		// Run detail hides Retry and Answer it
 		await page.goto('/runs/run_8f2c41');
 		await expect(page.getByTestId('retry')).toHaveCount(0);
-		await page.goto('/activity?show=waiting');
+		await page.goto('/activity?show=suspended');
 		const waitingRunId = await page.getByTestId('run-row').first().getAttribute('data-run');
 		expect(waitingRunId).toBeTruthy();
 		await page.goto(`/runs/${waitingRunId}`);
@@ -762,7 +762,7 @@ test.describe('Tier 4 — Real-World Application Scenarios', () => {
 		await expect(page.getByTestId('new-workflow')).toHaveCount(0);
 		await expect(page.getByTestId('new-space')).toHaveCount(0);
 
-		await page.goto('/activity?show=waiting');
+		await page.goto('/activity?show=suspended');
 		const boundaryRunId = await page.getByTestId('run-row').first().getAttribute('data-run');
 		expect(boundaryRunId).toBeTruthy();
 		await page.goto(`/runs/${boundaryRunId}`);

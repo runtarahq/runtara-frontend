@@ -102,7 +102,7 @@ describe('RunOverlayController (Chromium browser)', () => {
 
 	it('avoids duplicate reloads on identical runId in direct-fallback mode and handles undefined durationMs in formatRunBadgeText', async () => {
 		const runSpy = vi.spyOn(core, 'run').mockResolvedValue({
-			data: makeRunDetail({ id: 'run_direct', status: 'finished' }),
+			data: makeRunDetail({ id: 'run_direct', status: 'completed' }),
 			cursor: '1'
 		});
 		const stepsSpy = vi.spyOn(core, 'steps').mockResolvedValue({
@@ -113,7 +113,7 @@ describe('RunOverlayController (Chromium browser)', () => {
 				limit: 100,
 				offset: 0,
 				totalCount: 1,
-				steps: [makeStep('s1', { status: 'finished', durationMs: 10 })]
+				steps: [makeStep('s1', { status: 'completed', durationMs: 10 })]
 			},
 			cursor: '1'
 		});
@@ -121,7 +121,7 @@ describe('RunOverlayController (Chromium browser)', () => {
 		const controller = new RunOverlayController();
 		controller.setRunId('run_direct');
 		await vi.waitFor(() => {
-			expect(controller.stepsById?.['s1']?.status).toBe('finished');
+			expect(controller.stepsById?.['s1']?.status).toBe('completed');
 		});
 		expect(runSpy).toHaveBeenCalledTimes(1);
 		expect(stepsSpy).toHaveBeenCalledTimes(1);
@@ -129,7 +129,7 @@ describe('RunOverlayController (Chromium browser)', () => {
 		// Calling setRunId with the same runId in direct mode must be a no-op
 		controller.setRunId('run_direct');
 		expect(runSpy).toHaveBeenCalledTimes(1);
-		expect(controller.stepsById?.['s1']?.status).toBe('finished');
+		expect(controller.stepsById?.['s1']?.status).toBe('completed');
 
 		controller.destroy();
 
@@ -145,7 +145,7 @@ describe('RunOverlayController (Chromium browser)', () => {
 		expect(
 			formatRunBadgeText(
 				makeStep('s_undef_w', {
-					status: 'waiting',
+					status: 'suspended',
 					durationMs: undefined as unknown as null
 				})
 			)
@@ -153,7 +153,7 @@ describe('RunOverlayController (Chromium browser)', () => {
 		expect(
 			formatRunBadgeText(
 				makeStep('s_undef_f', {
-					status: 'finished',
+					status: 'completed',
 					durationMs: undefined as unknown as null
 				})
 			)
@@ -166,7 +166,11 @@ describe('RunOverlayController (Chromium browser)', () => {
 			.mockRejectedValueOnce(new ApiRequestError(404, 'not_found', 'Instance not committed yet'))
 			.mockRejectedValueOnce(new ApiRequestError(404, 'not_found', 'Still committing'))
 			.mockResolvedValueOnce({
-				data: makeRunDetail({ id: 'run_fresh_direct', status: 'finished', statusText: 'Finished' }),
+				data: makeRunDetail({
+					id: 'run_fresh_direct',
+					status: 'completed',
+					statusText: 'Finished'
+				}),
 				cursor: '1'
 			});
 		const stepsSpy = vi.spyOn(core, 'steps').mockResolvedValue({
@@ -177,7 +181,7 @@ describe('RunOverlayController (Chromium browser)', () => {
 				limit: 100,
 				offset: 0,
 				totalCount: 1,
-				steps: [makeStep('log-total', { status: 'finished', durationMs: 11 })]
+				steps: [makeStep('log-total', { status: 'completed', durationMs: 11 })]
 			},
 			cursor: '1'
 		});
@@ -199,7 +203,7 @@ describe('RunOverlayController (Chromium browser)', () => {
 
 		// After delay + 2 transient 404s, transitions cleanly to finished steps without locking notFound
 		await vi.waitFor(() => {
-			expect(controller.stepsById?.['log-total']?.status).toBe('finished');
+			expect(controller.stepsById?.['log-total']?.status).toBe('completed');
 		});
 		expect(runSpy).toHaveBeenCalledTimes(3);
 		expect(stepsSpy).toHaveBeenCalledTimes(1);
@@ -227,7 +231,7 @@ describe('RunOverlayController (Chromium browser)', () => {
 		// Switching/clearing setRunId during initial settle delay or retry backoff leaks zero stale fetches
 		runSpy.mockReset();
 		runSpy.mockResolvedValue({
-			data: makeRunDetail({ id: 'run_replacement', status: 'finished' }),
+			data: makeRunDetail({ id: 'run_replacement', status: 'completed' }),
 			cursor: '2'
 		});
 		const cancelController = new RunOverlayController({
@@ -294,7 +298,7 @@ describe('RunOverlayController (Chromium browser)', () => {
 			.spyOn(core, 'run')
 			.mockResolvedValueOnce({ data: makeRunDetail(), cursor: '1' })
 			.mockResolvedValueOnce({
-				data: makeRunDetail({ status: 'finished', statusText: 'Finished', state: { done: true } }),
+				data: makeRunDetail({ status: 'completed', statusText: 'Finished', state: { done: true } }),
 				cursor: '3'
 			});
 
@@ -321,8 +325,8 @@ describe('RunOverlayController (Chromium browser)', () => {
 					offset: 0,
 					totalCount: 2,
 					steps: [
-						makeStep('log-total', { status: 'finished', durationMs: 14, outputs: { ok: true } }),
-						makeStep('mark-processed', { number: 2, status: 'finished', durationMs: 9 })
+						makeStep('log-total', { status: 'completed', durationMs: 14, outputs: { ok: true } }),
+						makeStep('mark-processed', { number: 2, status: 'completed', durationMs: 9 })
 					]
 				},
 				cursor: '3'
@@ -343,10 +347,10 @@ describe('RunOverlayController (Chromium browser)', () => {
 			topics: ['run:run_1'],
 			data: {
 				runId: 'run_1',
-				step: makeStep('log-total', { status: 'finished', durationMs: 12 })
+				step: makeStep('log-total', { status: 'completed', durationMs: 12 })
 			}
 		});
-		expect(controller.stepsById?.['log-total']?.status).toBe('finished');
+		expect(controller.stepsById?.['log-total']?.status).toBe('completed');
 		expect(controller.stepsById?.['log-total']?.durationMs).toBe(12);
 
 		// Live SSE run.changed with status transition triggers refetch
@@ -365,7 +369,7 @@ describe('RunOverlayController (Chromium browser)', () => {
 					startedBy: 'Manual',
 					startedAt: '2026-11-28T00:00:00Z',
 					durationMs: 25,
-					status: 'finished',
+					status: 'completed',
 					statusText: 'Finished',
 					decisionId: null,
 					runLabel: null
@@ -374,7 +378,7 @@ describe('RunOverlayController (Chromium browser)', () => {
 		});
 
 		await vi.waitFor(() => {
-			expect(controller.stepsById?.['mark-processed']?.status).toBe('finished');
+			expect(controller.stepsById?.['mark-processed']?.status).toBe('completed');
 		});
 		expect(runSpy).toHaveBeenCalledTimes(2);
 		expect(stepsSpy).toHaveBeenCalledTimes(2);
@@ -414,7 +418,7 @@ describe('RunOverlayController (Chromium browser)', () => {
 				cursor: ''
 			})
 			.mockResolvedValueOnce({
-				data: makeRunDetail({ id: 'run_poll', status: 'finished', statusText: 'Finished' }),
+				data: makeRunDetail({ id: 'run_poll', status: 'completed', statusText: 'Finished' }),
 				cursor: ''
 			});
 
@@ -452,7 +456,7 @@ describe('RunOverlayController (Chromium browser)', () => {
 					limit: 100,
 					offset: 0,
 					totalCount: 1,
-					steps: [makeStep('mark-processed', { status: 'finished', durationMs: 7 })]
+					steps: [makeStep('mark-processed', { status: 'completed', durationMs: 7 })]
 				},
 				cursor: ''
 			});
@@ -461,8 +465,8 @@ describe('RunOverlayController (Chromium browser)', () => {
 		controller.setRunId('run_poll');
 
 		await vi.waitFor(() => {
-			expect(controller.runDetail?.status).toBe('finished');
-			expect(controller.stepsById?.['mark-processed']?.status).toBe('finished');
+			expect(controller.runDetail?.status).toBe('completed');
+			expect(controller.stepsById?.['mark-processed']?.status).toBe('completed');
 		});
 		expect(controller.loading).toBe(false);
 		expect(runSpy).toHaveBeenCalledTimes(3);
@@ -603,11 +607,11 @@ describe('RunOverlayController (Chromium browser)', () => {
 		expect(runBCalls).toBe(2);
 
 		resolveRunBPoll({
-			data: makeRunDetail({ id: 'run_B', status: 'finished', statusText: 'Finished' }),
+			data: makeRunDetail({ id: 'run_B', status: 'completed', statusText: 'Finished' }),
 			cursor: ''
 		});
 		await vi.waitFor(() => {
-			expect(controller.runDetail?.status).toBe('finished');
+			expect(controller.runDetail?.status).toBe('completed');
 		});
 		controller.destroy();
 	});
@@ -634,7 +638,7 @@ describe('RunOverlayController (Chromium browser)', () => {
 			}
 			// 3: SSE onResync refresh
 			return Promise.resolve({
-				data: makeRunDetail({ id: 'run_race', status: 'finished', statusText: 'Finished' }),
+				data: makeRunDetail({ id: 'run_race', status: 'completed', statusText: 'Finished' }),
 				cursor: '2'
 			});
 		});
@@ -670,7 +674,7 @@ describe('RunOverlayController (Chromium browser)', () => {
 					limit: 100,
 					offset: 0,
 					totalCount: 1,
-					steps: [makeStep('mark-processed', { status: 'finished', durationMs: 8 })]
+					steps: [makeStep('mark-processed', { status: 'completed', durationMs: 8 })]
 				},
 				cursor: '2'
 			});
@@ -689,8 +693,8 @@ describe('RunOverlayController (Chromium browser)', () => {
 			topics: []
 		});
 		await vi.waitFor(() => {
-			expect(controller.runDetail?.status).toBe('finished');
-			expect(controller.stepsById?.['mark-processed']?.status).toBe('finished');
+			expect(controller.runDetail?.status).toBe('completed');
+			expect(controller.stepsById?.['mark-processed']?.status).toBe('completed');
 		});
 
 		// Drop SSE back to disconnected so only snapshotGen guards against stale poll commit
@@ -712,13 +716,13 @@ describe('RunOverlayController (Chromium browser)', () => {
 		await Promise.resolve();
 		await Promise.resolve();
 
-		expect(controller.runDetail?.status).toBe('finished');
-		expect(controller.stepsById?.['mark-processed']?.status).toBe('finished');
+		expect(controller.runDetail?.status).toBe('completed');
+		expect(controller.stepsById?.['mark-processed']?.status).toBe('completed');
 
 		await new Promise((r) => setTimeout(r, 25));
 
-		expect(controller.runDetail?.status).toBe('finished');
-		expect(controller.stepsById?.['mark-processed']?.status).toBe('finished');
+		expect(controller.runDetail?.status).toBe('completed');
+		expect(controller.stepsById?.['mark-processed']?.status).toBe('completed');
 		expect(runCalls).toBe(3);
 		expect(stepsCalls).toBe(3);
 		controller.destroy();
@@ -780,7 +784,7 @@ describe('RunOverlayController (Chromium browser)', () => {
 					limit: 100,
 					offset: 0,
 					totalCount: 1,
-					steps: [makeStep('s1', { status: 'finished', durationMs: 12 })]
+					steps: [makeStep('s1', { status: 'completed', durationMs: 12 })]
 				},
 				cursor: '2'
 			});
@@ -824,12 +828,12 @@ describe('RunOverlayController (Chromium browser)', () => {
 		expect(controller.stepsById?.['s1']?.status).toBe('running');
 
 		resolveResyncRun({
-			data: makeRunDetail({ id: 'run_live_race', status: 'finished', statusText: 'Finished' }),
+			data: makeRunDetail({ id: 'run_live_race', status: 'completed', statusText: 'Finished' }),
 			cursor: '2'
 		});
 		await vi.waitFor(() => {
-			expect(controller.runDetail?.status).toBe('finished');
-			expect(controller.stepsById?.['s1']?.status).toBe('finished');
+			expect(controller.runDetail?.status).toBe('completed');
+			expect(controller.stepsById?.['s1']?.status).toBe('completed');
 		});
 		controller.destroy();
 	});
@@ -860,7 +864,7 @@ describe('RunOverlayController (Chromium browser)', () => {
 		expect(inSplitNode?.runtimeStepId).toBe('in-split');
 
 		vi.spyOn(core, 'run').mockResolvedValue({
-			data: makeRunDetail({ id: 'run_try_cont', status: 'finished', statusText: 'Finished' }),
+			data: makeRunDetail({ id: 'run_try_cont', status: 'completed', statusText: 'Finished' }),
 			cursor: '1'
 		});
 		vi.spyOn(core, 'steps').mockResolvedValue({
@@ -873,19 +877,19 @@ describe('RunOverlayController (Chromium browser)', () => {
 				totalCount: 4,
 				steps: [
 					makeStep('a', { number: 1, status: 'failed' }),
-					makeStep('catch-log', { number: 2, status: 'finished', durationMs: 3 }),
+					makeStep('catch-log', { number: 2, status: 'completed', durationMs: 3 }),
 					makeStep('b__2', {
 						number: 3,
 						stepType: 'Split',
 						kindLabel: 'Split',
-						status: 'finished',
+						status: 'completed',
 						durationMs: 18
 					}),
 					makeStep('in-split', {
 						number: 4,
 						stepType: 'Log',
 						kindLabel: 'Log',
-						status: 'finished',
+						status: 'completed',
 						durationMs: 5
 					})
 				]
@@ -897,9 +901,9 @@ describe('RunOverlayController (Chromium browser)', () => {
 		controller.setRunId('run_try_cont');
 
 		await vi.waitFor(() => {
-			expect(controller.stepsById?.['b__2']?.status).toBe('finished');
-			expect(controller.stepsById?.['b']?.status).toBe('finished');
-			expect(controller.stepsById?.['in-split']?.status).toBe('finished');
+			expect(controller.stepsById?.['b__2']?.status).toBe('completed');
+			expect(controller.stepsById?.['b']?.status).toBe('completed');
+			expect(controller.stepsById?.['in-split']?.status).toBe('completed');
 		});
 
 		// Render StudioCanvas with controller.stepsById and confirm both b and in-split render badges
@@ -911,24 +915,24 @@ describe('RunOverlayController (Chromium browser)', () => {
 
 		const splitEl = canvasScreen.container.querySelector('[data-node-id="b"]') as HTMLElement;
 		expect(splitEl).not.toBeNull();
-		expect(splitEl.getAttribute('data-run-status')).toBe('finished');
+		expect(splitEl.getAttribute('data-run-status')).toBe('completed');
 		const splitBadge = splitEl.querySelector('[data-testid="studio-node-run-badge"]');
-		expect(splitBadge?.getAttribute('data-status')).toBe('finished');
+		expect(splitBadge?.getAttribute('data-status')).toBe('completed');
 
 		const inSplitEl = canvasScreen.container.querySelector(
 			'[data-node-id="in-split"]'
 		) as HTMLElement;
 		expect(inSplitEl).not.toBeNull();
-		expect(inSplitEl.getAttribute('data-run-status')).toBe('finished');
+		expect(inSplitEl.getAttribute('data-run-status')).toBe('completed');
 		const inSplitBadge = inSplitEl.querySelector('[data-testid="studio-node-run-badge"]');
-		expect(inSplitBadge?.getAttribute('data-status')).toBe('finished');
+		expect(inSplitBadge?.getAttribute('data-status')).toBe('completed');
 
 		await canvasScreen.unmount();
 		controller.destroy();
 
 		// Also verify primary step is NOT overwritten when both primary `b` and clone `b__2` exist
 		vi.spyOn(core, 'run').mockResolvedValue({
-			data: makeRunDetail({ id: 'run_primary_wins', status: 'finished' }),
+			data: makeRunDetail({ id: 'run_primary_wins', status: 'completed' }),
 			cursor: '2'
 		});
 		vi.spyOn(core, 'steps').mockResolvedValue({
@@ -941,7 +945,7 @@ describe('RunOverlayController (Chromium browser)', () => {
 				totalCount: 2,
 				steps: [
 					makeStep('b', { number: 1, status: 'failed', durationMs: 4 }),
-					makeStep('b__2', { number: 2, status: 'finished', durationMs: 9 })
+					makeStep('b__2', { number: 2, status: 'completed', durationMs: 9 })
 				]
 			},
 			cursor: '2'
@@ -951,7 +955,7 @@ describe('RunOverlayController (Chromium browser)', () => {
 		primaryController.setRunId('run_primary_wins');
 		await vi.waitFor(() => {
 			expect(primaryController.stepsById?.['b']?.status).toBe('failed');
-			expect(primaryController.stepsById?.['b__2']?.status).toBe('finished');
+			expect(primaryController.stepsById?.['b__2']?.status).toBe('completed');
 		});
 		primaryController.destroy();
 	});
@@ -1017,10 +1021,10 @@ describe('RunOverlayController (Chromium browser)', () => {
 			topics: ['run:run_fresh_sse'],
 			data: {
 				runId: 'run_fresh_sse',
-				step: makeStep('log-total', { status: 'finished', durationMs: 19 })
+				step: makeStep('log-total', { status: 'completed', durationMs: 19 })
 			}
 		});
-		expect(controller.stepsById?.['log-total']?.status).toBe('finished');
+		expect(controller.stepsById?.['log-total']?.status).toBe('completed');
 		controller.destroy();
 	});
 });
