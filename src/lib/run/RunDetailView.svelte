@@ -566,7 +566,13 @@
 							{#each selected.attempts as a, i (i)}
 								<li class="flex gap-3 border-t border-row py-1.5 first:border-t-0">
 									<span class="mono text-muted">{clockSeconds(a.at, tz)}</span>
-									<span class={a.outcome === 'completed' ? 'text-ok-text' : 'text-failed-text'}>
+									<span
+										class={a.outcome === 'completed'
+											? 'text-ok-text'
+											: a.outcome === 'failed' || a.outcome === 'timed_out'
+												? 'text-failed-text'
+												: 'text-waiting-text'}
+									>
 										{a.text}
 									</span>
 								</li>
