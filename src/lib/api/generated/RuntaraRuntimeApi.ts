@@ -402,6 +402,15 @@ export type ActiveEngine = "components" | "executor";
 /** Behavior when `WaitForSignalStep.timeoutMs` elapses without a response. */
 export type ActionTimeoutBehavior = "fail" | "remind";
 
+export interface AcceptInvitationRequest {
+  token: string;
+}
+
+export interface AcceptedInvitation {
+  role: MemberRole;
+  tenant: string;
+}
+
 /**
  * Assignee configuration on a wait-for-signal action.
  *
@@ -1352,12 +1361,8 @@ export interface ApiResponseSetupState {
     areas: HelpArea[];
     company: SetupCompany;
     finished: boolean;
-    invitations: SetupInvite[];
-    /** @min 0 */
-    invited?: number | null;
     /** @format int32 */
     page: number;
-    skipped?: SkippedInvite[] | null;
     somethingElse: string;
     structure?: null | Structure;
   };
@@ -1407,8 +1412,6 @@ export interface ApiResponseSpaceRemoval {
     /** @format int64 */
     connections: number;
     dryRun: boolean;
-    /** @format int64 */
-    invitations: number;
     /** @format int64 */
     members: number;
     movedTo: string;
@@ -4445,12 +4448,19 @@ export interface InstanceInputs {
   variables?: any;
 }
 
+/**
+ * An open invitation. `link` is its accept link, answered only when it is made: only the
+ * token's hash is kept.
+ */
 export interface Invitation {
   email: string;
+  /** Whether it was sent by email (only when it is made). */
+  emailed?: boolean | null;
   expiresAt: string;
   id: string;
   invitedAt: string;
   invitedBy?: string | null;
+  link?: string | null;
   role: MemberRole;
   spaceId?: string | null;
 }
@@ -6144,6 +6154,10 @@ export interface SetAiToolRequest {
   tool: string;
 }
 
+export interface SetRoleRequest {
+  role: string;
+}
+
 /**
  * Merge values into the run's state, declared by the workflow's
  * `stateSchema`.
@@ -6201,24 +6215,11 @@ export interface SetupCompanyPatch {
   name?: string | null;
 }
 
-export interface SetupInvite {
-  email: string;
-  role: MemberRole;
-  spaceId?: string | null;
-}
-
-export interface SetupInvitePatch {
-  email?: string | null;
-  role?: string | null;
-  spaceId?: string | null;
-}
-
 export interface SetupPatch {
   aiTool?: string | null;
   areas?: HelpArea[] | null;
   company?: null | SetupCompanyPatch;
   gettingStartedDismissed?: boolean | null;
-  invitations?: SetupInvitePatch[] | null;
   /** @format int32 */
   page?: number | null;
   somethingElse?: string | null;
@@ -6229,12 +6230,8 @@ export interface SetupState {
   areas: HelpArea[];
   company: SetupCompany;
   finished: boolean;
-  invitations: SetupInvite[];
-  /** @min 0 */
-  invited?: number | null;
   /** @format int32 */
   page: number;
-  skipped?: SkippedInvite[] | null;
   somethingElse: string;
   structure?: null | Structure;
 }
@@ -6291,8 +6288,6 @@ export interface SpaceRemoval {
   /** @format int64 */
   connections: number;
   dryRun: boolean;
-  /** @format int64 */
-  invitations: number;
   /** @format int64 */
   members: number;
   movedTo: string;
@@ -9696,6 +9691,28 @@ export class Api<
     /**
      * No description
      *
+     * @tags people-controller
+     * @name AcceptInvitation
+     * @request POST:/api/runtime/invitations/accept
+     * @secure
+     */
+    acceptInvitation: (
+      data: AcceptInvitationRequest,
+      params: RequestParams = {},
+    ) =>
+      this.request<AcceptedInvitation, PlainErrorResponse>({
+        path: `/api/runtime/invitations/accept`,
+        method: "POST",
+        body: data,
+        secure: true,
+        type: "application/json",
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
      * @tags workflow-step-type-api
      * @name GetWorkflowStepTypesHandler
      * @summary Get all available workflow step types
@@ -10692,6 +10709,44 @@ export class Api<
         path: `/api/runtime/people/invitations/${id}`,
         method: "DELETE",
         secure: true,
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags people-controller
+     * @name RemoveMember
+     * @request DELETE:/api/runtime/people/{userId}
+     * @secure
+     */
+    removeMember: (userId: string, params: RequestParams = {}) =>
+      this.request<void, PlainErrorResponse>({
+        path: `/api/runtime/people/${userId}`,
+        method: "DELETE",
+        secure: true,
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags people-controller
+     * @name SetMemberRole
+     * @request PATCH:/api/runtime/people/{userId}
+     * @secure
+     */
+    setMemberRole: (
+      userId: string,
+      data: SetRoleRequest,
+      params: RequestParams = {},
+    ) =>
+      this.request<void, PlainErrorResponse>({
+        path: `/api/runtime/people/${userId}`,
+        method: "PATCH",
+        body: data,
+        secure: true,
+        type: "application/json",
         ...params,
       }),
 
