@@ -18,9 +18,24 @@ import GettingStarted from './GettingStarted.svelte';
 import SpaceOverview from './SpaceOverview.svelte';
 import WorkspaceOverview from './WorkspaceOverview.svelte';
 
-const mockGoto = vi.fn<(...args: unknown[]) => Promise<void>>().mockResolvedValue(undefined);
+// The address the page reads; navigating with a URL replaces it, as SvelteKit would.
+const mockUrlBox = $state({ current: new URL('http://localhost/') });
+const followUrl = (u: unknown) => {
+	if (u instanceof URL) mockUrlBox.current = u;
+	return Promise.resolve();
+};
+const mockGoto = vi.fn<(...args: unknown[]) => Promise<void>>().mockImplementation(followUrl);
 vi.mock('$app/navigation', () => ({
 	goto: (...args: unknown[]) => mockGoto(...args)
+}));
+vi.mock('$app/state', () => ({
+	page: {
+		get url() {
+			return mockUrlBox.current;
+		},
+		params: {},
+		error: null
+	}
 }));
 
 const DIMENSIONS: Dimension[] = [
@@ -99,6 +114,8 @@ describe('Space views (M2)', () => {
 	beforeEach(async () => {
 		vi.restoreAllMocks();
 		mockGoto.mockClear();
+		mockGoto.mockImplementation(followUrl);
+		mockUrlBox.current = new URL('http://localhost/');
 		session.me = {
 			org_id: 'org_acme',
 			user_id: 'u1',
@@ -598,6 +615,8 @@ describe('Space views (M2)', () => {
 		await expect.poll(cardOrder).toEqual(['Alpha', 'Beta', 'Zeta']);
 
 		await screen.getByRole('radio', { name: 'Table' }).click();
+		expect(mockUrlBox.current.searchParams.get('layout')).toBe('table');
+		expect(mockUrlBox.current.searchParams.get('sort')).toBe('name');
 		await expect.element(screen.getByTestId('space-cards')).not.toBeInTheDocument();
 		await expect.poll(rowOrder).toEqual(['Alpha', 'Beta', 'Zeta']);
 
