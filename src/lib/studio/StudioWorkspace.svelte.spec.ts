@@ -1948,6 +1948,29 @@ describe('StudioWorkspace.svelte (Chromium browser)', () => {
 			await screen.unmount();
 		});
 
+		it('the run picker reads the runs again each time it opens, so a finished run says Finished', async () => {
+			mockRuns(
+				[
+					summary({ id: 'run_a1' }),
+					summary({ id: 'run_b2', status: 'running', statusText: 'Running' })
+				],
+				{ run_a1: [step('log-a')] }
+			);
+			const { screen } = await mountWorkspace(BRANCH_SOURCE, { viewMode: 'flow' });
+			root = screen.container;
+			await userEvent.click(page.getByRole('radio', { name: 'A run' }));
+			const runsSpy = vi.spyOn(core, 'runs').mockResolvedValue({
+				data: runsPage([summary({ id: 'run_a1' }), summary({ id: 'run_b2' })]),
+				cursor: '2'
+			});
+			await userEvent.click(page.getByTestId('studio-run-picker-button'));
+			await expect.poll(() => runsSpy.mock.calls.length).toBeGreaterThan(0);
+			await expect
+				.poll(() => page.getByTestId('studio-run-option').nth(1).element().textContent ?? '')
+				.toMatch(/Finished/);
+			await screen.unmount();
+		});
+
 		it('draws the way the run took in ink and fades what it did not reach; cards say what they returned', async () => {
 			mockRuns([summary({ id: 'run_yes' })], {
 				run_yes: [

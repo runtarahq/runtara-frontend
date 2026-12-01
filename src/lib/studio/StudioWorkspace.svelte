@@ -770,7 +770,8 @@
 						data-testid="studio-run-picker-button"
 						onclick={() => {
 							runPickerOpen = !runPickerOpen;
-							if (runPickerOpen && recentRuns === null) void loadRecentRuns();
+							// Opening the list reads it again: runs finish while the picker is closed.
+							if (runPickerOpen) void loadRecentRuns();
 						}}
 					>
 						{#if selectedRunSummary}
@@ -806,7 +807,10 @@
 							{#if recentRuns && recentRuns.length > 0}
 								<ul role="listbox" aria-label="Recent runs" class="max-h-90 overflow-y-auto">
 									{#each recentRuns as r (r.id)}
-										{@const label = runStatusWords(r.status)}
+										<!-- The run on the canvas has the latest word on its own status. -->
+										{@const label = runStatusWords(
+											runOverlay.runDetail?.id === r.id ? runOverlay.runDetail.status : r.status
+										)}
 										<li
 											role="option"
 											aria-selected={r.id === activeOverlayRunId}
