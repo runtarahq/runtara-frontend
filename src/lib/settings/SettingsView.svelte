@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { personName } from '#lib/app/people.svelte.js';
 	import { ApiRequestError, core, management, onboarding } from '#lib/api/client.js';
 	import type { AiToolState, ApiKey, People } from '#lib/api/types.js';
 	import { app, reloadSpaces } from '#lib/app/app.svelte.js';
@@ -265,7 +266,7 @@
 							<span class="w-full text-muted sm:w-auto sm:text-right sm:whitespace-nowrap">
 								{k.last_used_at ? `used ${ago(k.last_used_at)}` : 'never used'} · made {ago(
 									k.created_at
-								)}
+								)}{personName(k.issuing_user_id) ? ` by ${personName(k.issuing_user_id)}` : ''}
 							</span>
 							{#if admin}
 								<Button variant="text" onclick={() => (revoking = k)} testid="revoke-key">
