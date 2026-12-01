@@ -12,6 +12,11 @@
 	// What shows instead of the app while the session is not ready (03).
 	const auth = $derived(sessionAuth());
 	const canSignOut = $derived(auth?.mode === 'oidc');
+	// Who is signed in: the first thing to check when a workspace or invitation is refused.
+	const who = $derived.by(() => {
+		const u = auth?.user?.();
+		return u?.email ?? u?.name ?? null;
+	});
 </script>
 
 <div class="min-h-screen bg-white">
@@ -67,6 +72,9 @@
 			<p class="mt-2.5 text-secondary">
 				Ask an owner to invite you, or sign in with another account.
 			</p>
+			{#if who}<p class="mt-2 text-support text-muted" data-testid="signed-in-as">
+					Signed in as {who}.
+				</p>{/if}
 			{#if canSignOut}<div class="mt-8">
 					<Button variant="primary" onclick={() => void signOut()}>Sign out</Button>
 				</div>{/if}
@@ -75,6 +83,9 @@
 			<p class="mt-2.5 text-secondary" data-testid="invitation-error">
 				{session.invitationError} Ask whoever invited you to send a new one.
 			</p>
+			{#if who}<p class="mt-2 text-support text-muted" data-testid="signed-in-as">
+					Signed in as {who}.
+				</p>{/if}
 			<div class="mt-8 flex items-center gap-2">
 				<Button
 					variant="primary"

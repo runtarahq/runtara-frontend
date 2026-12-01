@@ -69,11 +69,14 @@ describe('the session gate (03)', () => {
 
 	it('says plainly when there is no workspace, or when the lookup failed', async () => {
 		session.phase = 'no-access';
+		mockState.auth = oidcAuth;
 		const a = await render(SessionGate);
 		await expect
 			.element(page.getByRole('heading', { name: "You don't have a workspace here." }))
 			.toBeInTheDocument();
+		await expect.element(page.getByText('Signed in as lena@acme.example.')).toBeVisible();
 		await a.unmount();
+		mockState.auth = null;
 		session.tenant = null;
 		session.phase = 'lookup-failed';
 		const b = await render(SessionGate);
