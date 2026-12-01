@@ -2,7 +2,7 @@ import { userEvent } from 'vitest/browser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import '../../routes/layout.css';
-import { core, live as liveApi } from '#lib/api/client.js';
+import { core, live as liveApi, management } from '#lib/api/client.js';
 import type { Dimension, SearchResponse, Space } from '#lib/api/types.js';
 import { app, reloadSpaces } from '#lib/app/app.svelte.js';
 import { notices, notify } from '#lib/app/notices.svelte.js';
@@ -233,6 +233,62 @@ describe('Shell components (M2)', () => {
 		await userEvent.keyboard('{ArrowDown}{ArrowDown}{Enter}');
 		expect(mockGoto).toHaveBeenCalledWith('/waiting?team=1');
 		await screen.unmount();
+	});
+
+	it('CommandMenu: Enter opens the first result, runs read by label, people are found, a capped list says so', async () => {
+		vi.spyOn(core, 'decisions').mockResolvedValue({
+			data: { items: [], counts: { me: 0, team: 0 } },
+			cursor: '1'
+		});
+		vi.spyOn(management, 'people').mockResolvedValue({
+			members: [{ id: 'u_elena', name: 'Elena Marsh', email: 'elena@acme.example', role: 'owner' }],
+			invitations: []
+		} as unknown as Awaited<ReturnType<typeof management.people>>);
+		const run = {
+			id: '0f010ca0-6e63-45fb-9e74-bd6340c3a374',
+			workflowId: 'wf_1',
+			workflowName: 'Reconcile payments',
+			spaceId: 'sp_mkt',
+			spacePath: 'Marketing',
+			startedBy: 'manual',
+			startedAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+			durationMs: 10,
+			status: 'failed',
+			statusText: 'Failed',
+			decisionId: null,
+			runLabel: 'Coastal Yard'
+		} as SearchResponse['runs'][number];
+		vi.spyOn(core, 'search').mockImplementation((query: string) =>
+			Promise.resolve({
+				data:
+					query.trim() === 'many'
+						? {
+								spaces: new Array(8).fill(SPACES[1]).map((x, i) => ({ ...x, id: `s${i}` })),
+								workflows: [],
+								runs: []
+							}
+						: { spaces: [SPACES[1]], workflows: [], runs: [run] },
+				cursor: '1'
+			})
+		);
+		// People are read once per workspace: a workspace of its own reads the mocked list.
+		const tenantBefore = session.tenant;
+		session.tenant = 'cmd-people';
+		shell.commandOpen = true;
+		const screen = await render(CommandMenu);
+		const input = screen.getByTestId('jump-input');
+		await input.fill('elena');
+		await expect.element(screen.getByText('Elena Marsh')).toBeVisible();
+		await input.fill('mark');
+		await expect.element(screen.getByText('Coastal Yard')).toBeVisible();
+		await expect.element(screen.getByText(/Reconcile payments · Failed · 5 min ago/)).toBeVisible();
+		await userEvent.keyboard('{Enter}');
+		expect(mockGoto).toHaveBeenCalledWith('/s/marketing');
+		shell.commandOpen = true;
+		await input.fill('many');
+		await expect.element(screen.getByTestId('jump-capped')).toBeVisible();
+		await screen.unmount();
+		session.tenant = tenantBefore;
 	});
 
 	it('CommandMenu ignores a slow core.search() resolving after Cancel or Escape reset', async () => {
