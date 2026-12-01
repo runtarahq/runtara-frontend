@@ -1392,6 +1392,7 @@ export class Engine {
 			spacePath: this.tree().fullPath(w.spaceId),
 			question: d.label,
 			why: d.message.trim() || null,
+			runLabel: this.db.runs.find((r) => r.id === d.runId)?.runLabel ?? null,
 			// Keys are the labels; identifier-like keys (day_rate) are humanised.
 			facts: d.context.map(([key, value]) => ({
 				label: /^[a-z0-9_]+$/.test(key) ? humanise(key) : key,

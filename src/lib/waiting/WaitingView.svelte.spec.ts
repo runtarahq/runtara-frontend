@@ -219,6 +219,17 @@ describe('Waiting on Me (M3.3 & M3.4)', () => {
 		expect(rg.classList.contains('grid-cols-1')).toBe(true);
 	});
 
+	it('DecisionView names the record the question is about by its run label', async () => {
+		const screen = await render(DecisionView, {
+			decision: makeDecision({ runLabel: 'SO-24103' }),
+			preview: true,
+			onsubmit: vi.fn()
+		});
+		await expect.element(screen.getByTestId('decision-label')).toBeVisible();
+		expect(screen.getByTestId('decision-label').element().textContent).toContain('SO-24103');
+		await screen.unmount();
+	});
+
 	it('QuestionPreviewTable renders first maxFacts columns and Waiting age', async () => {
 		const screen = await render(QuestionPreviewTable, {
 			facts: [

@@ -154,7 +154,14 @@
 			{decision.runId}
 		</span>{/if}
 </div>
-<h2 class="mt-2 page-heading" data-testid="decision-question">{decision.question}</h2>
+<h2 class="mt-2 page-heading" data-testid="decision-question">
+	{decision.question}{#if decision.runLabel}<span
+			class="text-secondary"
+			data-testid="decision-label"
+		>
+			· {decision.runLabel}
+		</span>{/if}
+</h2>
 {#if decision.why}<p class="mt-3 text-secondary">{decision.why}</p>{/if}
 {#if decision.assignee?.kind === 'team'}<p class="mt-1 text-support text-muted">
 		Waiting on {decision.assignee.teamName}
