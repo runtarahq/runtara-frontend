@@ -2,6 +2,7 @@
 	import Button from '#lib/ui/Button.svelte';
 	import type { FlowGraphView } from '../types';
 	import { formatReplResult } from './repl-helpers';
+	import { duration } from '#lib/domain/format.js';
 	import type { ReplSessionState } from './repl.svelte';
 
 	let {
@@ -44,7 +45,9 @@
 			{/if}
 			{#if session.lastResponse}
 				<span data-testid="repl-timing" class="mono text-2xs text-muted">
-					compile {session.lastResponse.compileMs}ms · exec {session.lastResponse.execMs}ms
+					compiled in {duration(session.lastResponse.compileMs)} · ran in {duration(
+						session.lastResponse.execMs
+					)}
 				</span>
 			{/if}
 			{#if localNames.length > 0}

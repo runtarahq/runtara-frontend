@@ -69,10 +69,10 @@ describe('ReplDrawer.svelte (Chromium browser)', () => {
 		await expect.element(page.getByTestId('repl-result')).toHaveTextContent('42');
 		await expect
 			.poll(() => page.getByTestId('repl-timing').element().textContent ?? '')
-			.toContain('5ms');
+			.toContain('5 ms');
 		await expect
 			.poll(() => page.getByTestId('repl-timing').element().textContent ?? '')
-			.toContain('2ms');
+			.toContain('2 ms');
 		await expect
 			.poll(() => page.getByTestId('repl-trace').element().textContent ?? '')
 			.toContain('evaluated 42');
