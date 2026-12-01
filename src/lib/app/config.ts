@@ -7,11 +7,9 @@ export interface RuntimeConfig {
 	oidcAuthority?: string;
 	oidcClientId?: string;
 	oidcAudience?: string;
-	oidcOrganizations?: string;
 	apiBaseUrl?: string;
 	tenantId?: string;
 	stripOrgId?: string;
-	userManagementUrl?: string;
 	version?: string;
 	headless?: string;
 }
@@ -54,14 +52,11 @@ export function resolveConfig(
 		oidc: {
 			authority: pick(runtime.oidcAuthority, env.VITE_OIDC_AUTHORITY)?.replace(/\/+$/, ''),
 			clientId: pick(runtime.oidcClientId, env.VITE_OIDC_CLIENT_ID),
-			audience: pick(runtime.oidcAudience, env.VITE_OIDC_AUDIENCE),
-			organizations: pick(runtime.oidcOrganizations, env.VITE_OIDC_ORGANIZATIONS) !== 'false'
+			audience: pick(runtime.oidcAudience, env.VITE_OIDC_AUDIENCE)
 		},
 		apiBaseUrl: (pick(runtime.apiBaseUrl, env.VITE_API_BASE) ?? '').replace(/\/$/, ''),
 		tenantId: pick(runtime.tenantId, env.VITE_RUNTARA_TENANT_ID) ?? null,
 		stripOrgId: mock || pick(runtime.stripOrgId, env.VITE_STRIP_ORG_ID) === 'true',
-		userManagementUrl:
-			pick(runtime.userManagementUrl, env.VITE_USER_MANAGEMENT_URL) ?? '/ui/management/',
 		version: pick(runtime.version, env.VITE_RUNTARA_VERSION) ?? 'dev',
 		headless: !mock && pick(runtime.headless, env.VITE_RUNTARA_HEADLESS) === 'true'
 	};

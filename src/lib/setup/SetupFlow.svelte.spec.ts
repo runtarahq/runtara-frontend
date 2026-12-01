@@ -54,7 +54,6 @@ describe('SetupFlow (7-page onboarding)', () => {
 		};
 		session.me = {
 			org_id: 't1',
-			tenant_slug: 'acme',
 			user_id: 'u1',
 			email: 'owner@acme.example',
 			name: 'Owner',

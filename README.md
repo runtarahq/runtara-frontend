@@ -96,16 +96,17 @@ Universal Login) and reuses the server's access model: `/me`, `/me/tenants`,
 `trust_proxy`) need no sign-in. The mock server never signs in.
 
 Settings come from `window.__RUNTARA_CONFIG__` (`/config.js`), else build-time
-`VITE_*` values:
+`VITE_*` values. With `oidc`, any OIDC provider signs people in: its endpoints
+come from discovery at `oidcAuthority`, and `oidcAudience` is needed only where
+the provider issues an API token for one (Auth0). Which workspaces someone
+belongs to is the server's to say.
 
 | `config.js` key                                 | Docker variable                                          | Build variable                                     |
 | ----------------------------------------------- | -------------------------------------------------------- | -------------------------------------------------- |
 | `authMode`                                      | `RUNTARA_UI_AUTH_MODE` (default `oidc`)                  | `VITE_RUNTARA_AUTH_MODE`                           |
 | `oidcAuthority`, `oidcClientId`, `oidcAudience` | `RUNTARA_UI_OIDC_AUTHORITY`, `…_CLIENT_ID`, `…_AUDIENCE` | `VITE_OIDC_AUTHORITY`, `…_CLIENT_ID`, `…_AUDIENCE` |
-| `oidcOrganizations`                             | `RUNTARA_UI_OIDC_ORGANIZATIONS`                          | `VITE_OIDC_ORGANIZATIONS`                          |
 | `apiBaseUrl`                                    | `RUNTARA_UI_API_BASE_URL`                                | `VITE_API_BASE`                                    |
 | `tenantId`, `stripOrgId`                        | `RUNTARA_UI_TENANT_ID`, `RUNTARA_UI_STRIP_ORG_ID`        | `VITE_RUNTARA_TENANT_ID`, `VITE_STRIP_ORG_ID`      |
-| `userManagementUrl`                             | `RUNTARA_UI_USER_MANAGEMENT_URL`                         | `VITE_USER_MANAGEMENT_URL`                         |
 | `version`                                       | `RUNTARA_UI_VERSION`                                     | `VITE_RUNTARA_VERSION`                             |
 | `headless`                                      | `RUNTARA_UI_HEADLESS`                                    | `VITE_RUNTARA_HEADLESS`                            |
 

@@ -2,7 +2,7 @@
 	import { ApiRequestError, management } from '#lib/api/client.js';
 	import type { Invitation, MemberRole, People } from '#lib/api/types.js';
 	import { hasTree, spaceTree } from '#lib/app/app.svelte.js';
-	import { can, canManageWorkspace, sessionConfig } from '#lib/app/session.svelte.js';
+	import { canManageWorkspace } from '#lib/app/session.svelte.js';
 	import { ago, plural } from '#lib/domain/format.js';
 	import SectionHead from '#lib/items/SectionHead.svelte';
 	import { INVITE_ROLES, inviteInitials, parseInviteTokens, roleName } from '#lib/setup/copy.js';
@@ -13,9 +13,6 @@
 	// Your team (03, "Settings"): who is in, who is invited, and inviting more.
 	setPage({ plain: [{ label: 'Settings', href: '/settings' }, { label: 'Your team' }] });
 	const admin = $derived(canManageWorkspace());
-	const manageUrl = $derived(
-		can('user_management:access') ? (sessionConfig()?.userManagementUrl ?? null) : null
-	);
 
 	let people = $state<People | null>(null);
 	let loadError = $state(false);
@@ -195,10 +192,7 @@
 		{/if}
 
 		<section class="mt-8" aria-label="Members" data-testid="members">
-			<SectionHead
-				title="MEMBERS · {people.members.length}"
-				link={manageUrl ? { label: 'Change roles or remove people →', href: manageUrl } : null}
-			/>
+			<SectionHead title="MEMBERS · {people.members.length}" />
 			<ul class="mt-2 rounded-container border border-hairline">
 				{#each people.members as m (m.id)}
 					<li

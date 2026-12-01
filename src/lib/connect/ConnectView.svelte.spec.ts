@@ -104,7 +104,6 @@ describe('ConnectView (M2)', () => {
 		);
 		session.me = {
 			org_id: 'org_acme',
-			tenant_slug: 'acme',
 			user_id: 'u1',
 			email: 'ada@acme.example',
 			name: 'Ada',

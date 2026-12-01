@@ -110,7 +110,6 @@ describe('configuration (13, 0.1)', () => {
 		expect(c.oidc.clientId).toBe('deployed');
 		expect(c.authMode).toBe('oidc');
 		expect(c.version).toBe('12.0.0');
-		expect(c.userManagementUrl).toBe('/ui/management/');
 	});
 	it('never signs in against the mock server', () => {
 		expect(resolveConfig({ authMode: 'oidc' }, {}, true)).toMatchObject({

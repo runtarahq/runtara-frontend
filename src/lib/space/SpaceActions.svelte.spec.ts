@@ -65,7 +65,6 @@ describe('SpaceActions (06, changing a space)', () => {
 		mockGoto.mockClear();
 		session.me = {
 			org_id: 'org',
-			tenant_slug: 'halden',
 			user_id: 'u1',
 			email: 'u1@example.test',
 			name: 'Ada',

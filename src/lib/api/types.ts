@@ -83,7 +83,6 @@ export type Permission =
 
 export interface Me {
 	org_id: string | null;
-	tenant_slug: string | null;
 	user_id: string | null;
 	email: string | null;
 	name: string | null;
@@ -93,7 +92,7 @@ export interface Me {
 }
 
 export interface MyTenants {
-	tenants: { id: string; role: string | null }[];
+	tenants: { id: string; name: string | null; role: string | null }[];
 }
 
 export type FeatureKey = 'database' | 'api' | 'mcp';

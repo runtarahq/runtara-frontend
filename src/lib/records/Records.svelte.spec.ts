@@ -89,7 +89,6 @@ beforeEach(() => {
 	mockPage.url = new URL('http://localhost/workflows/wf_1/records');
 	session.me = {
 		org_id: 'org_acme',
-		tenant_slug: 'acme',
 		user_id: 'u1',
 		email: 'ada@acme.example',
 		name: 'Ada',

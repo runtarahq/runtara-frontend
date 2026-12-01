@@ -98,7 +98,6 @@ describe('RunDetailView (M2)', () => {
 		mockGoto.mockResolvedValue(undefined);
 		session.me = {
 			org_id: 'org_acme',
-			tenant_slug: 'acme',
 			user_id: 'u1',
 			email: 'ada@acme.example',
 			name: 'Ada',
@@ -208,7 +207,6 @@ describe('RunDetailView (M2)', () => {
 	it('gates Answer it behind mayRun (workflow:execute)', async () => {
 		session.me = {
 			org_id: 'org_acme',
-			tenant_slug: 'acme',
 			user_id: 'u2',
 			email: 'viewer@acme.example',
 			name: 'Viewer',

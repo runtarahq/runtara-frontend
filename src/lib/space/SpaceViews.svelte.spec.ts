@@ -101,7 +101,6 @@ describe('Space views (M2)', () => {
 		mockGoto.mockClear();
 		session.me = {
 			org_id: 'org_acme',
-			tenant_slug: 'acme',
 			user_id: 'u1',
 			email: 'ada@acme.example',
 			name: 'Ada',
@@ -323,7 +322,6 @@ describe('Space views (M2)', () => {
 	it('GettingStarted links ai_tool to /welcome?page=7, renders done item.detail, guards dismiss, and gates decide_next & invite (A6)', async () => {
 		session.me = {
 			org_id: 'org_acme',
-			tenant_slug: 'acme',
 			user_id: 'u1',
 			email: 'v@acme.example',
 			name: 'Viewer',

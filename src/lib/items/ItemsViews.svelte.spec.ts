@@ -60,7 +60,6 @@ describe('Item views (M2)', () => {
 		vi.restoreAllMocks();
 		session.me = {
 			org_id: 'org_acme',
-			tenant_slug: 'acme',
 			user_id: 'u1',
 			email: 'ada@acme.example',
 			name: 'Ada',

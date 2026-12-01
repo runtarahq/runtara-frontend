@@ -10,7 +10,6 @@ describe('TeamView (M3.2)', () => {
 		vi.restoreAllMocks();
 		session.me = {
 			org_id: 't1',
-			tenant_slug: 'acme',
 			user_id: 'u1',
 			email: 'owner@acme.example',
 			name: 'Owner',
