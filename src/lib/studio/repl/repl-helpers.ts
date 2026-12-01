@@ -277,15 +277,35 @@ export function expandDefnHelperCalls(
 	return expr;
 }
 
+/** A value as Runtara Lisp writes it: nil, "text", [1 2 3], {:key value}. */
 export function formatReplResult(value: unknown): string {
-	if (value === null || value === undefined) return 'nil';
-	if (typeof value === 'string') return JSON.stringify(value);
-	if (typeof value === 'number' || typeof value === 'boolean') return String(value);
 	try {
-		return JSON.stringify(value, null, 2);
+		return lispValue(value, 0);
 	} catch {
 		return 'unserializable';
 	}
+}
+
+const KEYWORD = /^[A-Za-z_*+!?<>=-][A-Za-z0-9_*+!?<>=.-]*$/;
+
+function lispValue(v: unknown, indent: number): string {
+	if (v === null || v === undefined) return 'nil';
+	if (typeof v === 'string') return JSON.stringify(v);
+	if (typeof v === 'number' || typeof v === 'boolean') return String(v);
+	const pad = ' '.repeat(indent + 1);
+	if (Array.isArray(v)) {
+		const parts = v.map((x) => lispValue(x, indent + 1));
+		const flat = `[${parts.join(' ')}]`;
+		return flat.length <= 60 && !flat.includes('\n') ? flat : `[${parts.join(`\n${pad}`)}]`;
+	}
+	if (typeof v === 'object') {
+		const parts = Object.entries(v as Record<string, unknown>).map(
+			([k, x]) => `${KEYWORD.test(k) ? `:${k}` : JSON.stringify(k)} ${lispValue(x, indent + 1)}`
+		);
+		const flat = `{${parts.join(', ')}}`;
+		return flat.length <= 60 && !flat.includes('\n') ? flat : `{${parts.join(`\n${pad}`)}}`;
+	}
+	return String(v);
 }
 
 export function nowIso(): string {
