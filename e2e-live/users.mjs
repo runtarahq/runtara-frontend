@@ -133,6 +133,13 @@ function startIssuer(port) {
 			const jwk = publicKey.export({ format: 'jwk' });
 			return send(200, { keys: [{ ...jwk, kid: 'live', use: 'sig', alg: 'RS256' }] });
 		}
+		if (u.pathname === '/authorize' && u.searchParams.get('prompt') === 'none') {
+			// As a provider with no session answers a silent sign-in.
+			const back = new URL(u.searchParams.get('redirect_uri'));
+			back.searchParams.set('error', 'login_required');
+			back.searchParams.set('state', u.searchParams.get('state'));
+			return send(302, undefined, { Location: back.toString() });
+		}
 		if (u.pathname === '/authorize') {
 			const code = randomBytes(16).toString('hex');
 			codes.set(code, {
@@ -290,6 +297,16 @@ async function main() {
 		return { status: r.status, body: await r.json().catch(() => null) };
 	};
 	const browser = await chromium.launch();
+	// Each load of the console reads its settings once: a console that starts again and again
+	// (a silent sign-in landing on the console in its frame) shows here.
+	let consoleLoads = 0;
+	const counted = async () => {
+		const context = await browser.newContext();
+		context.on('request', (r) => {
+			if (r.url().endsWith('/config.js')) consoleLoads += 1;
+		});
+		return context;
+	};
 	cleanups.push(() => browser.close());
 
 	console.log('1. The first owner opens the link printed by `runtara-server invite`...');
@@ -304,7 +321,7 @@ async function main() {
 	);
 	const ownerLink = printed.match(/Accept link \(shown once\): (\S+)/)[1];
 	issuer.as('owner', 'owner@acme.test');
-	const owner = await (await browser.newContext()).newPage();
+	const owner = await (await counted()).newPage();
 	const opened = await owner.goto(ownerLink);
 	if (opened?.status() !== 200) throw new Error(`the invitation link answered ${opened?.status()}`);
 	await owner.getByRole('heading').first().waitFor();
@@ -330,7 +347,7 @@ async function main() {
 	const bobLink = (await made.json()).invitations[0].link;
 	await owner.getByTestId('copy-invite-link').waitFor();
 	issuer.as('bob', 'bob@acme.test');
-	const bob = await (await browser.newContext()).newPage();
+	const bob = await (await counted()).newPage();
 	await bob.goto(bobLink);
 	await bob.getByTestId('new-workflow').waitFor({ timeout: 30_000 });
 	console.log('   Bob is in the workspace, and may make a workflow ✓');
@@ -370,13 +387,16 @@ async function main() {
 		owner.getByTestId('send-invites').click()
 	]);
 	issuer.as('eve', 'eve@acme.test');
-	const eve = await (await browser.newContext()).newPage();
+	const eve = await (await counted()).newPage();
 	await eve.goto((await cyMade.json()).invitations[0].link);
 	await eve.getByTestId('invitation-error').waitFor({ timeout: 30_000 });
 	const why = await eve.getByTestId('invitation-error').textContent();
 	if (!why.includes('another email')) throw new Error(`unexpected: ${why}`);
 	console.log('   "sent to another email" ✓');
 
+	if (consoleLoads > 40)
+		throw new Error(`the console loaded ${consoleLoads} times: it restarts in a loop`);
+	console.log(`   the console loaded ${consoleLoads} times over the whole run ✓`);
 	console.log('SUCCESS: the console signs in with an OIDC issuer, and runtara keeps who belongs');
 }
 
