@@ -263,7 +263,7 @@ describe('Shell components (M2)', () => {
 				data:
 					query.trim() === 'many'
 						? {
-								spaces: new Array(8).fill(SPACES[1]).map((x, i) => ({ ...x, id: `s${i}` })),
+								spaces: Array.from({ length: 8 }, (_, i) => ({ ...SPACES[1], id: `s${i}` })),
 								workflows: [],
 								runs: []
 							}

@@ -19,7 +19,12 @@
 
 {#if total === 0}
 	<!-- No runs: keep the space, draw nothing, so an empty card doesn't look like broken data. -->
-	<div style="height: {height}px; width: {width}px" class="max-w-full" aria-hidden="true"></div>
+	<div
+		style:--chart-w="{width}px"
+		style:--chart-h="{height}px"
+		class="h-(--chart-h) w-(--chart-w) max-w-full"
+		aria-hidden="true"
+	></div>
 {:else}
 	<svg
 		{width}
