@@ -759,7 +759,8 @@ export class Engine {
 				stepCount: w.steps.length,
 				needsConnection: w.needsApp,
 				realRuns: real.length,
-				samplesReceived: samples
+				samplesReceived: samples,
+				hasStart: !!w.start
 			}),
 			needsAttention: isFailing || isWaiting,
 			runsToday: this.runsToday(w.id).length,
