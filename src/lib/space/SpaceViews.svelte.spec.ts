@@ -609,4 +609,45 @@ describe('Space views (M2)', () => {
 		expect(cardOrder()).toEqual(['Zeta', 'Beta', 'Alpha']);
 		await screen.unmount();
 	});
+
+	it('WorkspaceOverview shows a viewer a one-time welcome instead of the setup checklist', async () => {
+		const before = session.me;
+		session.me = {
+			org_id: 'org_acme',
+			user_id: 'u_view_welcome',
+			email: 'v@acme.example',
+			name: 'Viewer',
+			role: 'viewer',
+			scope: 'all',
+			permissions: { 'workflow:read': 'allow' }
+		} as typeof session.me;
+		const gs = vi.spyOn(onboarding, 'gettingStarted').mockResolvedValue({
+			data: { dismissed: false, items: [{ key: 'first_workflow', state: 'open' }] },
+			cursor: '1'
+		} as Awaited<ReturnType<typeof onboarding.gettingStarted>>);
+		vi.spyOn(core, 'overview').mockResolvedValue({
+			data: {
+				scope: { spaceId: 'sp_top' },
+				rollup: makeRollup('sp_top'),
+				children: [],
+				attention: [],
+				workflows: [],
+				connections: []
+			},
+			cursor: '2'
+		});
+		const screen = await render(WorkspaceOverview);
+		await expect.element(screen.getByText(/You're a viewer here/)).toBeVisible();
+		await expect.element(screen.getByText('Getting started')).not.toBeInTheDocument();
+		await screen.getByRole('button', { name: 'Close the welcome' }).click();
+		await expect.element(screen.getByTestId('welcome')).not.toBeInTheDocument();
+		await screen.unmount();
+		const again = await render(WorkspaceOverview);
+		await expect.element(again.getByTestId('space-heading')).toBeVisible();
+		await expect.element(again.getByTestId('welcome')).not.toBeInTheDocument();
+		await again.unmount();
+		localStorage.removeItem('runtara.welcomed.' + (session.tenant ?? '') + '.u_view_welcome');
+		session.me = before;
+		gs.mockRestore();
+	});
 });
