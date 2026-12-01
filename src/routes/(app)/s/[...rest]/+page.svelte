@@ -19,7 +19,7 @@
 			tab = 'library';
 			parts.pop();
 		}
-		return { space: spaceTree().bySlugPath(parts), tab, kind };
+		return { space: spaceTree().bySlugPath(parts), tab, kind, lastSlug: parts.at(-1) ?? null };
 	});
 </script>
 
@@ -29,4 +29,5 @@
 	kind={parsed.kind}
 	cut={cutFromSearch(page.url.searchParams)}
 	grouped={page.url.searchParams.get('view') === 'grouped'}
+	missingSlug={parsed.lastSlug}
 />
