@@ -47,6 +47,8 @@ export interface Simulator {
 	subscriptions(): Record<string, string[]>;
 	/** Workflow ids by name, for tests. */
 	workflowId(name: string): Id | undefined;
+	/** The latest start still listening for its first payload, or null. */
+	latestListeningId(): Id | null;
 }
 
 export function createSimulator(engine: Engine): Simulator {
@@ -75,6 +77,9 @@ export function createSimulator(engine: Engine): Simulator {
 		},
 		mcpRequest() {
 			engine.mcpRequest();
+		},
+		latestListeningId() {
+			return engine.latestListening()?.id ?? null;
 		},
 		firstPayload(startId) {
 			const s = startId ? engine.pendingStart(startId) : engine.latestListening();

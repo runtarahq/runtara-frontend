@@ -204,6 +204,9 @@ test('start-clean layout omits Spaces and shows Workflows and Connections direct
 	await page.getByTestId('gs-first_workflow').getByRole('link', { name: 'Start' }).click();
 	await expect(page).toHaveURL('/new');
 	await page.getByTestId('source-app').click();
+	// Which app is asked first.
+	await page.getByTestId('app-choice').selectOption('Stripe');
+	await page.getByTestId('app-go').click();
 	await page.getByTestId('send-sample').click();
 	await expect(page.getByTestId('save-later')).toBeVisible();
 	await page.getByTestId('save-later').click();

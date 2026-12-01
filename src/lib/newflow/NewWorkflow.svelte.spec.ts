@@ -12,7 +12,8 @@ const mockGoto = vi.fn<(...args: unknown[]) => Promise<void>>().mockResolvedValu
 const mockPageUrl = { current: new URL('http://localhost/new?space=sp_mkt') };
 
 vi.mock('$app/navigation', () => ({
-	goto: (...args: unknown[]) => mockGoto(...args)
+	goto: (...args: unknown[]) => mockGoto(...args),
+	beforeNavigate: () => {}
 }));
 
 vi.mock('$app/state', () => ({
