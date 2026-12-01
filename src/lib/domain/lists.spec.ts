@@ -175,7 +175,7 @@ describe('status words', () => {
 	it('for a space', () => {
 		expect(spaceStatus(1, 1, 3)).toEqual({ tone: 'failed', text: '1 failing · 1 waiting' });
 		expect(spaceStatus(0, 2, 3)).toEqual({ tone: 'waiting', text: '2 waiting' });
-		expect(spaceStatus(0, 0, 3)).toEqual({ tone: 'ok', text: 'All running' });
+		expect(spaceStatus(0, 0, 3)).toEqual({ tone: 'ok', text: 'All healthy' });
 		expect(spaceStatus(0, 0, 0)).toEqual({ tone: 'muted', text: 'Nothing here yet' });
 	});
 	it('for a workflow, the first that applies', () => {
@@ -189,9 +189,11 @@ describe('status words', () => {
 		};
 		expect(workflowStatus({ ...base, failing: true, waiting: true }).text).toBe('Failing');
 		expect(workflowStatus({ ...base, waiting: true }).text).toBe('Waiting on a person');
-		expect(workflowStatus({ ...base, stepCount: 0, needsConnection: 'Stripe' }).text).toBe(
-			'No steps yet'
-		);
+		expect(
+			workflowStatus({ ...base, stepCount: 0, realRuns: 0, needsConnection: 'Stripe' }).text
+		).toBe('No steps yet');
+		// A workflow that has run is not "No steps yet", whatever its runtime steps.
+		expect(workflowStatus({ ...base, stepCount: 0 }).text).toBe('Healthy');
 		expect(workflowStatus({ ...base, needsConnection: 'Stripe' }).text).toBe(
 			'Needs Stripe connected'
 		);
@@ -199,7 +201,8 @@ describe('status words', () => {
 			'Listening · 1 sample received'
 		);
 		expect(workflowStatus({ ...base, realRuns: 0 }).text).toBe('Listening');
-		expect(workflowStatus(base)).toEqual({ tone: 'ok', text: 'Running' });
+		expect(workflowStatus({ ...base, realRuns: 0, hasStart: false }).text).toBe('Not run yet');
+		expect(workflowStatus(base)).toEqual({ tone: 'ok', text: 'Healthy' });
 	});
 	it('for a run', () => {
 		expect(runStatusLabel('sample').text).toBe('Sample received');
