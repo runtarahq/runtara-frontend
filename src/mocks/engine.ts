@@ -1195,6 +1195,18 @@ export class Engine {
 		this.changed();
 	}
 
+	/** POST /people/leave: anyone but the last owner. */
+	leave(): void {
+		const me = this.people.members.find((m) => m.you);
+		if (!me) throw new ApiFailure(404, 'not_found', 'You are not a member here.');
+		this.keepsAnOwner(me);
+		this.db.people = {
+			...this.people,
+			members: this.people.members.filter((x) => x.id !== me.id)
+		};
+		this.changed();
+	}
+
 	revokeInvitation(id: string): void {
 		this.requireManageWorkspace();
 		const people = this.people;

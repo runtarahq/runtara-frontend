@@ -58,7 +58,7 @@ describe('TeamView (M3.2)', () => {
 		vi.spyOn(management, 'people').mockResolvedValue({ members: [], invitations: [] });
 	});
 
-	it('uses page-heading, "Role" label, helper text, Works in spaceId, and keeps all skipped emails', async () => {
+	it('uses page-heading, "Role" label, helper text, Works in spaceId, and keeps what is worth fixing', async () => {
 		const inviteSpy = vi.spyOn(management, 'invite').mockResolvedValue({
 			invitations: [
 				{
@@ -93,12 +93,14 @@ describe('TeamView (M3.2)', () => {
 		await emails.fill('new@acme.example, lena@acme.example, bad-email');
 		await screen.getByTestId('send-invites').click();
 
+		// Not an address is said at once and not sent; one already in is not kept in the box.
+		await expect.element(screen.getByTestId('not-emails')).toBeVisible();
 		expect(inviteSpy).toHaveBeenCalledWith({
-			emails: ['new@acme.example', 'lena@acme.example', 'bad-email'],
+			emails: ['new@acme.example', 'lena@acme.example'],
 			role: 'member',
 			spaceId: 'sp_ops'
 		});
-		await expect.element(emails).toHaveValue('lena@acme.example, bad-email');
+		await expect.element(emails).toHaveValue('bad-email');
 		await screen.unmount();
 	});
 
@@ -175,8 +177,11 @@ describe('TeamView (M3.2)', () => {
 		await expect.poll(() => peopleSpy.mock.calls.length).toBe(2);
 		await expect.element(screen.getByText('pending@acme.example')).toBeVisible();
 
-		// Direct invitation revoke without confirmation dialog
+		// Withdrawing an invitation is confirmed first
 		await screen.getByTestId('revoke-invitation').click();
+		expect(revokeSpy).not.toHaveBeenCalled();
+		await screen.getByTestId('confirm-action').click();
+		await expect.poll(() => revokeSpy.mock.calls.length).toBe(1);
 		expect(revokeSpy).toHaveBeenCalledWith('inv_1');
 		await expect.poll(() => peopleSpy.mock.calls.length).toBe(3);
 		await expect.element(screen.getByText('pending@acme.example')).not.toBeInTheDocument();
@@ -257,17 +262,32 @@ describe('TeamView (M3.2)', () => {
 			configurable: true
 		});
 
+		vi.spyOn(management, 'apiKeys').mockResolvedValue([]);
+		const leave = vi
+			.spyOn(management, 'leave')
+			.mockRejectedValue(
+				new ApiRequestError(409, 'last_owner', 'A workspace keeps at least one owner.')
+			);
+
 		const screen = await render(TeamView);
+		// Your own role is not a control; Bob's is.
 		const roles = screen.getByTestId('member-role');
-		await expect.element(roles.nth(1)).toHaveValue('member');
-		await roles.nth(1).selectOptions('viewer');
+		await expect.element(roles).toHaveValue('member');
+		await roles.selectOptions('viewer');
 		expect(setRole).toHaveBeenCalledWith('u2', 'viewer');
 
-		await screen.getByTestId('remove-member').nth(0).click();
-		await expect
-			.element(screen.getByTestId('member-error'))
-			.toHaveTextContent('A workspace keeps at least one owner.');
-		await screen.getByTestId('remove-member').nth(1).click();
+		// Leaving is confirmed, and a refusal is said.
+		await screen.getByTestId('leave-workspace').click();
+		await screen.getByTestId('confirm-action').click();
+		await expect.poll(() => leave.mock.calls.length).toBe(1);
+		await expect.element(screen.getByText('A workspace keeps at least one owner.')).toBeVisible();
+
+		// Removing someone is confirmed first.
+		await screen.getByTestId('remove-member').click();
+		await expect.element(screen.getByText(/loses access at once/)).toBeVisible();
+		expect(remove).not.toHaveBeenCalled();
+		await screen.getByTestId('confirm-action').click();
+		await expect.poll(() => remove.mock.calls.length).toBe(1);
 		expect(remove).toHaveBeenLastCalledWith('u2');
 
 		await screen.getByTestId('invite-emails').fill('cy@acme.example');
@@ -277,5 +297,40 @@ describe('TeamView (M3.2)', () => {
 			'https://app.example/invitations/accept?tenant=t1&token=abc'
 		);
 		await expect.element(screen.getByTestId('copy-invite-link')).toHaveTextContent('Copied');
+	});
+
+	it("an admin is not offered the owner: no Owner role to give, the owner's row read-only", async () => {
+		session.me = { ...session.me!, role: 'admin' };
+		vi.spyOn(management, 'people').mockResolvedValue({
+			members: [
+				{
+					id: 'u_owner',
+					name: 'Elena',
+					email: 'elena@acme.example',
+					role: 'owner',
+					joinedAt: '2026-11-26T00:00:00Z',
+					you: false
+				},
+				{
+					id: 'u_mem',
+					name: 'Marcus',
+					email: 'marcus@acme.example',
+					role: 'member',
+					joinedAt: '2026-11-26T00:00:00Z',
+					you: false
+				}
+			],
+			invitations: []
+		});
+		const screen = await render(TeamView);
+		await expect.element(screen.getByTestId('member-role')).toBeVisible();
+		expect(screen.getByTestId('member-role').elements()).toHaveLength(1);
+		expect(screen.getByTestId('remove-member').elements()).toHaveLength(1);
+		await expect.element(screen.getByTestId('member-role-text')).toBeVisible();
+		const offered = [...screen.getByTestId('invite-role').element().querySelectorAll('option')].map(
+			(o) => o.value
+		);
+		expect(offered).not.toContain('owner');
+		await screen.unmount();
 	});
 });

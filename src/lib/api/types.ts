@@ -237,6 +237,8 @@ export interface Invitation {
 	spaceId?: Id | null;
 	invitedAt: string;
 	invitedBy: string | null;
+	/** The inviter's name (or email), when the server knows it. */
+	invitedByName?: string | null;
 	expiresAt: string;
 	/** Its accept link: only in the answer that made it. */
 	link?: string;

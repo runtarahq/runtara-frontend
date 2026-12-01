@@ -608,6 +608,8 @@ export const management = {
 	setRole: (userId: string, role: T.MemberRole) =>
 		plain<void>('PATCH', `${RT}/people/${enc(userId)}`, { role }),
 	removeMember: (userId: string) => plain<void>('DELETE', `${RT}/people/${enc(userId)}`),
+	/** Leave the workspace (any member but the last owner). */
+	leave: () => plain<void>('POST', `${RT}/people/leave`),
 	/** In the workspace the invitation is to, which the caller is not a member of yet. */
 	acceptInvitation: async (tenant: string, token: string) => {
 		const res = await send('POST', withTenant(`${RT}/invitations/accept`, tenant, ctx.strip), {
