@@ -925,14 +925,14 @@
 						class="text-2xs font-medium underline"
 						onclick={() => void activeStore.takeTheirs()}
 					>
-						Load theirs
+						Load that version
 					</button>
 					<button
 						type="button"
 						class="text-2xs font-medium underline"
 						onclick={() => void handleOverwrite()}
 					>
-						Overwrite with mine
+						Overwrite with yours
 					</button>
 				</div>
 			{:else}

@@ -841,7 +841,8 @@ export class LispStudioState {
 			const current = sourceConflictOf(err);
 			if (current && expectedLoadSeq === this.loadSeq && targetWorkflowId === this.workflowId) {
 				this.conflict = current;
-				this.lastError = `Version ${current.version} was saved by someone else since you opened it. Load theirs, or overwrite it with yours.`;
+				// Who saved it is not known: it may be someone else, or this person in another tab.
+				this.lastError = `Version ${current.version} was saved elsewhere since you opened it, by someone else or in another tab. Load that version, or overwrite it with yours.`;
 				return null;
 			}
 			throw err;
