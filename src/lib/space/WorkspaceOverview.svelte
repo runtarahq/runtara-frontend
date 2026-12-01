@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
 	import { can, canManageWorkspace } from '#lib/app/session.svelte.js';
 	import { core, onboarding } from '#lib/api/client.js';
 	import type {
@@ -118,9 +120,19 @@
 			.catch(() => undefined);
 	});
 
-	let show = $state<SpaceShow>('all');
-	let sort = $state<SpaceSort>('attention');
-	let view = $state<'cards' | 'table'>('cards');
+	// Show, sort and view are kept in the address, so a reload or a shared link keeps them.
+	const q = $derived(page.url.searchParams);
+	const show = $derived<SpaceShow>(q.get('show') === 'attention' ? 'attention' : 'all');
+	const sort = $derived<SpaceSort>(
+		q.get('sort') === 'runs' ? 'runs' : q.get('sort') === 'name' ? 'name' : 'attention'
+	);
+	const view = $derived<'cards' | 'table'>(q.get('layout') === 'table' ? 'table' : 'cards');
+	function setParam(key: string, value: string, fallback: string) {
+		const u = new URL(page.url.href);
+		if (value === fallback) u.searchParams.delete(key);
+		else u.searchParams.set(key, value);
+		void goto(u, { replaceState: true, noScroll: true, keepFocus: true });
+	}
 	/** Latest roll-ups reported by visible cards. */
 	let fresh = $state<Record<string, Rollup>>({});
 
@@ -230,7 +242,8 @@
 					<div class="flex flex-wrap items-center gap-2 sm:gap-3">
 						<Segmented
 							label="Show"
-							bind:value={show}
+							value={show}
+							onchange={(v: string) => setParam('show', v, 'all')}
 							options={[
 								{ value: 'all', label: `All · ${rows.length}` },
 								{ value: 'attention', label: `Needs attention · ${attentionCount}` }
@@ -238,7 +251,8 @@
 						/>
 						<Segmented
 							label="Sort"
-							bind:value={sort}
+							value={sort}
+							onchange={(v: string) => setParam('sort', v, 'attention')}
 							options={[
 								{ value: 'attention', label: 'Attention' },
 								{ value: 'runs', label: 'Runs' },
@@ -247,7 +261,8 @@
 						/>
 						<Segmented
 							label="View"
-							bind:value={view}
+							value={view}
+							onchange={(v: string) => setParam('layout', v, 'cards')}
 							options={[
 								{ value: 'cards', label: 'Cards' },
 								{ value: 'table', label: 'Table' }
