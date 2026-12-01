@@ -83,9 +83,20 @@ export function inviteInitials(name: string | null, email: string): string {
 		.toUpperCase();
 }
 
+/** The addresses typed, each once (case does not make another address). */
 export function parseInviteTokens(raw: string): string[] {
-	return raw
-		.split(/[\s,;]+/)
-		.map((e) => e.trim())
-		.filter(Boolean);
+	const seen = new Set<string>();
+	const out: string[] = [];
+	for (const t of raw.split(/[\s,;]+/)) {
+		const e = t.trim();
+		if (!e || seen.has(e.toLowerCase())) continue;
+		seen.add(e.toLowerCase());
+		out.push(e);
+	}
+	return out;
+}
+
+/** Looks like an email address (the server has the last word). */
+export function looksLikeEmail(s: string): boolean {
+	return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
 }

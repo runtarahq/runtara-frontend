@@ -241,6 +241,12 @@ export function handlers(engine: Engine) {
 				return new HttpResponse(null, { status: 204 });
 			})
 		),
+		http.post(`${RT}/people/leave`, () =>
+			plainSafe(() => {
+				engine.leave();
+				return new HttpResponse(null, { status: 204 });
+			})
+		),
 		http.delete(`${RT}/people/:userId`, ({ params }) =>
 			plainSafe(() => {
 				engine.removeMember(String(params.userId));

@@ -2,18 +2,30 @@
 	import { ApiRequestError, management } from '#lib/api/client.js';
 	import type { Invitation, Member, MemberRole, People } from '#lib/api/types.js';
 	import { hasTree, spaceTree } from '#lib/app/app.svelte.js';
-	import { canManageWorkspace } from '#lib/app/session.svelte.js';
+	import { canManageWorkspace, session } from '#lib/app/session.svelte.js';
 	import { ago, plural } from '#lib/domain/format.js';
 	import SectionHead from '#lib/items/SectionHead.svelte';
-	import { INVITE_ROLES, inviteInitials, parseInviteTokens, roleName } from '#lib/setup/copy.js';
+	import {
+		INVITE_ROLES,
+		inviteInitials,
+		looksLikeEmail,
+		parseInviteTokens,
+		roleName
+	} from '#lib/setup/copy.js';
 	import { setPage } from '#lib/shell/shell.svelte.js';
 	import Button from '#lib/ui/Button.svelte';
+	import Dialog from '#lib/ui/Dialog.svelte';
 	import LoadError from '#lib/ui/LoadError.svelte';
 
 	// Your team (03, "Settings"): who is in, who is invited, inviting more, and (for an owner or
 	// admin) changing roles and removing people. The server holds the rules.
 	setPage({ plain: [{ label: 'Settings', href: '/settings' }, { label: 'Your team' }] });
 	const admin = $derived(canManageWorkspace());
+	// Only an owner may make, change or remove an owner (the server's rule): an admin is not
+	// offered it. With roles not enforced, everything is offered.
+	const owner = $derived(!session.me?.role || session.me.role === 'owner');
+	const roles = $derived(owner ? INVITE_ROLES : INVITE_ROLES.filter((r) => r.id !== 'owner'));
+	const mayChange = (m: Member) => admin && !m.you && (owner || m.role !== 'owner');
 
 	let people = $state<People | null>(null);
 	let loadError = $state(false);
@@ -36,16 +48,18 @@
 	let links = $state<Invitation[]>([]);
 	let copied = $state<string | null>(null);
 	const list = $derived(parseInviteTokens(emails));
+	const valid = $derived(list.filter(looksLikeEmail));
+	const notEmails = $derived(list.filter((e) => !looksLikeEmail(e)));
 	const spaces = $derived(hasTree() ? spaceTree().spaces.filter((s) => s.parentId !== null) : []);
 
 	async function invite(e: SubmitEvent) {
 		e.preventDefault();
-		if (!list.length) return;
+		if (!valid.length) return;
 		sending = true;
 		error = null;
 		result = null;
 		try {
-			const r = await management.invite({ emails: list, role, spaceId: spaceId || null });
+			const r = await management.invite({ emails: valid, role, spaceId: spaceId || null });
 			links = r.invitations.filter((i) => i.link);
 			const parts: string[] = [];
 			if (r.invitations.length)
@@ -64,8 +78,12 @@
 					`${invalid.join(', ')} ${invalid.length === 1 ? 'is not an email address' : 'are not email addresses'}.`
 				);
 			result = parts.join(' ');
-			// Keep all unsent addresses in the box so they can be reviewed or fixed.
-			emails = r.skipped.map((s) => s.email).join(', ');
+			// Keep what could not be sent and is worth fixing (not ones already in or invited).
+			emails = parseInviteTokens(
+				[...r.skipped.filter((x) => x.reason === 'invalid').map((x) => x.email), ...notEmails].join(
+					' '
+				)
+			).join(', ');
 			load();
 		} catch (err) {
 			error = err instanceof ApiRequestError ? err.message : 'The invitations could not be sent.';
@@ -74,9 +92,35 @@
 		}
 	}
 
-	async function revoke(i: Invitation) {
-		await management.revokeInvitation(i.id).catch(() => {});
-		load();
+	// Anything that takes access away or hands over the workspace is confirmed first.
+	let confirm = $state<{
+		title: string;
+		text: string;
+		action: string;
+		run: () => Promise<void>;
+	} | null>(null);
+	let confirming = $state(false);
+	async function doConfirm() {
+		if (!confirm || confirming) return;
+		confirming = true;
+		try {
+			await confirm.run();
+		} finally {
+			confirming = false;
+			confirm = null;
+		}
+	}
+
+	function revoke(i: Invitation) {
+		confirm = {
+			title: `Withdraw the invitation to ${i.email}?`,
+			text: 'Its link stops working. You can invite them again later.',
+			action: 'Withdraw',
+			run: async () => {
+				await management.revokeInvitation(i.id).catch(() => {});
+				load();
+			}
+		};
 	}
 
 	async function copy(i: Invitation) {
@@ -86,24 +130,84 @@
 	}
 
 	let memberError = $state<string | null>(null);
-	async function change(m: Member, next: MemberRole) {
+	async function setRole(m: Member, next: MemberRole, select: HTMLSelectElement) {
 		memberError = null;
 		try {
 			await management.setRole(m.id, next);
 		} catch (err) {
+			// The list keeps showing what is saved, not what was refused.
+			select.value = m.role;
 			memberError = err instanceof ApiRequestError ? err.message : 'The role could not be changed.';
 		}
 		load();
 	}
-	async function remove(m: Member) {
-		memberError = null;
-		try {
-			await management.removeMember(m.id);
-		} catch (err) {
-			memberError =
-				err instanceof ApiRequestError ? err.message : `${m.name ?? m.email} could not be removed.`;
+	function change(m: Member, next: MemberRole, select: HTMLSelectElement) {
+		if (next === m.role) return;
+		const who = m.name ?? m.email;
+		if (next === 'owner' || m.role === 'owner') {
+			confirm = {
+				title:
+					next === 'owner'
+						? `Make ${who} an owner?`
+						: `Make ${who} ${roleName(next).toLowerCase()}?`,
+				text:
+					next === 'owner'
+						? 'Owners can change everything here, including the workspace itself and who owns it.'
+						: `${who} will no longer own the workspace.`,
+				action: next === 'owner' ? 'Make owner' : 'Change role',
+				run: () => setRole(m, next, select)
+			};
+			// Until confirmed, the list shows what is saved.
+			select.value = m.role;
+			return;
 		}
-		load();
+		void setRole(m, next, select);
+	}
+
+	async function keysOf(m: Member): Promise<number> {
+		try {
+			const keys = await management.apiKeys();
+			return keys.filter((k) => k.issuing_user_id === m.id || k.created_by === m.id).length;
+		} catch {
+			return 0;
+		}
+	}
+	async function remove(m: Member) {
+		const who = m.name ?? m.email;
+		const keys = await keysOf(m);
+		confirm = {
+			title: `Remove ${who}?`,
+			text: `${who} loses access at once.${keys ? ` ${keys === 1 ? 'Their API key stops' : `Their ${keys} API keys stop`} working.` : ' Any API keys they made stop working.'} Their workflows and runs stay.`,
+			action: 'Remove',
+			run: async () => {
+				memberError = null;
+				try {
+					await management.removeMember(m.id);
+				} catch (err) {
+					memberError =
+						err instanceof ApiRequestError ? err.message : `${who} could not be removed.`;
+				}
+				load();
+			}
+		};
+	}
+	function leave() {
+		confirm = {
+			title: 'Leave this workspace?',
+			text: 'You lose access at once, and need a new invitation to come back. Your API keys stop working.',
+			action: 'Leave',
+			run: async () => {
+				memberError = null;
+				try {
+					await management.leave();
+					// Start over: the workspace list no longer has this one.
+					location.href = '/';
+				} catch (err) {
+					memberError =
+						err instanceof ApiRequestError ? err.message : 'You could not leave the workspace.';
+				}
+			}
+		};
 	}
 	function inviteSpaceName(id: string | null | undefined): string | null {
 		if (!id || !hasTree()) return null;
@@ -147,7 +251,7 @@
 							bind:value={role}
 							data-testid="invite-role"
 						>
-							{#each INVITE_ROLES as r (r.id)}<option value={r.id}>{r.name}</option>{/each}
+							{#each roles as r (r.id)}<option value={r.id}>{r.name}</option>{/each}
 						</select>
 					</label>
 					{#if spaces.length > 0}
@@ -165,18 +269,22 @@
 							</select>
 						</label>
 					{/if}
-					<span class="min-w-0 flex-1 pb-2 text-support text-muted">
-						{INVITE_ROLES.find((r) => r.id === role)?.help}
-					</span>
 					<Button
 						variant="primary"
 						type="submit"
-						disabled={!list.length || sending}
+						disabled={!valid.length || sending}
 						testid="send-invites"
 					>
-						{list.length > 1 ? `Send ${list.length} invitations` : 'Send invitation'}
+						{valid.length > 1 ? `Send ${valid.length} invitations` : 'Send invitation'}
 					</Button>
 				</div>
+				<p class="text-support text-muted" data-testid="invite-role-help">
+					{INVITE_ROLES.find((r) => r.id === role)?.help}
+				</p>
+				{#if notEmails.length}<p class="text-support text-waiting-text" data-testid="not-emails">
+						{notEmails.join(', ')}
+						{notEmails.length === 1 ? 'is not an email address' : 'are not email addresses'}.
+					</p>{/if}
 				{#if result}<p
 						class="text-support text-secondary"
 						role="status"
@@ -224,7 +332,7 @@
 								{spaceLabel ? `${roleName(i.role)} · ${spaceLabel}` : roleName(i.role)}
 							</span>
 							<span class="w-full text-muted sm:w-60">
-								invited {ago(i.invitedAt)}{i.invitedBy ? ` by ${i.invitedBy}` : ''}
+								invited {ago(i.invitedAt)}{i.invitedByName ? ` by ${i.invitedByName}` : ''}
 							</span>
 							{#if admin}<Button
 									variant="text"
@@ -266,26 +374,54 @@
 							</span>
 							<span class="block truncate text-muted">{m.email}</span>
 						</span>
-						{#if admin}
+						{#if mayChange(m)}
 							<select
 								class="h-8 w-28 shrink-0 rounded-control border border-hairline bg-white px-2 text-support"
 								value={m.role}
-								onchange={(e) => change(m, e.currentTarget.value as MemberRole)}
+								onchange={(e) => change(m, e.currentTarget.value as MemberRole, e.currentTarget)}
 								aria-label="Role of {m.name ?? m.email}"
 								data-testid="member-role"
 							>
-								{#each INVITE_ROLES as r (r.id)}<option value={r.id}>{r.name}</option>{/each}
+								{#each roles as r (r.id)}<option value={r.id}>{r.name}</option>{/each}
 							</select>
 						{:else}
-							<span class="w-18 shrink-0 text-secondary">{roleName(m.role)}</span>
+							<span class="w-28 shrink-0 px-2 text-secondary" data-testid="member-role-text">
+								{roleName(m.role)}
+							</span>
 						{/if}
-						<span class="hidden w-40 text-muted sm:block">joined {ago(m.joinedAt)}</span>
-						{#if admin}<Button variant="text" onclick={() => remove(m)} testid="remove-member">
-								{m.you ? 'Leave' : 'Remove'}
-							</Button>{/if}
+						<span class="hidden w-32 text-muted sm:block">joined {ago(m.joinedAt)}</span>
+						<!-- One width for the action, so every row's role lines up. -->
+						<span class="flex w-18 shrink-0 justify-end">
+							{#if m.you}<Button variant="text" onclick={leave} testid="leave-workspace">
+									Leave
+								</Button>{:else if mayChange(m)}<Button
+									variant="text"
+									onclick={() => void remove(m)}
+									testid="remove-member"
+								>
+									Remove
+								</Button>{/if}
+						</span>
 					</li>
 				{/each}
 			</ul>
 		</section>
 	{/if}
 </div>
+
+{#if confirm}
+	<Dialog open={true} title={confirm.title} onclose={() => (confirm = null)}>
+		<p class="mt-4 text-support text-secondary" data-testid="confirm-text">{confirm.text}</p>
+		<div class="mt-5 flex justify-end gap-2">
+			<Button variant="text" onclick={() => (confirm = null)}>Cancel</Button>
+			<Button
+				variant="danger"
+				disabled={confirming}
+				onclick={() => void doConfirm()}
+				testid="confirm-action"
+			>
+				{confirm.action}
+			</Button>
+		</div>
+	</Dialog>
+{/if}
