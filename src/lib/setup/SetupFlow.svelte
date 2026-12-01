@@ -389,18 +389,19 @@
 <div class="min-h-screen bg-white">
 	<header class="flex h-13 items-center justify-between px-3 sm:px-5">
 		<RuntaraLogo size={22} />
-		<div
-			class="flex gap-1"
-			role="progressbar"
-			aria-label="Setup"
-			aria-valuemin={1}
-			aria-valuemax={7}
-			aria-valuenow={progress}
-		>
-			{#each [1, 2, 3, 4, 5, 6, 7] as i (i)}
-				<span class="h-0.75 w-6 rounded-full {i <= progress ? 'bg-ink' : 'bg-row'}"></span>
-			{/each}
-		</div>
+		<!-- Reopened for one step (from Settings or Getting started), setup is not "in progress". -->
+		{#if !back}<div
+				class="flex gap-1"
+				role="progressbar"
+				aria-label="Setup"
+				aria-valuemin={1}
+				aria-valuemax={7}
+				aria-valuenow={progress}
+			>
+				{#each [1, 2, 3, 4, 5, 6, 7] as i (i)}
+					<span class="h-0.75 w-6 rounded-full {i <= progress ? 'bg-ink' : 'bg-row'}"></span>
+				{/each}
+			</div>{/if}
 		<span class="size-5.5"></span>
 	</header>
 

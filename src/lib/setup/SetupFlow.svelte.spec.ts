@@ -127,6 +127,16 @@ describe('SetupFlow (7-page onboarding)', () => {
 		liveClient.stop();
 	});
 
+	it('reopened for one step from Settings, shows no setup progress', async () => {
+		app.setup = makeSetup({ page: 7, finished: true });
+		const screen = await render(SetupFlow, { startPage: 7, back: '/settings' });
+		await expect.element(screen.getByRole('heading', { level: 1 })).toBeVisible();
+		await expect
+			.element(screen.getByRole('progressbar', { name: 'Setup' }))
+			.not.toBeInTheDocument();
+		await screen.unmount();
+	});
+
 	it('renders 7-bar progressbar, 2-line heading reservation, and focuses heading on go()', async () => {
 		const screen = await render(SetupFlow, { startPage: 1, back: null });
 		const bar = screen.getByRole('progressbar', { name: 'Setup' });
