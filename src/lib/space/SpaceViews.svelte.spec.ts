@@ -357,9 +357,7 @@ describe('Space views (M2)', () => {
 			cursor: '2'
 		});
 		const screen = await render(WorkspaceOverview);
-		await expect
-			.element(screen.getByRole('heading', { name: 'Not in a space · 1' }))
-			.toBeVisible();
+		await expect.element(screen.getByRole('heading', { name: 'Not in a space · 1' })).toBeVisible();
 		await expect.element(screen.getByText('Loose workflow')).toBeVisible();
 		await screen.unmount();
 	});
