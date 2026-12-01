@@ -216,7 +216,8 @@
 					New space inside {space.name}
 				</Button>
 			{/if}
-			{#if can('workflow:create')}
+			<!-- An empty space offers it once, in its empty state below. -->
+			{#if can('workflow:create') && !isEmpty}
 				<Button variant="primary" href="/new?space={spaceId}" testid="new-workflow">
 					New workflow
 				</Button>
