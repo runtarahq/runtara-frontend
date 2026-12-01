@@ -1020,6 +1020,8 @@ export class LispStudioState {
 		}
 		this.undoStack = [];
 		this.redoStack = [];
+		// Back to the live version: there is nothing "Saved" to report, only what is live.
+		this.justSaved = false;
 		return true;
 	}
 
