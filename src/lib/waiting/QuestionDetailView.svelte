@@ -2,6 +2,7 @@
 	import { beforeNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { answerWords } from '#lib/domain/decision-words.js';
+	import { nothingWaiting, waitsOn, whoseFrom, whoseQuery, whoseTopic, type Whose } from './whose';
 	import { onDestroy, untrack } from 'svelte';
 	import { ApiRequestError, authHeaders, core, url } from '#lib/api/client.js';
 	import type { AnswerManyRequest, Decision, DecisionQuestion, Id } from '#lib/api/types.js';
@@ -33,7 +34,7 @@
 		question: DecisionQuestion | null;
 		items: Decision[];
 		unfilteredItems: Decision[];
-		counts: { me: number; team: number };
+		counts: { me: number; team: number; all?: number };
 	}
 
 	interface ResolvedRow {
@@ -48,7 +49,7 @@
 		answerValue: unknown;
 		rows: Decision[];
 		note: string;
-		who: 'me' | 'team';
+		who: Whose;
 		status: 'waiting' | 'flushing' | 'done';
 		timerId: ReturnType<typeof setTimeout>;
 		cachedHeaders: Record<string, string>;
@@ -59,7 +60,7 @@
 		text: string;
 	}
 
-	const who = $derived<'me' | 'team'>(page.url.searchParams.get('team') === '1' ? 'team' : 'me');
+	const who = $derived<Whose>(whoseFrom(page.url.searchParams));
 	const sort = $derived(page.url.searchParams.get('sort') ?? 'asked');
 	const filters = $derived.by(() => {
 		const f: Record<string, string> = {};
@@ -78,7 +79,7 @@
 		const currentSort = sort;
 		const filtered = Object.keys(currentFilters).length > 0;
 		return {
-			topics: [topics.decisions(w), topics.waitingCount()],
+			topics: [topics.decisions(whoseTopic(w)), topics.waitingCount()],
 			load: async () => {
 				const [qRes, dRes, allRes] = await Promise.all([
 					core.decisionQuestions(w),
@@ -265,11 +266,8 @@
 	$effect(() => {
 		setPage({
 			plain: [
-				{ label: 'Waiting on me', href: who === 'team' ? '/waiting?team=1' : '/waiting' },
-				{
-					label: 'By question',
-					href: who === 'team' ? '/waiting/questions?team=1' : '/waiting/questions'
-				},
+				{ label: 'Waiting on me', href: `/waiting${whoseQuery(who)}` },
+				{ label: 'By question', href: `/waiting/questions${whoseQuery(who)}` },
 				{ label: q ? maskQuestionTemplate(q.question) : 'Question' }
 			]
 		});
@@ -344,11 +342,9 @@
 		return chips;
 	});
 
-	const backHref = $derived(who === 'team' ? '/waiting/questions?team=1' : '/waiting/questions');
+	const backHref = $derived(`/waiting/questions${whoseQuery(who)}`);
 	const oneByOneHref = (id: Id) =>
-		who === 'team'
-			? `/waiting?team=1&d=${encodeURIComponent(id)}`
-			: `/waiting?d=${encodeURIComponent(id)}`;
+		`/waiting${whoseQuery(who) || '?'}${whoseQuery(who) ? '&' : ''}d=${encodeURIComponent(id)}`;
 
 	function firstFactValue(d: Decision): string {
 		const first = d.facts[0]?.value;
@@ -425,7 +421,7 @@
 				if (wasTracked) {
 					live.data.counts = {
 						...live.data.counts,
-						[who]: Math.max(0, live.data.counts[who] - 1)
+						[who]: Math.max(0, (live.data.counts[who] ?? 0) - 1)
 					};
 					if (live.data.question) {
 						live.data.question = {
@@ -754,7 +750,7 @@
 			{maskQuestionTemplate(q.question)}
 		</h1>
 		<p class="mt-1.5 text-support text-muted" data-testid="question-subtitle">
-			{q.workflowName} · {q.spacePath} · {who === 'me' ? 'waits on you' : 'waits on your teams'} ·
+			{q.workflowName} · {q.spacePath} · {waitsOn(who)} ·
 			{optimisticOpenCount} waiting
 		</p>
 
@@ -872,7 +868,7 @@
 				</p>
 			{:else}
 				<p class="mt-8 text-secondary" data-testid="question-empty">
-					{who === 'me' ? 'Nothing is waiting on you.' : 'Nothing is waiting on your teams.'}
+					{nothingWaiting(who)}
 				</p>
 			{/if}
 		{:else}
@@ -1037,7 +1033,7 @@
 		{/if}
 	{:else if currentData}
 		<p class="mt-8 text-secondary" data-testid="question-empty">
-			{who === 'me' ? 'Nothing is waiting on you.' : 'Nothing is waiting on your teams.'}
+			{nothingWaiting(who)}
 		</p>
 	{/if}
 </div>

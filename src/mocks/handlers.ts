@@ -400,7 +400,8 @@ export function handlers(engine: Engine) {
 			`${RT}/operations/queues`,
 			safe(({ request }) => {
 				const q = new URL(request.url).searchParams;
-				const who = q.get('for') === 'team' ? 'team' : 'me';
+				const f = q.get('for');
+				const who = f === 'team' ? 'team' : f === 'all' ? 'all' : 'me';
 				return ok(engine, engine.decisionQuestions(who));
 			})
 		),
@@ -408,7 +409,7 @@ export function handlers(engine: Engine) {
 			`${RT}/operations/requests/query`,
 			safe(async ({ request }) => {
 				const req = await body<Partial<OperationsRequestsQuery>>(request);
-				const who = req.for === 'team' ? 'team' : 'me';
+				const who = req.for === 'team' ? 'team' : req.for === 'all' ? 'all' : 'me';
 				const status = req.status === 'all' ? 'all' : 'open';
 				const filters: Record<string, string> = {};
 				for (const [k, v] of Object.entries(req.filters ?? {})) {

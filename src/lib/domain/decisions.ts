@@ -198,8 +198,9 @@ export function encodeQuestionKey(key: string): string {
 	return key.split('/').map(encodeURIComponent).join('/');
 }
 
-export function questionHref(key: string, who: 'me' | 'team'): string {
-	return `/waiting/questions/${encodeQuestionKey(key)}${who === 'team' ? '?team=1' : ''}`;
+export function questionHref(key: string, who: 'me' | 'team' | 'all'): string {
+	const q = who === 'team' ? '?team=1' : who === 'all' ? '?everyone=1' : '';
+	return `/waiting/questions/${encodeQuestionKey(key)}${q}`;
 }
 
 export function actionKeyFromQuestionKey(questionKey: string): string {
