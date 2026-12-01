@@ -246,7 +246,11 @@ export class LispStudioState {
 		return false;
 	}
 
-	async load(workflowId: string): Promise<void> {
+	/**
+	 * Load a workflow. `live`: show the version new runs get, not a newer draft (someone who
+	 * cannot edit sees, and test-runs, what is live).
+	 */
+	async load(workflowId: string, opts: { live?: boolean } = {}): Promise<void> {
 		const myFetchSeq = ++this.fetchSeq;
 		let wf: Awaited<ReturnType<typeof core.workflowDetail>>;
 		let stored: WorkflowSource | null;
@@ -262,6 +266,14 @@ export class LispStudioState {
 				readStoredSource(workflowId)
 			]);
 			if (myFetchSeq !== this.fetchSeq) return;
+			const liveNumber = stored?.currentVersion ?? null;
+			if (opts.live && stored && liveNumber !== null && liveNumber < stored.version) {
+				stored = await core.workflowSource(workflowId, {
+					version: liveNumber,
+					includeSidecar: true
+				});
+				if (myFetchSeq !== this.fetchSeq) return;
+			}
 		} catch (err) {
 			if (myFetchSeq === this.fetchSeq) {
 				this.lastError = errorMessage(err);

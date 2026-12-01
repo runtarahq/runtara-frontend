@@ -952,6 +952,42 @@ describe('LispStudioState (Chromium browser)', () => {
 		expect(store.saving).toBe(false);
 	});
 
+	it('load({ live: true }) shows the live version, not a newer draft', async () => {
+		const store = new LispStudioState();
+		vi.spyOn(core, 'workflowDetail').mockResolvedValue({
+			id: 'wf_live',
+			name: 'Live one',
+			description: '',
+			created: '2026-11-29T00:00:00Z',
+			updated: '2026-11-29T00:00:00Z',
+			currentVersionNumber: 3,
+			lastVersionNumber: 5,
+			lispSource: null,
+			layoutSidecar: null,
+			version: 5
+		} as Awaited<ReturnType<typeof core.workflowDetail>>);
+		const liveSource = SMOKE_SOURCE.replace('"Studio Smoke"', '"Live three"');
+		const draftSource = SMOKE_SOURCE.replace('"Studio Smoke"', '"Draft five"');
+		const sourceSpy = vi
+			.spyOn(core, 'workflowSource')
+			.mockImplementation((_id, opts) =>
+				Promise.resolve(
+					opts?.version === 3
+						? storedSource('wf_live', liveSource, 3, { latestVersion: 5, isLatest: false })
+						: storedSource('wf_live', draftSource, 5, { currentVersion: 3, isCurrent: false })
+				)
+			);
+		await store.load('wf_live', { live: true });
+		expect(store.version).toBe(3);
+		expect(store.lispSource).toBe(liveSource);
+		expect(sourceSpy).toHaveBeenCalledWith('wf_live', { version: 3, includeSidecar: true });
+
+		// Someone editing gets the draft.
+		await store.load('wf_live');
+		expect(store.version).toBe(5);
+		expect(store.lispSource).toBe(draftSource);
+	});
+
 	it('guards run() activeRunId, lastError, and running across concurrent load()', async () => {
 		const store = new LispStudioState();
 		vi.spyOn(core, 'workflowDetail').mockResolvedValue({

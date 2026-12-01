@@ -71,7 +71,7 @@
 		}
 
 		try {
-			await store.load(targetId);
+			await store.load(targetId, { live: readonly });
 			if (seq !== loadSeq) return;
 			if (!store.spaceId) void resolveSpace(targetId, seq);
 			agents = isWasmLoaded() ? await getAgentsFromWasm().catch(() => []) : [];
