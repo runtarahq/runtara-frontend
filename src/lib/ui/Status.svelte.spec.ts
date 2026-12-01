@@ -20,4 +20,16 @@ describe('status and numbers', () => {
 		const one = await render(Figure, { label: 'Failing', value: 2, tone: 'failed' });
 		await expect.element(one.getByText('2')).toHaveClass(/text-failed-text/);
 	});
+
+	it('a figure with somewhere to go is a link, with what it counts as its title', async () => {
+		const f = await render(Figure, {
+			label: 'Waiting on people',
+			value: 4,
+			href: '/waiting?team=1',
+			hint: 'Questions waiting for someone to answer'
+		});
+		const link = f.getByRole('link');
+		await expect.element(link).toHaveAttribute('href', '/waiting?team=1');
+		await expect.element(link).toHaveAttribute('title', 'Questions waiting for someone to answer');
+	});
 });
