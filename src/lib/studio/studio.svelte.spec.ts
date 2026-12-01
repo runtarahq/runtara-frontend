@@ -965,7 +965,7 @@ describe('LispStudioState (Chromium browser)', () => {
 			lispSource: null,
 			layoutSidecar: null,
 			version: 5
-		} as Awaited<ReturnType<typeof core.workflowDetail>>);
+		});
 		const liveSource = SMOKE_SOURCE.replace('"Studio Smoke"', '"Live three"');
 		const draftSource = SMOKE_SOURCE.replace('"Studio Smoke"', '"Draft five"');
 		const sourceSpy = vi
