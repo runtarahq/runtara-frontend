@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { personName } from '#lib/app/people.svelte.js';
 	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { ApiRequestError, core } from '#lib/api/client.js';
@@ -32,11 +31,13 @@
 	import Placeholder from '#lib/ui/Placeholder.svelte';
 	import Status from '#lib/ui/Status.svelte';
 	import LabelStatus from './LabelStatus.svelte';
+	import { runWhen } from '#lib/studio/run-words.js';
 	import {
 		dayWords,
 		holderWords,
 		isWaitingTurn,
 		recordHref,
+		starterColumn,
 		turnedAway,
 		turnedAwayEnded,
 		turnedAwayExplanation,
@@ -297,6 +298,10 @@
 	const memory = (mb: number | null) => (mb === null ? '—' : `${Math.round(mb)} MB`);
 	const seconds = (s: number | null) => (s === null ? '—' : duration(s * 1000));
 	const json = (v: unknown) => JSON.stringify(v, null, 2);
+	// When it started, in the workspace's zone and saying so ("today 13:06 UTC").
+	const startedWhen = $derived(
+		run ? `${runWhen(run.startedAt, Date.now(), tz)}${tz ? ` ${tz}` : ''}` : ''
+	);
 	// The run's own error, or the workflow's error when the engine put it in the status line.
 	const whyStopped = $derived(
 		run ? stopReason(run.error ?? (errorEnvelope(run.statusText) ? run.statusText : null)) : null
@@ -353,9 +358,7 @@
 					<div class="flex gap-2">
 						<dt class="text-muted">Started by</dt>
 						<dd data-testid="run-started-by">
-							{personName(run.startedByUser)
-								? `${personName(run.startedByUser)} · `
-								: ''}{run.startedByAt}
+							{starterColumn(run)} · {startedWhen}
 						</dd>
 					</div>
 					<div class="flex gap-2">

@@ -7,6 +7,7 @@ import { runStatusLabel } from '#lib/domain/status.js';
 import type { FlowEdge, FlowGraphView, FlowNode } from './types';
 import { branchWords } from './words';
 import { personName } from '#lib/app/people.svelte.js';
+import { app } from '#lib/app/app.svelte.js';
 
 export const NOTHING_RECORDED = 'Nothing recorded';
 
@@ -28,25 +29,35 @@ export function runWho(
 	return `started by ${raw}`;
 }
 
-function sameDay(a: Date, b: Date): boolean {
-	return (
-		a.getFullYear() === b.getFullYear() &&
-		a.getMonth() === b.getMonth() &&
-		a.getDate() === b.getDate()
-	);
+/** The calendar day of an instant in a time zone, as YYYY-MM-DD. */
+function dayIn(d: Date, timeZone?: string): string {
+	return new Intl.DateTimeFormat('en-CA', {
+		year: 'numeric',
+		month: '2-digit',
+		day: '2-digit',
+		timeZone
+	}).format(d);
 }
 
-/** "today 11:21", "yesterday 09:00", "28 Nov 11:21" (local time). */
-export function runWhen(iso: string, now = Date.now()): string {
+/**
+ * "today 11:21", "yesterday 09:00", "28 Nov 11:21", in the workspace's time zone (as every
+ * other page shows times), unless one is given.
+ */
+export function runWhen(
+	iso: string,
+	now = Date.now(),
+	timeZone: string | undefined = app.workspace?.timeZone
+): string {
 	const at = new Date(iso);
 	if (Number.isNaN(at.getTime())) return '';
 	const today = new Date(now);
-	const yesterday = new Date(now);
-	yesterday.setDate(today.getDate() - 1);
-	const time = clock(iso);
-	if (sameDay(at, today)) return `today ${time}`;
-	if (sameDay(at, yesterday)) return `yesterday ${time}`;
-	const day = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' }).format(at);
+	const yesterday = new Date(now - 86_400_000);
+	const time = clock(iso, timeZone);
+	if (dayIn(at, timeZone) === dayIn(today, timeZone)) return `today ${time}`;
+	if (dayIn(at, timeZone) === dayIn(yesterday, timeZone)) return `yesterday ${time}`;
+	const day = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone }).format(
+		at
+	);
 	return `${day} ${time}`;
 }
 
