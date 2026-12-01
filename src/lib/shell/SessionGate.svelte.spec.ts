@@ -167,14 +167,20 @@ describe('the session gate (03)', () => {
 			{ id: 'org_beta', name: null, role: 'viewer' }
 		];
 		session.phase = 'pick';
+		const tenantBefore = session.tenant;
+		session.tenant = 'org_acme';
 		const screen = await render(SessionGate);
 
 		const options = screen.getByTestId('workspace-option');
 		await expect.element(options.nth(1)).toBeVisible();
+		await expect.element(options.nth(0)).toHaveAttribute('aria-current', 'true');
+		expect(options.nth(0).element().textContent).toContain('owner · current');
+		await expect.element(options.nth(1)).not.toHaveAttribute('aria-current');
 		await options.nth(1).click();
 
 		expect(mockState.pickWorkspace).toHaveBeenCalledTimes(1);
 		expect(mockState.pickWorkspace).toHaveBeenCalledWith('org_beta');
 		await screen.unmount();
+		session.tenant = tenantBefore;
 	});
 });

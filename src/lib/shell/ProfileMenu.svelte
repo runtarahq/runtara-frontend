@@ -25,7 +25,10 @@
 					.toUpperCase()
 			: (app.workspace?.me.initials ?? '·')
 	);
-	const canSwitch = $derived(sessionAuth()?.mode === 'oidc' && !sessionConfig()?.tenantId);
+	// Switching needs somewhere to switch to.
+	const canSwitch = $derived(
+		sessionAuth()?.mode === 'oidc' && !sessionConfig()?.tenantId && session.tenants.length > 1
+	);
 	const canSignOut = $derived(sessionAuth()?.mode === 'oidc');
 
 	function closeAndRestore() {

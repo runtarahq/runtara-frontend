@@ -37,10 +37,13 @@
 							type="button"
 							class="flex w-full items-center justify-between border-t border-row px-4 py-3 text-left first:border-t-0 hover:bg-tint"
 							onclick={() => pickWorkspace(t.id)}
+							aria-current={t.id === session.tenant ? 'true' : undefined}
 							data-testid="workspace-option"
 						>
 							{#if t.name}<span>{t.name}</span>{:else}<span class="mono">{t.id}</span>{/if}
-							{#if t.role}<span class="text-support text-muted">{t.role}</span>{/if}
+							<span class="text-support text-muted">
+								{[t.role, t.id === session.tenant ? 'current' : null].filter(Boolean).join(' · ')}
+							</span>
 						</button>
 					</li>
 				{/each}
