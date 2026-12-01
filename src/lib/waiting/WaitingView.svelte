@@ -236,7 +236,7 @@
 									<span class="min-w-0 flex-1">
 										<span class="block font-medium">
 											{d.question}{#if d.runLabel}<span class="font-normal text-secondary">
-													· {d.runLabel}
+													{` · ${d.runLabel}`}
 												</span>{/if}
 										</span>
 										<span class="block text-support text-muted">

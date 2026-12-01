@@ -184,8 +184,8 @@
 						<!-- On a phone the page you are on keeps its name; the one above it gives way. -->
 						<li
 							class="min-w-0 {phoneHidden(i)} {c.current
-								? 'max-w-3/5 shrink-0'
-								: 'max-w-24 sm:max-w-none'}"
+								? 'max-sm:max-w-3/5 max-sm:shrink-0'
+								: 'max-sm:max-w-24'}"
 						>
 							{#if c.current}
 								<span
