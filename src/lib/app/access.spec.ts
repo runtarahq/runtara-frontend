@@ -3,6 +3,7 @@ import {
 	can,
 	canManageWorkspace,
 	chooseWorkspace,
+	invitationIn,
 	isCompatibleServer,
 	safePath,
 	withTenant
@@ -116,5 +117,18 @@ describe('configuration (13, 0.1)', () => {
 			authMode: 'local',
 			stripOrgId: true
 		});
+	});
+
+	it('reads the invitation an address carries, and nothing else', () => {
+		expect(invitationIn('https://app.example/invitations/accept?tenant=acme&token=abc')).toEqual({
+			tenant: 'acme',
+			token: 'abc'
+		});
+		expect(
+			invitationIn('https://app.example/invitations/accept/?tenant=acme&token=abc')
+		).not.toBeNull();
+		expect(invitationIn('https://app.example/invitations/accept?tenant=acme')).toBeNull();
+		expect(invitationIn('https://app.example/invitations/accept?tenant=a/b&token=x')).toBeNull();
+		expect(invitationIn('https://app.example/settings?tenant=acme&token=abc')).toBeNull();
 	});
 });

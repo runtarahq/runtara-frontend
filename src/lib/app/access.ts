@@ -12,6 +12,15 @@ export function withTenant(path: string, tenant: string | null, strip: boolean):
 	return path.replace(TENANT_AREAS, (m) => `${m}${encodeURIComponent(tenant)}/`);
 }
 
+/** The invitation a page's address carries (`/invitations/accept?tenant=…&token=…`), if any. */
+export function invitationIn(href: string): { tenant: string; token: string } | null {
+	const u = new URL(href, 'https://runtara.invalid');
+	if (u.pathname.replace(/\/+$/, '') !== '/invitations/accept') return null;
+	const tenant = u.searchParams.get('tenant');
+	const token = u.searchParams.get('token');
+	return tenant && token && TENANT_SEGMENT.test(tenant) ? { tenant, token } : null;
+}
+
 export type WorkspaceChoice =
 	| { kind: 'open'; id: string }
 	| { kind: 'pick'; tenants: { id: string; role: string | null }[] }

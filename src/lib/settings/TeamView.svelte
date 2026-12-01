@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { ApiRequestError, management } from '#lib/api/client.js';
-	import type { Invitation, MemberRole, People } from '#lib/api/types.js';
+	import type { Invitation, Member, MemberRole, People } from '#lib/api/types.js';
 	import { hasTree, spaceTree } from '#lib/app/app.svelte.js';
 	import { canManageWorkspace } from '#lib/app/session.svelte.js';
 	import { ago, plural } from '#lib/domain/format.js';
@@ -10,7 +10,8 @@
 	import Button from '#lib/ui/Button.svelte';
 	import LoadError from '#lib/ui/LoadError.svelte';
 
-	// Your team (03, "Settings"): who is in, who is invited, and inviting more.
+	// Your team (03, "Settings"): who is in, who is invited, inviting more, and (for an owner or
+	// admin) changing roles and removing people. The server holds the rules.
 	setPage({ plain: [{ label: 'Settings', href: '/settings' }, { label: 'Your team' }] });
 	const admin = $derived(canManageWorkspace());
 
@@ -31,6 +32,9 @@
 	let sending = $state(false);
 	let result = $state<string | null>(null);
 	let error = $state<string | null>(null);
+	// The links of the invitations just made: shown once, as the server keeps none.
+	let links = $state<Invitation[]>([]);
+	let copied = $state<string | null>(null);
 	const list = $derived(parseInviteTokens(emails));
 	const spaces = $derived(hasTree() ? spaceTree().spaces.filter((s) => s.parentId !== null) : []);
 
@@ -42,6 +46,7 @@
 		result = null;
 		try {
 			const r = await management.invite({ emails: list, role, spaceId: spaceId || null });
+			links = r.invitations.filter((i) => i.link);
 			const parts: string[] = [];
 			if (r.invitations.length)
 				parts.push(`Invited ${plural(r.invitations.length, 'person', 'people')}.`);
@@ -71,6 +76,33 @@
 
 	async function revoke(i: Invitation) {
 		await management.revokeInvitation(i.id).catch(() => {});
+		load();
+	}
+
+	async function copy(i: Invitation) {
+		if (!i.link) return;
+		await navigator.clipboard?.writeText(i.link).catch(() => {});
+		copied = i.id;
+	}
+
+	let memberError = $state<string | null>(null);
+	async function change(m: Member, next: MemberRole) {
+		memberError = null;
+		try {
+			await management.setRole(m.id, next);
+		} catch (err) {
+			memberError = err instanceof ApiRequestError ? err.message : 'The role could not be changed.';
+		}
+		load();
+	}
+	async function remove(m: Member) {
+		memberError = null;
+		try {
+			await management.removeMember(m.id);
+		} catch (err) {
+			memberError =
+				err instanceof ApiRequestError ? err.message : `${m.name ?? m.email} could not be removed.`;
+		}
 		load();
 	}
 	function inviteSpaceName(id: string | null | undefined): string | null {
@@ -153,7 +185,23 @@
 						{result}
 					</p>{/if}
 				{#if error}<p class="text-support text-failed-text" role="alert">{error}</p>{/if}
-				<p class="text-support text-muted">They get an email with a link that works for 7 days.</p>
+				{#if links.length}
+					<ul class="flex flex-col gap-1.5" data-testid="invite-links">
+						{#each links as i (i.id)}
+							<li class="flex items-center gap-3 text-support">
+								<span class="min-w-0 flex-1 truncate">{i.email}</span>
+								{#if i.emailed}<span class="text-muted">emailed</span>{/if}
+								<Button variant="text" onclick={() => copy(i)} testid="copy-invite-link">
+									{copied === i.id ? 'Copied' : 'Copy link'}
+								</Button>
+							</li>
+						{/each}
+					</ul>
+				{/if}
+				<p class="text-support text-muted">
+					Each invitation is a link that works for 7 days, for the email it was sent to. Copy it
+					now: it isn't shown again.
+				</p>
 			</form>
 		</section>
 	{/if}
@@ -193,6 +241,13 @@
 
 		<section class="mt-8" aria-label="Members" data-testid="members">
 			<SectionHead title="MEMBERS · {people.members.length}" />
+			{#if memberError}<p
+					class="mt-2 text-support text-failed-text"
+					role="alert"
+					data-testid="member-error"
+				>
+					{memberError}
+				</p>{/if}
 			<ul class="mt-2 rounded-container border border-hairline">
 				{#each people.members as m (m.id)}
 					<li
@@ -211,8 +266,23 @@
 							</span>
 							<span class="block truncate text-muted">{m.email}</span>
 						</span>
-						<span class="w-18 shrink-0 text-secondary">{roleName(m.role)}</span>
-						<span class="hidden w-60 text-muted sm:block">joined {ago(m.joinedAt)}</span>
+						{#if admin}
+							<select
+								class="h-8 w-28 shrink-0 rounded-control border border-hairline bg-white px-2 text-support"
+								value={m.role}
+								onchange={(e) => change(m, e.currentTarget.value as MemberRole)}
+								aria-label="Role of {m.name ?? m.email}"
+								data-testid="member-role"
+							>
+								{#each INVITE_ROLES as r (r.id)}<option value={r.id}>{r.name}</option>{/each}
+							</select>
+						{:else}
+							<span class="w-18 shrink-0 text-secondary">{roleName(m.role)}</span>
+						{/if}
+						<span class="hidden w-40 text-muted sm:block">joined {ago(m.joinedAt)}</span>
+						{#if admin}<Button variant="text" onclick={() => remove(m)} testid="remove-member">
+								{m.you ? 'Leave' : 'Remove'}
+							</Button>{/if}
 					</li>
 				{/each}
 			</ul>

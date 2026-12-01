@@ -1,6 +1,6 @@
 // The session (13, Part 0): server health, which workspace, who the person is
 // and what the workspace may use. Runs before anything loads data.
-import { access, configureRequests } from '#lib/api/client.js';
+import { access, ApiRequestError, configureRequests, management } from '#lib/api/client.js';
 import type {
 	EntitlementDenial,
 	Entitlements,
@@ -14,13 +14,21 @@ import {
 	can as canWith,
 	canManageWorkspace as canManageWorkspaceWith,
 	chooseWorkspace,
+	invitationIn,
 	isCompatibleServer
 } from './access';
 import type { ConsoleConfig } from './config';
 import { notify } from './notices.svelte';
 
 export type Phase =
-	'starting' | 'maintenance' | 'pick' | 'no-access' | 'lookup-failed' | 'misconfigured' | 'ready';
+	| 'starting'
+	| 'maintenance'
+	| 'pick'
+	| 'no-access'
+	| 'lookup-failed'
+	| 'invitation-failed'
+	| 'misconfigured'
+	| 'ready';
 
 export const session = $state<{
 	phase: Phase;
@@ -29,13 +37,16 @@ export const session = $state<{
 	tenants: MyTenants['tenants'];
 	tenant: string | null;
 	serverVersion: string | null;
+	/** Why an invitation could not be accepted. */
+	invitationError: string | null;
 }>({
 	phase: 'starting',
 	me: null,
 	entitlements: null,
 	tenants: [],
 	tenant: null,
-	serverVersion: null
+	serverVersion: null,
+	invitationError: null
 });
 
 let auth = $state.raw<Auth | null>(null);
@@ -166,6 +177,20 @@ export async function resolveWorkspace(): Promise<void> {
 	const c = config!;
 	session.phase = 'starting';
 	let tenant: string | null = c.tenantId;
+	// An invitation link: accept it first, then open the workspace it was to.
+	const invitation = a.mode === 'oidc' ? invitationIn(location.href) : null;
+	if (invitation) {
+		try {
+			await management.acceptInvitation(invitation.tenant, invitation.token);
+			localStorage.setItem(REMEMBER, invitation.tenant);
+			history.replaceState(null, '', '/');
+		} catch (err) {
+			session.invitationError =
+				err instanceof ApiRequestError ? err.message : 'The invitation could not be accepted.';
+			session.phase = 'invitation-failed';
+			return;
+		}
+	}
 	// Which workspaces someone belongs to is the server's to say, not the token's.
 	if (!tenant && a.mode === 'oidc') {
 		let tenants: MyTenants['tenants'];

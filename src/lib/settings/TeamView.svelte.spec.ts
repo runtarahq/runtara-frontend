@@ -204,4 +204,78 @@ describe('TeamView (M3.2)', () => {
 		await expect.element(screen.getByRole('alert')).not.toBeInTheDocument();
 		await screen.unmount();
 	});
+
+	it('an owner changes a role, removes a member, and copies a new invitation link once', async () => {
+		const people = {
+			members: [
+				{
+					id: 'u1',
+					name: 'Owner',
+					email: 'owner@acme.example',
+					role: 'owner' as const,
+					joinedAt: '2026-11-27T00:00:00Z',
+					you: true
+				},
+				{
+					id: 'u2',
+					name: 'Bob',
+					email: 'bob@acme.example',
+					role: 'member' as const,
+					joinedAt: '2026-11-27T00:00:00Z',
+					you: false
+				}
+			],
+			invitations: []
+		};
+		vi.spyOn(management, 'people').mockResolvedValue(people);
+		const setRole = vi.spyOn(management, 'setRole').mockResolvedValue(undefined);
+		const remove = vi
+			.spyOn(management, 'removeMember')
+			.mockRejectedValueOnce(
+				new ApiRequestError(409, 'last_owner', 'A workspace keeps at least one owner.')
+			)
+			.mockResolvedValue(undefined);
+		vi.spyOn(management, 'invite').mockResolvedValue({
+			invitations: [
+				{
+					id: 'inv_9',
+					email: 'cy@acme.example',
+					role: 'member',
+					spaceId: null,
+					invitedAt: '2026-11-27T00:00:00Z',
+					invitedBy: 'u1',
+					expiresAt: '2026-12-04T00:00:00Z',
+					link: 'https://app.example/invitations/accept?tenant=t1&token=abc',
+					emailed: false
+				}
+			],
+			skipped: []
+		});
+		const write = vi.fn().mockResolvedValue(undefined);
+		Object.defineProperty(navigator, 'clipboard', {
+			value: { writeText: write },
+			configurable: true
+		});
+
+		const screen = await render(TeamView);
+		const roles = screen.getByTestId('member-role');
+		await expect.element(roles.nth(1)).toHaveValue('member');
+		await roles.nth(1).selectOptions('viewer');
+		expect(setRole).toHaveBeenCalledWith('u2', 'viewer');
+
+		await screen.getByTestId('remove-member').nth(0).click();
+		await expect
+			.element(screen.getByTestId('member-error'))
+			.toHaveTextContent('A workspace keeps at least one owner.');
+		await screen.getByTestId('remove-member').nth(1).click();
+		expect(remove).toHaveBeenLastCalledWith('u2');
+
+		await screen.getByTestId('invite-emails').fill('cy@acme.example');
+		await screen.getByTestId('send-invites').click();
+		await screen.getByTestId('copy-invite-link').click();
+		expect(write).toHaveBeenCalledWith(
+			'https://app.example/invitations/accept?tenant=t1&token=abc'
+		);
+		await expect.element(screen.getByTestId('copy-invite-link')).toHaveTextContent('Copied');
+	});
 });
