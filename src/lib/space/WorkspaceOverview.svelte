@@ -305,6 +305,25 @@
 					Spaces inside a space are counted in it. Open a space to see them.
 				</p>
 			</section>
+			{#if cleanWorkflows && cleanWorkflows.total}
+				<!-- Workflows in no space count in the workspace's total, so they are shown too. -->
+				<section class="mt-10" aria-labelledby="loose-title" data-testid="loose-workflows">
+					<div class="flex items-baseline justify-between">
+						<h2 id="loose-title" class="text-lead font-semibold">
+							Not in a space · {num(cleanWorkflows.total)}
+						</h2>
+						{#if cleanWorkflows.hasMore}
+							<a
+								class="inline-flex min-h-7 items-center text-support link"
+								href={scopeHref(topScope, 'library', 'workflows')}
+							>
+								All {cleanWorkflows.total} →
+							</a>
+						{/if}
+					</div>
+					<WorkflowRows workflows={cleanWorkflows.shown} class="mt-3" />
+				</section>
+			{/if}
 		{:else}
 			<!-- Start clean: no Spaces section; attention, workflows and connections live directly at top level (05). -->
 			{#if overview.data.attention.length}
