@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import type { RunSummary } from '#lib/api/types.js';
 import { customRange, matchesQuery, noMatches } from './activity';
-import { endReason, runActions, stopReason, waitReason } from './run';
+import {
+	endReason,
+	errorEnvelope,
+	runActions,
+	statusHead,
+	statusWords,
+	stepTitle,
+	stopReason,
+	waitReason
+} from './run';
 
 describe('run controls by state (10)', () => {
 	const at = (
@@ -147,6 +156,20 @@ describe('why a run stopped (10)', () => {
 		expect(stopReason('guest memory limit exceeded')).toBe('It ran out of memory');
 		expect(stopReason('host lost the lease')).toBe('Host lost the lease');
 		expect(stopReason(null)).toBeNull();
+		const env =
+			'{"category":"permanent","code":"TOO_MANY_UNMATCHED","context":{},"message":"3 payments could not be matched","stepId":"error_2","stepName":"Unnamed"}';
+		expect(stopReason(env)).toBe('3 payments could not be matched (TOO_MANY_UNMATCHED)');
+		expect(statusHead(`Failed at step 2: ${env}`)).toBe('Failed at step 2');
+		expect(statusWords(`Failed at step 2: ${env}`)).toBe(
+			'Failed at step 2: 3 payments could not be matched (TOO_MANY_UNMATCHED)'
+		);
+		expect(statusWords('Failed at step 2')).toBe('Failed at step 2');
+		expect(errorEnvelope('not json {oops')).toBeNull();
+		expect(errorEnvelope(env)?.stepId).toBe('error_2');
+		expect(stepTitle({ stepId: 'cond_1', stepName: 'cond_1', kindLabel: 'Conditional' })).toBe(
+			'Conditional'
+		);
+		expect(stepTitle({ stepId: 'answer', stepName: 'Approve', kindLabel: 'Wait' })).toBe('Approve');
 		expect(stopReason('  ')).toBeNull();
 	});
 });

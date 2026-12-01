@@ -9,6 +9,10 @@
 	import {
 		defaultStep,
 		endReason,
+		statusHead,
+		stepTitle,
+		errorEnvelope,
+		envelopeWords,
 		stopReason,
 		explanation,
 		runActions,
@@ -293,6 +297,20 @@
 	const memory = (mb: number | null) => (mb === null ? '—' : `${Math.round(mb)} MB`);
 	const seconds = (s: number | null) => (s === null ? '—' : duration(s * 1000));
 	const json = (v: unknown) => JSON.stringify(v, null, 2);
+	// The run's own error, or the workflow's error when the engine put it in the status line.
+	const whyStopped = $derived(
+		run ? stopReason(run.error ?? (errorEnvelope(run.statusText) ? run.statusText : null)) : null
+	);
+	// A step that stops the run with the workflow's own error says that error, not the engine's
+	// "Output reported _error=true"; any other error is shown as the engine gave it.
+	function stepErrorWords(step: RunStep): string {
+		const own = errorEnvelope(typeof step.error === 'string' ? step.error : null);
+		if (own) return envelopeWords(own);
+		const runs = run ? errorEnvelope(run.error ?? run.statusText) : null;
+		if (runs && (runs.stepId === step.stepId || /_error=true/.test(String(step.error))))
+			return envelopeWords(runs);
+		return typeof step.error === 'string' ? step.error : json(step.error);
+	}
 </script>
 
 {#if live.error && !run && !(live.error instanceof ApiRequestError && live.error.status === 404)}
@@ -327,7 +345,7 @@
 							class="rounded-full border border-hairline px-2.5 py-1 text-support"
 							data-testid="run-status"
 						>
-							<Status tone={label.tone} text={run.statusText || label.text} />
+							<Status tone={label.tone} text={statusHead(run.statusText || label.text)} />
 						</span>
 					{/if}
 				</div>
@@ -482,7 +500,7 @@
 													: 'border border-border-focus'}"
 									aria-hidden="true"
 								></span>
-								<span class="truncate font-medium">{s.stepName}</span>
+								<span class="truncate font-medium">{stepTitle(s)}</span>
 								<span class="hidden truncate text-muted sm:inline">{s.kindLabel}</span>
 								<span class="sr-only">
 									{st === 'not_run'
@@ -523,7 +541,7 @@
 					data-testid="step-detail"
 				>
 					<div class="text-support text-muted">Step {selected.number} · {selected.kindLabel}</div>
-					<h2 class="mt-1 text-title font-semibold">{selected.stepName}</h2>
+					<h2 class="mt-1 text-title font-semibold">{stepTitle(selected)}</h2>
 					{#if selected.attempts.length}
 						<h3 class="mt-5 text-micro font-semibold tracking-eyebrow text-muted">ATTEMPTS</h3>
 						<ol class="mt-2 text-support" data-testid="attempts">
@@ -557,7 +575,7 @@
 							role="region"
 							aria-label="Error"
 							class="mt-2 max-h-55 overflow-auto rounded-control bg-failed-surface p-3 mono text-failed-text"
-							data-testid="step-error">{json(selected.error)}</pre>
+							data-testid="step-error">{stepErrorWords(selected)}</pre>
 					{:else}
 						<h3 class="mt-5 text-micro font-semibold tracking-eyebrow text-muted">OUTPUT</h3>
 						<!-- Scrollable content must be reachable by keyboard (WCAG scrollable-region-focusable). -->
@@ -591,7 +609,9 @@
 				<h2 id="run-details" class="text-micro font-semibold tracking-eyebrow text-muted">
 					DETAILS
 				</h2>
-				<dl class="mt-3 grid grid-cols-kv gap-x-4 gap-y-1.5 text-support">
+				<dl
+					class="mt-3 grid grid-cols-kv gap-x-4 gap-y-1.5 text-support [&>dd]:min-w-0 [&>dd]:break-words"
+				>
 					<dt class="text-muted">Run</dt>
 					<dd class="flex items-center gap-2">
 						<span class="mono">{run.id}</span>
@@ -644,8 +664,8 @@
 					{/if}
 					{#if !away && endReason(run.terminationType, run.status)}<dt class="text-muted">Ended</dt>
 						<dd data-testid="end-reason">{endReason(run.terminationType, run.status)}</dd>{/if}
-					{#if !away && stopReason(run.error)}<dt class="text-muted">Why it stopped</dt>
-						<dd data-testid="stop-reason">{stopReason(run.error)}</dd>{/if}
+					{#if !away && whyStopped}<dt class="text-muted">Why it stopped</dt>
+						<dd data-testid="stop-reason">{whyStopped}</dd>{/if}
 					{#if waitReason(run.suspensionReason)}<dt class="text-muted">Now</dt>
 						<dd data-testid="wait-reason">{waitReason(run.suspensionReason)}</dd>{/if}
 					<dt class="text-muted">Waited to start</dt>

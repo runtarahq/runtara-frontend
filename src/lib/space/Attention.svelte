@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { AttentionItem } from '#lib/api/types.js';
 	import { ago } from '#lib/domain/format.js';
+	import { envelopeWords, errorEnvelope, statusHead } from '#lib/domain/run.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Status from '#lib/ui/Status.svelte';
 
@@ -25,8 +26,9 @@
 				data-kind={item.kind}
 			>
 				{#if item.kind === 'failure'}
-					<span class="mr-auto shrink-0 sm:mr-0 sm:w-37.5">
-						<Status tone="failed" text={item.text} />
+					{@const failure = errorEnvelope(item.text)}
+					<span class="mr-auto min-w-0 truncate sm:mr-0 sm:w-37.5 sm:shrink-0">
+						<Status tone="failed" text={statusHead(item.text)} />
 					</span>
 					<span
 						class="order-first min-w-0 basis-full truncate sm:order-none sm:flex-1 sm:basis-auto"
@@ -35,6 +37,8 @@
 							{own ? 'Its latest run' : item.workflowName}
 						</span>{#if item.spacePath && !own}<span class="text-muted">
 								{` · ${item.spacePath}`}
+							</span>{/if}{#if failure}<span class="text-secondary" data-testid="attention-error">
+								{` · ${envelopeWords(failure)}`}
 							</span>{/if}
 					</span>
 					<span class="hidden w-22 shrink-0 text-right text-muted sm:inline">

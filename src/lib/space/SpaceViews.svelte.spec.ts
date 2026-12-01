@@ -306,7 +306,7 @@ describe('Space views (M2)', () => {
 						workflowId: 'wf_1',
 						workflowName: 'Sync Orders',
 						spacePath: '',
-						text: 'Failed at step 2'
+						text: 'Failed at step 2: {"category":"permanent","code":"TOO_MANY_UNMATCHED","message":"3 payments could not be matched","stepId":"error_2"}'
 					}
 				],
 				workflows: [],
@@ -333,6 +333,11 @@ describe('Space views (M2)', () => {
 		});
 		const cleanScreen = await render(WorkspaceOverview);
 		await expect.element(cleanScreen.getByTestId('needs-attention')).toBeVisible();
+		await expect.element(cleanScreen.getByText('Failed at step 2', { exact: true })).toBeVisible();
+		await expect
+			.element(cleanScreen.getByText(/3 payments could not be matched \(TOO_MANY_UNMATCHED\)/))
+			.toBeVisible();
+		await expect.element(cleanScreen.getByText(/"category"/)).not.toBeInTheDocument();
 		await expect.element(cleanScreen.getByTestId('clean-connections')).toBeVisible();
 		await cleanScreen.unmount();
 	});
