@@ -565,20 +565,15 @@ describe('StudioWorkspace.svelte (Chromium browser)', () => {
 		await expect.element(menu.getByRole('menuitem', { name: /^Format$/i })).toBeDisabled();
 		await userEvent.keyboard('{Escape}');
 
+		// The canvas is drawn, with no + to insert a step.
 		await expect
-			.poll(
-				() =>
-					screen.container.querySelectorAll(
-						'[data-testid="studio-edge-plus"] button[aria-label*="Insert step"]'
-					).length
-			)
+			.poll(() => screen.container.querySelectorAll('[data-testid="studio-edge-plus"]').length)
 			.toBeGreaterThan(0);
-		const insertButtons = screen.container.querySelectorAll(
-			'[data-testid="studio-edge-plus"] button[aria-label*="Insert step"]'
-		);
-		for (const btn of insertButtons) {
-			expect((btn as HTMLButtonElement).disabled).toBe(true);
-		}
+		expect(
+			screen.container.querySelectorAll(
+				'[data-testid="studio-edge-plus"] button[aria-label*="Insert step"]'
+			)
+		).toHaveLength(0);
 	});
 
 	it('regression: edits <input type="number"> fields in ControlStepForm & WorkflowConfigForm without crash', async () => {

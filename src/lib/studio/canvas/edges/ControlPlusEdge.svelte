@@ -236,11 +236,11 @@
 				</button>
 			{/if}
 
-			{#if canInsert}
+			<!-- Read-only: no + at all (a greyed + still looks like something to try). -->
+			{#if canInsert && !readonly}
 				<button
 					type="button"
 					aria-label="Insert step"
-					disabled={readonly}
 					data-edge-insert
 					class="flex size-5 items-center justify-center rounded-full border border-hairline bg-white text-meta leading-none text-secondary shadow-xs transition-colors hover:border-brand hover:text-brand disabled:opacity-40"
 					onclick={(e) => {
