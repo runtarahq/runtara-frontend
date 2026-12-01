@@ -161,7 +161,9 @@
 	$effect(() => {
 		if (start?.status === 'received' && lastNamedStartId !== start.id) {
 			lastNamedStartId = start.id;
-			workflowName = start.name;
+			// A start's own name ("HTTP request start") is no name for a workflow: leave it to
+			// the person, with an example.
+			workflowName = /\bstart$/i.test(start.name.trim()) ? '' : start.name;
 		}
 	});
 
@@ -491,8 +493,8 @@
 	{:else}
 		<h1 class="page-heading" data-testid="received">Received</h1>
 		<p class="mt-2.5 text-secondary">
-			{workflowName.trim() || start.name} starts with exactly this data, so you build its steps against
-			something real.
+			{workflowName.trim() || 'The new workflow'} starts with exactly this data, so you build its steps
+			against something real.
 		</p>
 		<label class="mt-5 flex flex-col gap-1.5 text-support">
 			<span class="font-medium">Workflow name</span>
@@ -500,7 +502,7 @@
 				class="h-9 w-full rounded-control border border-hairline px-3 text-body focus:border-border-focus"
 				bind:value={workflowName}
 				maxlength={100}
-				placeholder="Untitled workflow"
+				placeholder="e.g. Route incoming orders"
 				data-testid="workflow-name"
 			/>
 		</label>
