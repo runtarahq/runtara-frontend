@@ -519,7 +519,7 @@
 						aria-checked={structure === s.key}
 						tabindex={i === activeStructureIndex ? 0 : -1}
 						disabled={busy}
-						class="flex w-full items-center gap-3 rounded-container border-tile px-4 py-3 text-left {structure ===
+						class="flex w-full items-center gap-3 rounded-container border-tile px-4 py-3 text-left max-sm:flex-wrap {structure ===
 						s.key
 							? 'border-brand bg-selected'
 							: 'border-hairline hover:border-border-strong'}"
@@ -532,8 +532,11 @@
 						>
 							{i + 1}
 						</kbd>
-						<span class="font-semibold">{s.name}</span>
-						<span class="text-support text-muted">— {s.line}</span>
+						<!-- One column for names, one for what they mean: every row lines up. -->
+						<span class="w-44 shrink-0 font-semibold whitespace-nowrap max-sm:w-auto">
+							{s.name}
+						</span>
+						<span class="min-w-0 flex-1 text-support text-muted">{s.line}</span>
 					</button>
 				{/each}
 			</div>
@@ -761,7 +764,7 @@
 					{#each TOOLS as t, i (t.key)}
 						<Tile
 							bind:buttonEl={toolButtons[i]}
-							icon={t.name.charAt(0)}
+							icon={t.icon}
 							name={t.name}
 							line={t.maker}
 							selectable
