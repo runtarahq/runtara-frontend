@@ -15,7 +15,6 @@
 	} from '#lib/api/types.js';
 	import { app, hasTree, reloadSpaces, spaceTree } from '#lib/app/app.svelte.js';
 	import { enabled } from '#lib/app/session.svelte.js';
-	import { plural } from '#lib/domain/format.js';
 	import { topics } from '#lib/domain/topics.js';
 	import { useLive } from '#lib/live/use-live.svelte.js';
 	import Button from '#lib/ui/Button.svelte';

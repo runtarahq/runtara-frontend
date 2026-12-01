@@ -131,7 +131,7 @@
 		const u = new URL(page.url.href);
 		if (value === fallback) u.searchParams.delete(key);
 		else u.searchParams.set(key, value);
-		void goto(u, { replaceState: true, noScroll: true, keepFocus: true });
+		void goto(u, { replace: true, reset: false });
 	}
 	/** Latest roll-ups reported by visible cards. */
 	let fresh = $state<Record<string, Rollup>>({});

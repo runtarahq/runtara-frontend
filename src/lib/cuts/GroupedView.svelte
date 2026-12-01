@@ -39,7 +39,7 @@
 		if (!key) return;
 		const u = new URL(page.url.href);
 		u.searchParams.set('by', key);
-		void goto(u, { replaceState: true, noScroll: true, keepFocus: true });
+		void goto(u, { replace: true, reset: false });
 	}
 	const dim = $derived(tree.dimension(by));
 

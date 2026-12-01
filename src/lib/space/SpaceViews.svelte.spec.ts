@@ -649,7 +649,7 @@ describe('Space views (M2)', () => {
 			role: 'viewer',
 			scope: 'all',
 			permissions: { 'workflow:read': 'allow' }
-		} as typeof session.me;
+		};
 		const gs = vi.spyOn(onboarding, 'gettingStarted').mockResolvedValue({
 			data: { dismissed: false, items: [{ key: 'first_workflow', state: 'open' }] },
 			cursor: '1'
