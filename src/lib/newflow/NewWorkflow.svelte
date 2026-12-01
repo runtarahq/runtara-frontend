@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onDestroy, untrack } from 'svelte';
-	import { goto } from '$app/navigation';
+	import { beforeNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { ApiRequestError, core, onboarding } from '#lib/api/client.js';
 	import type {
@@ -44,6 +44,15 @@
 	onDestroy(() => {
 		cancelled = true;
 	});
+	// Leaving while a start still listens for its first payload takes it away, unless the
+	// person is off to connect its app and comes back (?start= brings it back).
+	beforeNavigate((nav) => {
+		const s = start;
+		if (!s || s.status !== 'listening' || cancelled || !nav.to) return;
+		if (nav.to.url.pathname.startsWith('/connect')) return;
+		if (nav.to.url.pathname === page.url.pathname) return;
+		void core.cancelStart(s.id).catch(() => {});
+	});
 	setPage({ plain: [{ label: 'New workflow' }] });
 
 	const requestedStartId = $derived(startIdProp ?? page.url.searchParams.get('start'));
@@ -83,7 +92,29 @@
 			: [...s.path.slice(1).map((p) => p.name), s.name].join(' › ');
 	};
 
-	async function issue(source: StartSource, suggestion?: Suggestion) {
+	// "Another app" asks which app first: a start is never made for an app nobody picked.
+	let pickingApp = $state(false);
+	let appTypes = $state<{ id: string; name: string }[] | null>(null);
+	let appChoice = $state('');
+	function chooseApp() {
+		pickingApp = true;
+		if (appTypes) return;
+		void core
+			.connectionTypes()
+			.then(
+				(r) =>
+					(appTypes = r.connectionTypes
+						.map((t) => ({ id: t.integrationId, name: t.displayName }))
+						.sort((a, b) => a.name.localeCompare(b.name)))
+			)
+			.catch(() => (appTypes = []));
+	}
+	function pick(source: StartSource) {
+		if (source === 'app') chooseApp();
+		else void issue(source);
+	}
+
+	async function issue(source: StartSource, suggestion?: Suggestion, app?: string) {
 		busy = true;
 		error = null;
 		editingSchedule = false;
@@ -96,7 +127,7 @@
 					tags: cut ? [cut] : undefined,
 					source,
 					name: suggestion?.name,
-					app: suggestion?.app ?? undefined
+					app: app ?? suggestion?.app ?? undefined
 				})
 			).data;
 		} catch (e) {
@@ -280,7 +311,7 @@
 			'3': 'email',
 			'4': 'app'
 		};
-		if (map[e.key]) void issue(map[e.key]);
+		if (map[e.key]) pick(map[e.key]);
 	}
 	const sources: { key: StartSource; label: string }[] = [
 		{ key: 'request', label: 'A request' },
@@ -348,7 +379,7 @@
 					type="button"
 					class="flex items-center gap-2 rounded-container border border-hairline px-3 py-3 text-left hover:border-border-strong"
 					disabled={busy}
-					onclick={() => issue(s.key)}
+					onclick={() => pick(s.key)}
 					data-testid="source-{s.key}"
 				>
 					<kbd
@@ -360,6 +391,32 @@
 				</button>
 			{/each}
 		</div>
+		{#if pickingApp}
+			<form
+				class="mt-3 flex flex-wrap items-center gap-2"
+				data-testid="app-picker"
+				onsubmit={(e) => {
+					e.preventDefault();
+					if (appChoice) void issue('app', undefined, appChoice);
+				}}
+			>
+				<label class="flex items-center gap-2 text-support">
+					<span>Which app?</span>
+					<select
+						class="h-8 rounded-control border border-hairline bg-white px-2.5"
+						bind:value={appChoice}
+						data-testid="app-choice"
+					>
+						<option value="" disabled>{appTypes === null ? 'Loading…' : 'Pick an app'}</option>
+						{#each appTypes ?? [] as t (t.id)}<option value={t.name}>{t.name}</option>{/each}
+					</select>
+				</label>
+				<Button variant="primary" type="submit" disabled={!appChoice || busy} testid="app-go">
+					Use this app
+				</Button>
+				<Button variant="text" onclick={() => (pickingApp = false)}>Cancel</Button>
+			</form>
+		{/if}
 		{#if suggestions?.aiTool && enabled('mcp')}
 			<p class="mt-6 text-support text-secondary" data-testid="ask-tool">
 				Or ask {toolName(suggestions.aiTool)}: “Build a workflow in {spaceName} that …” It appears here

@@ -158,6 +158,9 @@ test('New workflow: App Connect ?return= round-trip (P0-04), cut tag propagation
 	await expect(page.getByText('· tagged DACH')).toBeVisible();
 
 	await page.getByTestId('source-app').click();
+	// Which app is asked first.
+	await page.getByTestId('app-choice').selectOption('Stripe');
+	await page.getByTestId('app-go').click();
 	await expect(page.getByTestId('new-workflow-page')).toHaveAttribute('data-step', 'listening');
 	const connectBtn = page.getByTestId('connect-app-start');
 	await expect(connectBtn).toHaveAttribute(
@@ -241,4 +244,21 @@ test('New workflow: SSE-drop polling fallback, sample error, 409 not_received, a
 	);
 	await page.getByTestId('save-later').click();
 	await expect(page.getByRole('alert')).toHaveText('Nothing has arrived yet.');
+});
+
+test('New workflow: Another app asks which app, and a start left listening is taken away on leaving', async ({
+	page
+}) => {
+	await open(page, '/new?space=sp_operations');
+	await page.getByTestId('source-app').click();
+	await expect(page.getByTestId('new-workflow-page')).toHaveAttribute('data-step', 'where');
+	await expect(page.getByTestId('app-go')).toBeDisabled();
+	await page.getByTestId('app-choice').selectOption('Stripe');
+	await page.getByTestId('app-go').click();
+	await expect(page.getByTestId('new-workflow-page')).toHaveAttribute('data-step', 'listening');
+	const listening = await sim(page, 'latestListeningId');
+	expect(listening).toBeTruthy();
+	await page.getByRole('link', { name: 'Runtara' }).click();
+	await expect(page).toHaveURL('/');
+	await expect.poll(() => sim(page, 'latestListeningId')).toBeNull();
 });

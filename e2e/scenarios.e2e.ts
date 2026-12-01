@@ -255,6 +255,9 @@ test.describe('Tier 3 — Cross-Feature Pairwise Coverage', () => {
 	}) => {
 		await open(page, '/new?space=sp_operations');
 		await page.getByTestId('source-app').click();
+		// Which app is asked first.
+		await page.getByTestId('app-choice').selectOption('Stripe');
+		await page.getByTestId('app-go').click();
 		await expect(page.getByTestId('start-value')).toContainText('Stripe');
 
 		await page.getByTestId('connect-app-start').click();
@@ -874,6 +877,9 @@ test.describe('Tier 4 — Real-World Application Scenarios', () => {
 		// App-triggered workflow + Connect return + polling fallback during SSE drop
 		await page.goto('/new?space=sp_finance');
 		await page.getByTestId('source-app').click();
+		// Which app is asked first.
+		await page.getByTestId('app-choice').selectOption('Stripe');
+		await page.getByTestId('app-go').click();
 		await page.getByTestId('connect-app-start').click();
 		await expect(page).toHaveURL(/\/connect\?.*space=sp_finance.*return=/);
 		await expect(page.getByTestId('back-return')).toHaveText('Back to workflow');

@@ -10,7 +10,8 @@ import PageComponent from './+page.svelte';
 const mockGoto = vi.fn<(...args: unknown[]) => Promise<void>>().mockResolvedValue(undefined);
 
 vi.mock('$app/navigation', () => ({
-	goto: (...args: unknown[]) => mockGoto(...args)
+	goto: (...args: unknown[]) => mockGoto(...args),
+	beforeNavigate: () => {}
 }));
 
 vi.mock('$app/state', () => ({
