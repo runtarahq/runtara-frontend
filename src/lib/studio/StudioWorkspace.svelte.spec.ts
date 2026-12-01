@@ -2096,6 +2096,51 @@ describe('StudioWorkspace.svelte (Chromium browser)', () => {
 			await screen.unmount();
 		});
 
+		it('Test run keeps the dialog and its inputs when the server refuses, and is not offered to whoever may not run', async () => {
+			const executeSpy = vi
+				.spyOn(core, 'executeWorkflow')
+				.mockRejectedValue(
+					new ApiRequestError(400, 'validation_error', 'Input validation failed: sku is required')
+				);
+			mockRuns([], {});
+			const source = `(ns spec.run-refused
+  (:require [runtara.core :as wf]))
+
+(def config {:name "Run Refused"
+             :inputs {:sku {:type :string}}})
+
+(defn run [data]
+  (wf/log :info (str (:sku data)) {:id "log-1"}))
+`;
+			const { screen } = await mountWorkspace(source);
+			await userEvent.click(page.getByRole('button', { name: /^Test run$/ }));
+			const dialog = page.getByRole('dialog', { name: 'Test run' });
+			await userEvent.fill(dialog.getByLabelText('Sku'), 'SKU-9');
+			await userEvent.click(dialog.getByRole('button', { name: /^Run$/ }));
+			await expect.poll(() => executeSpy.mock.calls.length).toBe(1);
+			await expect.element(dialog.getByTestId('run-error')).toBeVisible();
+			await expect.element(dialog.getByLabelText('Sku')).toHaveValue('SKU-9');
+			await screen.unmount();
+
+			const { session } = await import('#lib/app/session.svelte.js');
+			const before = session.me;
+			session.me = {
+				org_id: 'acme',
+				user_id: 'u_view',
+				email: null,
+				name: null,
+				role: 'viewer',
+				scope: 'all',
+				permissions: { 'workflow:read': 'allow' }
+			};
+			const viewer = await mountWorkspace(source, { readonly: true });
+			await expect
+				.element(page.getByRole('button', { name: /^Test run$/ }))
+				.not.toBeInTheDocument();
+			await viewer.screen.unmount();
+			session.me = before;
+		});
+
 		it('Test run asks for inputs in words with a control per type, and starts with typed values', async () => {
 			const executeSpy = vi
 				.spyOn(core, 'executeWorkflow')
@@ -2131,6 +2176,19 @@ describe('StudioWorkspace.svelte (Chromium browser)', () => {
 			expect(rush.element().getAttribute('type')).toBe('checkbox');
 			expect(sku.element().getAttribute('type')).toBe('text');
 			expect(tags.element().tagName).toBe('TEXTAREA');
+
+			// Inputs are checked before anything is sent, and the dialog keeps what was typed.
+			await userEvent.fill(qty, '');
+			await userEvent.fill(tags, '[{sku: 1');
+			await userEvent.click(dialog.getByRole('button', { name: /^Run$/ }));
+			await expect.element(dialog).toBeVisible();
+			await expect.element(dialog.getByText('Required.', { exact: true })).toBeVisible();
+			await expect.element(dialog.getByText(/Enter a JSON list/)).toBeVisible();
+			expect(executeSpy).not.toHaveBeenCalled();
+			await userEvent.fill(tags, '{"a": 1}');
+			await userEvent.click(dialog.getByRole('button', { name: /^Run$/ }));
+			await expect.element(dialog.getByText('Enter a list: [ … ].')).toBeVisible();
+			expect(executeSpy).not.toHaveBeenCalled();
 
 			await userEvent.fill(qty, '7');
 			await userEvent.fill(price, '2.5');

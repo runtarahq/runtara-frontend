@@ -15,8 +15,31 @@ export class ApiRequestError extends Error {
 		/** The error response body, for errors that carry data (e.g. a 409 source_conflict). */
 		readonly body?: unknown
 	) {
-		super(message);
+		super(plainRefusal(status, message));
 	}
+}
+
+/**
+ * The server's permission refusals name a permission ("Your role does not permit
+ * workflow:execute"); people read what it means instead.
+ */
+export function plainRefusal(status: number, message: string): string {
+	if (status !== 403) return message;
+	const m = /does not permit ([a-z_]+):([a-z_]+)/i.exec(message);
+	if (!m) return message;
+	const what: Record<string, string> = {
+		'workflow:execute': 'run workflows',
+		'workflow:create': 'make workflows',
+		'workflow:update': 'change workflows',
+		'workflow:delete': 'delete this workflow',
+		'trigger:create': 'add starts',
+		'trigger:update': 'change starts',
+		'trigger:delete': 'remove starts',
+		'connection:create': 'connect apps',
+		'workflow:folder_rename': 'change spaces'
+	};
+	const action = what[`${m[1]}:${m[2]}`.toLowerCase()] ?? 'do that';
+	return `Your role here does not let you ${action}. An owner or admin can change your role.`;
 }
 
 export interface Result<D> {
