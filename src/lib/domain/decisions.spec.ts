@@ -15,6 +15,7 @@ import {
 	questionHref,
 	shortAge,
 	validateFormValues,
+	isRequired,
 	whenWords
 } from './decisions';
 
@@ -266,5 +267,23 @@ describe('decisions from wait steps', () => {
 				value: '7'
 			}
 		]);
+	});
+
+	it('a field required only when another answer says so: "reason, when rejecting"', () => {
+		const schema: Record<string, SchemaField> = {
+			decision: { type: 'string', enum: ['approve', 'reject'], required: true },
+			reason: { type: 'string', requiredWhen: { field: 'decision', equals: 'reject' } }
+		};
+		expect(isRequired(schema.reason, { decision: 'approve' })).toBe(false);
+		expect(isRequired(schema.reason, { decision: 'reject' })).toBe(true);
+		expect(validateFormValues(schema, { decision: 'approve' })).toEqual({});
+		expect(validateFormValues(schema, { decision: 'reject', reason: ' ' })).toEqual({
+			reason: 'Reason is required.'
+		});
+		expect(buildFormPayload(schema, { decision: 'reject' })).toBeNull();
+		expect(buildFormPayload(schema, { decision: 'reject', reason: 'Over limit' })).toEqual({
+			decision: 'reject',
+			reason: 'Over limit'
+		});
 	});
 });

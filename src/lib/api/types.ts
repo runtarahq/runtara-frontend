@@ -687,6 +687,16 @@ export interface SchemaField {
 	properties?: Record<string, SchemaField> | null;
 	/** What a list holds. */
 	items?: SchemaField | null;
+	/** Required only when a sibling field has (or has not) a value: "reason, when rejecting". */
+	requiredWhen?: FieldCondition | null;
+	/** Shown only when a sibling field has (or has not) a value. */
+	visibleWhen?: FieldCondition | null;
+}
+
+export interface FieldCondition {
+	field: string;
+	equals?: unknown;
+	notEquals?: unknown;
 }
 
 export type DecisionAnswer =
