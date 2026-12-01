@@ -84,12 +84,12 @@ test.describe('Baseline', () => {
 		await open(page, '/waiting');
 		// Acme has three questions waiting on me.
 		for (let i = 0; i < 3; i++) {
-			await page.getByTestId('inbox-row').filter({ hasNotText: 'Answered' }).first().click();
+			await page.locator('[data-testid="inbox-row"][data-status="open"]').first().click();
 			const option = page.getByTestId('option');
 			if (await option.count()) await option.first().click();
 			await page.getByTestId('send-answer').click();
 			await expect(page.getByTestId('answered')).toBeVisible();
-			await expect(page.getByTestId('inbox-row').filter({ hasText: 'Answered' })).toHaveCount(
+			await expect(page.locator('[data-testid="inbox-row"][data-status="answered"]')).toHaveCount(
 				i + 1
 			);
 		}
@@ -521,12 +521,12 @@ test.describe('Baseline', () => {
 	}) => {
 		await open(page, '/waiting?team=1');
 		for (let i = 0; i < 3; i++) {
-			await page.getByTestId('inbox-row').filter({ hasNotText: 'Answered' }).first().click();
+			await page.locator('[data-testid="inbox-row"][data-status="open"]').first().click();
 			const option = page.getByTestId('option');
 			if (await option.count()) await option.first().click();
 			await page.getByTestId('send-answer').click();
 			await expect(page.getByTestId('answered')).toBeVisible();
-			await expect(page.getByTestId('inbox-row').filter({ hasText: 'Answered' })).toHaveCount(
+			await expect(page.locator('[data-testid="inbox-row"][data-status="answered"]')).toHaveCount(
 				i + 1
 			);
 		}
