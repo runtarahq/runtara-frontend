@@ -2011,6 +2011,7 @@ describe('LispStudioState (Chromium browser)', () => {
 			expect(store.canUndo).toBe(true);
 
 			expect(await store.discardDraft()).toBe(true);
+			expect(store.justSaved).toBe(false);
 			expect(saveSpy).toHaveBeenCalledTimes(1);
 			expect(saveSpy.mock.calls[0][1]).toMatchObject({
 				source: LIVE,
