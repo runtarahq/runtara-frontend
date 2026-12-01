@@ -4,6 +4,8 @@
 	import { core } from '#lib/api/client.js';
 	import type { SearchResponse } from '#lib/api/types.js';
 	import { spaceHref, spaceTree } from '#lib/app/app.svelte.js';
+	import { peopleMatching } from '#lib/app/people.svelte.js';
+	import { ago } from '#lib/domain/format.js';
 	import {
 		WAITING_OPTIMISTIC_EVENT,
 		WAITING_OPTIMISTIC_SETTLED_EVENT
@@ -14,7 +16,8 @@
 	import Dialog from '#lib/ui/Dialog.svelte';
 	import { openNewSpace, shell } from './shell.svelte.js';
 
-	// ⌘K: jump to spaces, workflows and runs. Its results are not designed yet (12): a plain list.
+	// ⌘K: jump to spaces, workflows, runs and people. The server answers at most this many of each.
+	const PER_KIND = 8;
 	let q = $state('');
 	let results = $state<SearchResponse>({ spaces: [], workflows: [], runs: [] });
 	let searching = $state(false);
@@ -168,11 +171,21 @@
 		for (const r of results.runs) {
 			out.push({
 				key: `run:${r.id}`,
-				label: r.id,
-				hint: `· ${r.workflowName}`,
-				mono: true,
+				label: r.runLabel || r.id.slice(0, 8),
+				hint: `· ${r.workflowName} · ${r.statusText} · ${ago(r.startedAt)}`,
+				mono: !r.runLabel,
 				action: () => go(`/runs/${r.id}`)
 			});
+		}
+		if (searchedQuery) {
+			for (const m of peopleMatching(searchedQuery)) {
+				out.push({
+					key: `person:${m.id}`,
+					label: m.name ?? m.email,
+					hint: m.name ? `· ${m.email}` : '· Person',
+					action: () => go('/settings/members')
+				});
+			}
 		}
 		return out;
 	});
@@ -193,11 +206,20 @@
 			if (!items.length) return;
 			e.preventDefault();
 			activeIndex = activeIndex <= 0 ? items.length - 1 : activeIndex - 1;
-		} else if (e.key === 'Enter' && activeIndex >= 0 && items[activeIndex]) {
+		} else if (e.key === 'Enter' && items[enterIndex]) {
 			e.preventDefault();
-			items[activeIndex].action();
+			items[enterIndex].action();
 		}
 	}
+
+	// With something typed and nothing picked, Enter takes the first result, which is marked.
+	const enterIndex = $derived(activeIndex >= 0 ? activeIndex : q.trim() && items.length ? 0 : -1);
+	const capped = $derived(
+		!!searchedQuery &&
+			(results.spaces.length >= PER_KIND ||
+				results.workflows.length >= PER_KIND ||
+				results.runs.length >= PER_KIND)
+	);
 
 	const emptySearch = $derived(
 		!!q.trim() && !searching && searchedQuery === q.trim() && items.length === 0
@@ -213,7 +235,7 @@
 >
 	<input
 		class="mt-4 h-9 w-full rounded-control border border-hairline px-3 text-body focus:border-border-focus"
-		placeholder="Spaces, workflows, runs"
+		placeholder="Spaces, workflows, runs, people"
 		bind:value={q}
 		onkeydown={onInputKey}
 		data-testid="jump-input"
@@ -223,11 +245,11 @@
 			<li>
 				<button
 					type="button"
-					class="flex w-full items-center justify-between gap-2 rounded-control px-2 py-1.5 text-left {activeIndex ===
+					class="flex w-full items-center justify-between gap-2 rounded-control px-2 py-1.5 text-left {enterIndex ===
 					idx
 						? 'bg-selected'
 						: 'hover:bg-tint'}"
-					data-active={activeIndex === idx ? 'true' : undefined}
+					data-active={enterIndex === idx ? 'true' : undefined}
 					onclick={item.action}
 				>
 					<span>
@@ -242,6 +264,11 @@
 				</button>
 			</li>
 		{/each}
+		{#if capped}
+			<li class="px-2 py-2 text-meta text-muted" data-testid="jump-capped">
+				Showing the first {PER_KIND} of each kind. Type more to narrow it down.
+			</li>
+		{/if}
 		{#if emptySearch}
 			<li class="px-2 py-3 text-muted" role="status" data-testid="jump-empty">
 				Nothing matches “{q.trim()}”.
