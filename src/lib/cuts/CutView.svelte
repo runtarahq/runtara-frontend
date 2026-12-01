@@ -130,10 +130,16 @@
 							<td class="py-2.5 pr-4 pl-4 font-medium">
 								<a
 									class="inline-flex min-h-7 items-center hover:underline"
-									href={w.latestFailedRunId ? `/runs/${w.latestFailedRunId}` : `/workflows/${w.id}`}
+									href="/workflows/{w.id}"
 								>
 									{w.name}
-								</a>
+								</a>{#if w.latestFailedRunId}<a
+										class="ml-2 text-meta font-normal whitespace-nowrap text-failed-text hover:underline"
+										href="/runs/{w.latestFailedRunId}"
+										data-testid="failed-run-link"
+									>
+										See the failed run
+									</a>{/if}
 								<!-- On phones the status column is off to the side: say it under the name. -->
 								<div class="mt-0.5 font-normal sm:hidden" aria-hidden="true">
 									<Status tone={w.status.tone} text={w.status.text} />

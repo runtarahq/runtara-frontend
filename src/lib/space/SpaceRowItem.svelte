@@ -129,10 +129,16 @@
 					<span class={kindClass}>WORKFLOW</span>
 					<a
 						class="inline-flex min-h-7 min-w-0 flex-1 items-center truncate hover:underline"
-						href={w.latestFailedRunId ? `/runs/${w.latestFailedRunId}` : `/workflows/${w.id}`}
+						href="/workflows/{w.id}"
 					>
 						{w.name}
-					</a>
+					</a>{#if w.latestFailedRunId}<a
+							class="ml-2 text-meta font-normal whitespace-nowrap text-failed-text hover:underline"
+							href="/runs/{w.latestFailedRunId}"
+							data-testid="failed-run-link"
+						>
+							See the failed run
+						</a>{/if}
 					<span class={statusClass}><Status tone={w.status.tone} text={w.status.text} /></span>
 				</li>
 			{/each}
