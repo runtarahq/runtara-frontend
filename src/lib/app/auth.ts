@@ -51,6 +51,9 @@ export async function startAuth(config: ConsoleConfig): Promise<Auth | null> {
 		authority,
 		client_id: clientId,
 		redirect_uri: returnTo,
+		// A silent sign-in's frame lands on a page that only hands back the answer: landing on
+		// the console would start another console in the frame, which signs in silently again.
+		silent_redirect_uri: `${location.origin}/silent-callback.html`,
 		post_logout_redirect_uri: returnTo,
 		response_type: 'code',
 		// offline_access: renewal by refresh token, which works where a third-party
