@@ -91,11 +91,12 @@ test('busy home → space → Library and Activity', async ({ page }) => {
 	await expect(page.getByTestId('section-tables')).toHaveCount(0);
 	await expect(page.getByTestId('space-line')).not.toContainText('table');
 
-	// Library: kinds in order. Its third kind is Records (workflows that keep records), which
-	// Marketing has none of; an old tables link lands there.
+	// Library: kinds in order. Its third kind is Records: the workflows whose runs carry labels
+	// (with or without state), as each workflow's Records tab counts them. An old tables link
+	// lands there.
 	await page.goto('/s/marketing/library/tables');
 	await expect(page.getByRole('tab')).toHaveText([/^Workflows/, /^Connections/, /^Records/]);
-	await expect(page.getByTestId('library-empty')).toContainText('No records here yet.');
+	await expect(page.getByRole('region', { name: 'Records' })).toBeVisible();
 	await page.getByTestId('kind-workflows').click();
 	await expect(page.getByTestId('library-row')).toHaveCount(3);
 	await page.getByRole('switch', { name: 'Everything inside' }).click();
@@ -114,10 +115,18 @@ test('busy home → space → Library and Activity', async ({ page }) => {
 	await expect(page.getByTestId('activity-empty')).toHaveText('No runs like that today.');
 });
 
-test('a failing workflow row in Library opens its latest failed run', async ({ page }) => {
+test('a failing workflow row in Library opens the workflow, and its failed run beside it', async ({
+	page
+}) => {
 	await open(page, '/s/operations/inventory/library/workflows');
-	await page.getByRole('link', { name: 'Re-order stock below threshold' }).click();
+	const row = page.locator(
+		'[data-testid="library-row"][data-name="Re-order stock below threshold"]'
+	);
+	await row.getByRole('link', { name: 'See the failed run' }).click();
 	await expect(page).toHaveURL('/runs/run_8f2c41');
+	await page.goBack();
+	await row.getByRole('link', { name: 'Re-order stock below threshold' }).click();
+	await expect(page).toHaveURL(/\/workflows\/wf_/);
 });
 
 test('fresh home shows neutral zeroes, flat 24h bars, Needs attention · 0 empty state, and ordered Getting started', async ({
@@ -138,11 +147,8 @@ test('fresh home shows neutral zeroes, flat 24h bars, Needs attention · 0 empty
 	const firstCard = page.getByTestId('space-card').first();
 	await expect(firstCard.getByTestId('card-counts')).toHaveText('0 runs · 0 workflows');
 	await expect(firstCard.getByTestId('card-status')).toHaveText('Nothing here yet');
-	const bars = firstCard.locator('svg[aria-label="Runs in the last 24 hours"] rect');
-	await expect(bars).toHaveCount(24);
-	for (let i = 0; i < 24; i++) {
-		await expect(bars.nth(i)).toHaveAttribute('fill', '#E4E4E7');
-	}
+	// No runs: no chart at all (a row of grey bars read as broken data).
+	await expect(firstCard.locator('svg rect')).toHaveCount(0);
 
 	await page.getByRole('radio', { name: 'Needs attention · 0' }).click();
 	await expect(page.getByTestId('spaces-attention-empty')).toHaveText(
@@ -246,16 +252,10 @@ test('Getting started guards missing workflowId and restricted permissions', asy
 	});
 	await sim(page, 'setPermissions', ['workflow:read']);
 	await reload(page);
-	await waitForRouteReady(page, page.getByTestId('getting-started'));
-
-	await expect(
-		page.getByTestId('gs-first_workflow').getByRole('link', { name: 'Start' })
-	).toHaveCount(0);
-	await expect(page.getByTestId('gs-decide_next').getByRole('link', { name: 'Open' })).toHaveCount(
-		0
-	);
-	await expect(page.getByTestId('gs-invite').getByRole('link', { name: 'Invite' })).toHaveCount(0);
-	await expect(page.getByTestId('gs-ai_tool').getByRole('link', { name: 'Connect' })).toBeVisible();
+	// Getting started is the setup checklist, for whoever runs the workspace: a read-only
+	// person gets a welcome instead.
+	await waitForRouteReady(page, page.getByTestId('welcome'));
+	await expect(page.getByTestId('getting-started')).toHaveCount(0);
 });
 
 test('overview recovers from initial LoadError and preserves existing data on refresh failure', async ({

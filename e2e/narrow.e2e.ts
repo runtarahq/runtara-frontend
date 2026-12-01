@@ -70,7 +70,7 @@ test.describe('M1–M4 targets', () => {
 			}
 		});
 
-		test('SpaceCard RunChart 24th bar is neutral when all 24 hours are zero', async ({ page }) => {
+		test('SpaceCard draws no run chart when there were no runs', async ({ page }) => {
 			await open(page, '/');
 			await waitForRouteReady(page, page.getByTestId('space-cards'));
 			const dialog = await openNewSpace(page);
@@ -80,11 +80,9 @@ test.describe('M1–M4 targets', () => {
 
 			await page.goto('/');
 			await waitForRouteReady(page, page.getByTestId('space-cards'));
-			const lastBar = page
-				.locator('[data-testid="space-card"][data-space="Zero Runs"] svg rect')
-				.last();
-			const fill = await lastBar.evaluate((el) => getComputedStyle(el).fill);
-			expect(fill).toBe('rgb(228, 228, 231)');
+			const card = page.locator('[data-testid="space-card"][data-space="Zero Runs"]');
+			await expect(card).toBeVisible();
+			await expect(card.locator('svg rect')).toHaveCount(0);
 		});
 	});
 

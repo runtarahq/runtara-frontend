@@ -66,7 +66,7 @@ test.describe('Baseline', () => {
 		await expect(page.getByTestId('ready-to-send')).toContainText('SENT · 2');
 		await expect(page.getByTestId('setup-invite-row')).toHaveCount(2);
 		await expect(page.getByTestId('setup-invite-row').first()).toContainText('Member · Finance');
-		await expect(page.getByTestId('setup-primary')).toHaveText('Next · 2 invitations');
+		await expect(page.getByTestId('setup-primary')).toHaveText('Next');
 		await page.getByTestId('setup-primary').click();
 
 		// Page 7: the AI tool and deferred invite banner.
@@ -257,7 +257,7 @@ test.describe('Baseline', () => {
 		await page.getByTestId('setup-primary').click();
 		await page.getByTestId('structure-team_region').click();
 		await expect(page.getByTestId('suggestion-note')).toHaveText(
-			'You can look at Finance in DACH, or all of DACH.'
+			'You can look at Marketing in DACH, or all of DACH.'
 		);
 		await page.getByRole('button', { name: 'Looks right' }).click();
 		await page.getByTestId('setup-invite-emails').fill('ops@velo.example');
@@ -325,7 +325,7 @@ test.describe('Baseline', () => {
 
 		await page.getByRole('button', { name: 'Withdraw the invitation to b@acme.example' }).click();
 		await expect(page.getByTestId('ready-to-send')).toContainText('SENT · 2');
-		await expect(page.getByTestId('setup-primary')).toHaveText('Next · 2 invitations');
+		await expect(page.getByTestId('setup-primary')).toHaveText('Next');
 	});
 
 	test('reopening /welcome?page=7&back=/settings returns to ?back and preserves Settings › Team invites', async ({
@@ -405,7 +405,7 @@ test.describe('Baseline', () => {
 		await expect(page.getByRole('button', { name: 'Looks right' })).toBeDisabled();
 	});
 
-	test('Page 6 empty list disables primary CTA, invalid and duplicate emails stay in box, and sent invites stay sent', async ({
+	test('Page 6 empty list disables primary CTA, invalid emails stay in box, the same one twice is sent once, and sent invites stay sent', async ({
 		page
 	}) => {
 		await open(page, '/welcome?page=3', 'fresh');
@@ -424,8 +424,9 @@ test.describe('Baseline', () => {
 		await expect(page.getByTestId('ready-to-send')).toContainText('SENT · 1');
 		await expect(page.getByTestId('setup-invite-row')).toContainText('mia@acme.test');
 		await expect(page.getByRole('alert')).toContainText('bad-addr is not an email address.');
-		await expect(page.getByRole('alert')).toContainText('mia@acme.test is already invited.');
-		await expect(page.getByTestId('setup-invite-emails')).toHaveValue('bad-addr, mia@acme.test');
+		// The same address twice in one batch is one invitation, not a "duplicate" refusal.
+		await expect(page.getByRole('alert')).not.toContainText('already invited');
+		await expect(page.getByTestId('setup-invite-emails')).toHaveValue('bad-addr');
 
 		await page.getByTestId('setup-later').click();
 		await expect(page.getByTestId('setup-page')).toHaveAttribute('data-page', '7');
