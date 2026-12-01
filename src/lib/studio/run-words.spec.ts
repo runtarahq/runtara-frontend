@@ -54,6 +54,10 @@ describe('naming a run (01: who started it and when, never its id)', () => {
 		expect(runWhen(new Date(2026, 10, 29, 9, 0).toISOString(), now)).toBe('yesterday 09:00');
 		expect(runWhen(new Date(2026, 10, 27, 8, 5).toISOString(), now)).toBe('27 Nov 08:05');
 		expect(runWhen('not a date', now)).toBe('');
+		// In the workspace's zone: the same instant is yesterday in UTC and today in Berlin.
+		const nowUtc = Date.parse('2026-12-01T00:10:00Z');
+		expect(runWhen('2026-11-30T23:30:00Z', nowUtc, 'UTC')).toBe('yesterday 23:30');
+		expect(runWhen('2026-11-30T23:30:00Z', nowUtc, 'Europe/Berlin')).toBe('today 00:30');
 	});
 
 	it('names it by when and who, or its label', () => {

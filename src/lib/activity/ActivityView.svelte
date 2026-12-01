@@ -398,7 +398,9 @@
 				<table class="w-full min-w-225 text-support" data-testid="activity-table">
 					<thead class="bg-tint text-left text-meta text-muted">
 						<tr>
-							<th class="py-2 pl-4 font-medium">Time</th>
+							<th class="py-2 pl-4 font-medium" title="Times are in the workspace's time zone">
+								Time · {tz ?? 'local'}
+							</th>
 							<th class="font-medium">Workflow</th>
 							<th class="font-medium">Lives in</th>
 							<th class="font-medium">Started by</th>
