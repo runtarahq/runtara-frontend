@@ -234,7 +234,11 @@
 										aria-hidden="true"
 									></span>
 									<span class="min-w-0 flex-1">
-										<span class="block font-medium">{d.question}</span>
+										<span class="block font-medium">
+											{d.question}{#if d.runLabel}<span class="font-normal text-secondary">
+													· {d.runLabel}
+												</span>{/if}
+										</span>
 										<span class="block text-support text-muted">
 											{d.spacePath} · {d.status === 'answered'
 												? `${d.answered ? answerWords(d.answered).label : 'Answered'}${personName(d.answered?.by) ? ` by ${personName(d.answered?.by)}` : ''}`

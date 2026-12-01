@@ -723,6 +723,8 @@ export interface Decision {
 	spacePath: string;
 	question: string;
 	why: string | null;
+	/** The run's label: which record the question is about ("SO-24103"). */
+	runLabel?: string | null;
 	facts: { label: string; value: string }[];
 	questionKey: string;
 	factValues: Record<string, string | number | null>;
