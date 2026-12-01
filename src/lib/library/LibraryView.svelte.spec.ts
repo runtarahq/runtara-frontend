@@ -566,17 +566,24 @@ describe('LibraryView (M2)', () => {
 		await screen.unmount();
 	});
 
-	it('Records lists only workflows in scope that declare state and keep records, with count, link, Saves and Last updated', async () => {
+	it('Records lists the workflows in scope that keep records (labelled runs, with or without state), with count, link, Saves and Last updated', async () => {
 		const recentIso = new Date(Date.now() - 120_000).toISOString();
+		const olderIso = new Date(Date.now() - 3_600_000).toISOString();
+		const ran = (w: WorkflowSummary): WorkflowSummary => ({
+			...w,
+			lastRun: { id: `run_${w.id}`, at: olderIso, status: 'completed' }
+		});
 		const orders = wf('wf_orders', 'Orders');
 		const leads = wf('wf_leads', 'Leads');
 		const noState = wf('wf_plain', 'Plain Flow');
 		const emptyState = wf('wf_empty', 'Empty Schema');
 		const unlabelled = wf('wf_self', 'Self Keeper');
-		const wfSpy = mockWorkflows(
-			[orders, leads, noState, emptyState, unlabelled],
-			[orders, leads, noState, emptyState, unlabelled]
-		);
+		// No declared state, but its runs carry labels: it keeps records too.
+		const labelled = ran(wf('wf_recon', 'Reconcile'));
+		// Ran, but never with a label: no records.
+		const ranPlain = ran(wf('wf_ran', 'Ran Plain'));
+		const all = [orders, leads, noState, emptyState, unlabelled, labelled, ranPlain];
+		const wfSpy = mockWorkflows(all, all);
 		vi.spyOn(core, 'connections').mockResolvedValue({ data: emptyPage(), cursor: '1' });
 		vi.spyOn(core, 'runStates').mockResolvedValue({
 			data: [
@@ -597,7 +604,9 @@ describe('LibraryView (M2)', () => {
 		const runsSpy = mockRecordCounts({
 			wf_orders: { total: 240, updatedAt: recentIso },
 			wf_leads: { total: 1 },
-			wf_self: { total: 0 }
+			wf_self: { total: 0 },
+			wf_recon: { total: 2, updatedAt: olderIso },
+			wf_ran: { total: 0 }
 		});
 
 		const screen = await render(LibraryView, {
@@ -606,9 +615,9 @@ describe('LibraryView (M2)', () => {
 		});
 
 		await expect.element(screen.getByRole('region', { name: 'Records' })).toBeVisible();
-		await expect.poll(() => rowNames(screen)).toEqual(['Orders', 'Leads']);
-		await expect.element(screen.getByTestId('kind-records')).toHaveTextContent('Records 2');
-		await expect.element(screen.getByTestId('kind-workflows')).toHaveTextContent('Workflows 5');
+		await expect.poll(() => rowNames(screen)).toEqual(['Orders', 'Reconcile', 'Leads']);
+		await expect.element(screen.getByTestId('kind-records')).toHaveTextContent('Records 3');
+		await expect.element(screen.getByTestId('kind-workflows')).toHaveTextContent('Workflows 7');
 
 		await expect
 			.element(screen.getByRole('link', { name: 'Orders' }))
@@ -618,11 +627,12 @@ describe('LibraryView (M2)', () => {
 			.toHaveAttribute('href', '/workflows/wf_leads/records');
 		const counts = screen.getByTestId('record-count');
 		await expect.element(counts.nth(0)).toHaveTextContent('240');
-		await expect.element(counts.nth(1)).toHaveTextContent('1');
+		await expect.element(counts.nth(1)).toHaveTextContent('2');
+		await expect.element(counts.nth(2)).toHaveTextContent('1');
 		await expect.element(screen.getByText('Customer, Status, Total +1')).toBeVisible();
 		await expect.element(screen.getByText('Email', { exact: true })).toBeVisible();
 		await expect.element(screen.getByText('2 min ago')).toBeVisible();
-		await expect.element(screen.getByText('—')).toBeVisible();
+		await expect.element(screen.getByText('—').first()).toBeVisible();
 		await expect.element(screen.getByText('None yet')).not.toBeInTheDocument();
 		await expect.element(screen.getByText('Lives in')).not.toBeInTheDocument();
 		await expect.element(screen.getByTestId('show-more')).not.toBeInTheDocument();
@@ -632,7 +642,7 @@ describe('LibraryView (M2)', () => {
 			expect.objectContaining({ spaceId: 'sp_mkt', page: 0, size: SCAN, flag: undefined })
 		);
 		const asked = new Set(runsSpy.mock.calls.map((c) => c[0].workflow));
-		expect(asked).toEqual(new Set(['wf_orders', 'wf_leads', 'wf_self']));
+		expect(asked).toEqual(new Set(['wf_orders', 'wf_leads', 'wf_self', 'wf_recon', 'wf_ran']));
 		const ordersQuery = runsSpy.mock.calls.find((c) => c[0].workflow === 'wf_orders')?.[0].query;
 		expect(ordersQuery).toMatchObject({ latestPerLabel: true, count: true });
 		await screen.unmount();

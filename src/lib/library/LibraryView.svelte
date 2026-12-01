@@ -439,7 +439,7 @@
 										>
 											{r.records === null ? '—' : num(r.records)}
 										</td>
-										<td class="pr-4 text-secondary">{fieldsWords(r.fields)}</td>
+										<td class="pr-4 text-secondary">{fieldsWords(r.fields) || '—'}</td>
 										<td class="pr-4 text-secondary">{r.updatedAt ? ago(r.updatedAt) : '—'}</td>
 									</tr>
 								{/each}
