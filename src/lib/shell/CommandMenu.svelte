@@ -6,6 +6,7 @@
 	import { spaceHref, spaceTree } from '#lib/app/app.svelte.js';
 	import { peopleMatching } from '#lib/app/people.svelte.js';
 	import { ago } from '#lib/domain/format.js';
+	import { statusHead } from '#lib/domain/run.js';
 	import {
 		WAITING_OPTIMISTIC_EVENT,
 		WAITING_OPTIMISTIC_SETTLED_EVENT
@@ -172,7 +173,7 @@
 			out.push({
 				key: `run:${r.id}`,
 				label: r.runLabel || r.id.slice(0, 8),
-				hint: `· ${r.workflowName} · ${r.statusText} · ${ago(r.startedAt)}`,
+				hint: `· ${r.workflowName} · ${statusHead(r.statusText)} · ${ago(r.startedAt)}`,
 				mono: !r.runLabel,
 				action: () => go(`/runs/${r.id}`)
 			});
