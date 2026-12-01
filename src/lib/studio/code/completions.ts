@@ -223,10 +223,27 @@ export function collectClojureCompletions(data: ClojureCompletionContextData): C
 	return options;
 }
 
+/** Whether the end of `before` (a line up to the cursor) is inside a comment or a string. */
+export function inCommentOrString(before: string): boolean {
+	let inString = false;
+	for (let i = 0; i < before.length; i++) {
+		const ch = before[i];
+		if (inString) {
+			if (ch === '\\') i++;
+			else if (ch === '"') inString = false;
+		} else if (ch === '"') inString = true;
+		else if (ch === ';') return true;
+	}
+	return inString;
+}
+
 export function buildClojureCompletionSource(
 	getContextData: () => ClojureCompletionContextData
 ): (context: CompletionContext) => CompletionResult | null {
 	return (context: CompletionContext): CompletionResult | null => {
+		// Words in a comment or a string are prose, not code: nothing to complete there.
+		const line = context.state.doc.lineAt(context.pos);
+		if (inCommentOrString(line.text.slice(0, context.pos - line.from))) return null;
 		const match = context.matchBefore(/[:a-zA-Z_*+!?'<>=/-][a-zA-Z0-9_*+!?'<>=$/.-]*/);
 		if (!match && !context.explicit) return null;
 		const from = match ? match.from : context.pos;
