@@ -233,7 +233,7 @@ describe('SetupFlow (7-page onboarding)', () => {
 		await expect.element(screen.getByTestId('setup-copy-link')).toBeVisible();
 		await expect
 			.element(screen.getByTestId('setup-primary'))
-			.toHaveTextContent('Next · 1 invitation');
+			.toHaveTextContent('Next');
 
 		await screen
 			.getByRole('button', { name: 'Withdraw the invitation to mia@acme.example' })

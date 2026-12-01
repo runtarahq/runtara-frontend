@@ -726,9 +726,7 @@
 					onclick={() => go(7)}
 					testid="setup-primary"
 				>
-					{invitations.length === 0
-						? 'Add someone first'
-						: `Next · ${plural(invitations.length, 'invitation')}`}
+					{invitations.length === 0 ? 'Add someone first' : 'Next'}
 				</Button>
 				<Button variant="text" onclick={() => void later6()} disabled={busy} testid="setup-later">
 					Later
