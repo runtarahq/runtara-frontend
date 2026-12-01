@@ -274,6 +274,51 @@ describe('RunDetailView (M2)', () => {
 		await screen.unmount();
 	});
 
+	it("puts a workflow's own error in words: the pill, Why it stopped and the step", async () => {
+		const env =
+			'{"category":"permanent","code":"TOO_MANY_UNMATCHED","context":{},"message":"3 payments could not be matched","severity":"error","stepId":"error_2","stepName":"Unnamed"}';
+		vi.spyOn(core, 'run').mockResolvedValue({
+			data: makeRun({ status: 'failed', statusText: `Failed at step 2: ${env}`, error: env }),
+			cursor: '1'
+		});
+		vi.spyOn(core, 'steps').mockResolvedValue({
+			data: {
+				count: 1,
+				instanceId: 'run_1',
+				workflowId: 'wf_1',
+				limit: 50,
+				offset: 0,
+				totalCount: 1,
+				steps: [
+					{
+						...STEPS[0],
+						stepId: 'error_2',
+						number: 2,
+						stepName: 'error_2',
+						stepType: 'Error',
+						kindLabel: 'Error',
+						status: 'failed',
+						error: 'Output reported _error=true'
+					}
+				]
+			},
+			cursor: '1'
+		});
+		const screen = await render(RunDetailView, { runId: 'run_1' });
+		await expect
+			.poll(() => screen.getByTestId('stop-reason').element().textContent ?? '')
+			.toContain('3 payments could not be matched (TOO_MANY_UNMATCHED)');
+		await expect
+			.element(screen.getByTestId('run-status'))
+			.toMatchTextContent(/^\s*Failed at step 2\s*$/);
+		await expect
+			.element(screen.getByTestId('step-error'))
+			.toMatchTextContent(/3 payments could not be matched \(TOO_MANY_UNMATCHED\)/);
+		expect(document.body.textContent).not.toContain('"category"');
+		expect(document.body.textContent).not.toContain('_error=true');
+		await screen.unmount();
+	});
+
 	it('says why a run stopped when no step did (outlived its :max-lifetime)', async () => {
 		vi.spyOn(core, 'run').mockResolvedValue({
 			data: makeRun({

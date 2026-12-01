@@ -122,6 +122,57 @@ export function endReason(
 	}
 }
 
+/** A workflow's own error, as the engine reports it: a JSON envelope, alone or after "Failed at step 2: ". */
+export interface ErrorEnvelope {
+	message: string | null;
+	code: string | null;
+	category: string | null;
+	stepId: string | null;
+}
+
+/** The error envelope inside `text`, or null when there is none. */
+export function errorEnvelope(text: string | null | undefined): ErrorEnvelope | null {
+	const t = text?.trim();
+	if (!t) return null;
+	const at = t.indexOf('{');
+	if (at === -1) return null;
+	try {
+		const o = JSON.parse(t.slice(at)) as Record<string, unknown>;
+		if (!o || typeof o !== 'object' || (!('message' in o) && !('code' in o))) return null;
+		const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v : null);
+		return {
+			message: str(o.message),
+			code: str(o.code),
+			category: str(o.category),
+			stepId: str(o.stepId)
+		};
+	} catch {
+		return null;
+	}
+}
+
+/** "3 payments could not be matched (TOO_MANY_UNMATCHED)": an envelope in one line. */
+export function envelopeWords(e: ErrorEnvelope): string {
+	const msg = e.message ? e.message.charAt(0).toUpperCase() + e.message.slice(1) : null;
+	if (msg && e.code) return `${msg} (${e.code})`;
+	return msg ?? e.code ?? 'It failed';
+}
+
+/** A status line with any error envelope put in words: "Failed at step 2: 3 payments …". */
+export function statusWords(text: string): string {
+	const e = errorEnvelope(text);
+	if (!e) return text;
+	const before = text.slice(0, text.indexOf('{')).replace(/[:\s]+$/, '');
+	return before ? `${before}: ${envelopeWords(e)}` : envelopeWords(e);
+}
+
+/** The run's status for its pill: the words before any error, which has its own line. */
+export function statusHead(text: string): string {
+	if (!errorEnvelope(text)) return text;
+	const before = text.slice(0, text.indexOf('{')).replace(/[:\s]+$/, '');
+	return before || 'Failed';
+}
+
 /**
  * Why the run itself stopped (the instance's own error, set when no step reported it), in
  * words; the server's text as it is when it is not one the console knows.
@@ -132,7 +183,15 @@ export function stopReason(error: string | null | undefined): string | null {
 	if (/max-lifetime/.test(e))
 		return 'It ran longer than its workflow lets a run live, so it was stopped';
 	if (/memory limit/i.test(e)) return 'It ran out of memory';
+	const env = errorEnvelope(e);
+	if (env) return envelopeWords(env);
 	return e.charAt(0).toUpperCase() + e.slice(1);
+}
+
+/** A step's name: its own, or what kind of step it is when it was never named ("cond_1"). */
+export function stepTitle(s: { stepId: string; stepName: string; kindLabel: string }): string {
+	const unnamed = !s.stepName || s.stepName === s.stepId || s.stepName === 'Unnamed';
+	return unnamed && /_\d+$/.test(s.stepId) ? s.kindLabel : s.stepName;
 }
 
 /** What a waiting or paused run is waiting for, in words (10). */
