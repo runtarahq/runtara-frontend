@@ -735,7 +735,7 @@
 							<li class="flex items-center gap-3 border-t border-row py-1.5 first:border-t-0">
 								<a class="inline-flex min-h-7 items-center mono link" href="/runs/{c.id}">{c.id}</a>
 								<span class="min-w-0 flex-1 truncate">{c.workflowName}</span>
-								<Status tone={l.tone} text={c.statusText || l.text} />
+								<Status tone={l.tone} text={statusHead(c.statusText || l.text)} />
 							</li>
 						{/each}
 					</ul>
