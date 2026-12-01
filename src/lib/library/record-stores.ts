@@ -1,6 +1,6 @@
-// The Library's Records (16): workflows that keep records — they declare state and have runs
-// that carried a label. A workflow that only saves state for itself, with no labelled runs,
-// keeps no records and is not listed. Built from the server's own facts: GET /runs/state (which
+// The Library's Records (16): workflows that keep records — they have runs that carried a
+// label, with or without declared state (as the workflow's own Records tab counts them). A
+// workflow with no labelled runs keeps no records and is not listed. Built from the server's own facts: GET /runs/state (which
 // workflows declare state, and which fields) and one count query per workflow (POST /runs/query).
 import { core, type LibraryQuery } from '#lib/api/client.js';
 import type { Page, WorkflowState, WorkflowSummary } from '#lib/api/types.js';
@@ -28,7 +28,7 @@ function fieldLabels(state: WorkflowState): string[] {
 	});
 }
 
-/** Workflows in the scope (and search) that declare state, without counting their records. */
+/** Workflows in the scope (and search) that could keep records: they declare state or have run. */
 async function storesInScope(q: LibraryQuery) {
 	const [states, workflows] = await Promise.all([
 		core.runStates(),
@@ -39,7 +39,7 @@ async function storesInScope(q: LibraryQuery) {
 			.filter((s) => Object.keys(s.stateSchema ?? {}).length > 0)
 			.map((s) => [s.workflowId, s])
 	);
-	const inScope = workflows.data.content.filter((w) => declared.has(w.id));
+	const inScope = workflows.data.content.filter((w) => declared.has(w.id) || w.lastRun !== null);
 	return { inScope, declared, cursor: workflows.cursor };
 }
 
@@ -83,10 +83,13 @@ export async function loadRecordStores(
 				records: null,
 				updatedAt: null
 			}));
-			return { workflow, fields: fieldLabels(declared.get(workflow.id)!), ...counted };
+			const state = declared.get(workflow.id);
+			return { workflow, fields: state ? fieldLabels(state) : [], ...counted };
 		})
 	);
-	const content = counted.filter((r) => r.records === null || r.records > 0);
+	// An uncounted workflow stays listed only when it declares state: one that merely ran
+	// may well keep no records.
+	const content = counted.filter((r) => (r.records === null ? r.fields.length > 0 : r.records > 0));
 	content.sort((a, b) => {
 		if (sort === 'name') return a.workflow.name.localeCompare(b.workflow.name);
 		if (sort === 'records')
