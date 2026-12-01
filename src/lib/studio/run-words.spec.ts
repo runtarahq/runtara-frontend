@@ -12,7 +12,9 @@ import {
 	runWho,
 	stepTime,
 	valueLine,
-	valueRows
+	valueRows,
+	stepInputs,
+	stepOutputs
 } from './run-words';
 import type { FlowEdge, FlowGraphView, FlowNode } from './types';
 
@@ -223,5 +225,20 @@ describe('the way a run took', () => {
 		).toBe(s);
 		expect(readRunStep(new Map([['a', s]]), { runtimeStepId: 'a' })).toBe(s);
 		expect(readRunStep(null, { runtimeStepId: 'a' })).toBeUndefined();
+	});
+
+	it("leaves the engine's own fields out of what a step got and returned", () => {
+		expect(
+			stepOutputs({
+				outputs: { duration_ms: 4000, stepId: 'travelled', stepName: 'Unnamed' }
+			} as never)
+		).toEqual({ duration_ms: 4000 });
+		expect(
+			stepInputs({
+				inputs: { poll_interval_ms: 1000, signal_id: 'x', response_schema: {}, timeout_ms: 5 }
+			} as never)
+		).toEqual({ timeout_ms: 5 });
+		expect(stepInputs({ inputs: { condition: 'evaluating' } } as never)).toBeNull();
+		expect(stepInputs({ inputs: { qty: 2 } } as never)).toEqual({ qty: 2 });
 	});
 });

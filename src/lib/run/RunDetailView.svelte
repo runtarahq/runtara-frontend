@@ -31,7 +31,7 @@
 	import Placeholder from '#lib/ui/Placeholder.svelte';
 	import Status from '#lib/ui/Status.svelte';
 	import LabelStatus from './LabelStatus.svelte';
-	import { runWhen } from '#lib/studio/run-words.js';
+	import { runWhen, stepInputs, stepOutputs } from '#lib/studio/run-words.js';
 	import {
 		dayWords,
 		holderWords,
@@ -295,9 +295,20 @@
 	const show = (v: unknown) =>
 		v === null || v === undefined ? '—' : typeof v === 'string' ? v : JSON.stringify(v);
 	const fieldLabel = (k: string) => (/^[a-z0-9_]+$/.test(k) ? humanise(k) : k);
-	const memory = (mb: number | null) => (mb === null ? '—' : `${Math.round(mb)} MB`);
+	const memory = (mb: number | null) =>
+		mb === null || !Number.isFinite(mb) ? '—' : `${Math.round(mb)} MB`;
 	const seconds = (s: number | null) => (s === null ? '—' : duration(s * 1000));
 	const json = (v: unknown) => JSON.stringify(v, null, 2);
+	// A permanent error fails the same way again: Run again (with other input) is the way on.
+	const permanentError = $derived(
+		run ? errorEnvelope(run.error ?? run.statusText)?.category === 'permanent' : false
+	);
+	// A step cut short when the run was stopped did not fail: it was stopped.
+	function shownStatus(step: RunStep): RunStep['status'] | 'stopped' {
+		return run?.status === 'cancelled' && step.status === 'failed' && !step.error
+			? 'stopped'
+			: step.status;
+	}
 	// When it started, in the workspace's zone and saying so ("today 13:06 UTC").
 	const startedWhen = $derived(
 		run ? `${runWhen(run.startedAt, Date.now(), tz)}${tz ? ` ${tz}` : ''}` : ''
@@ -412,7 +423,7 @@
 								Answer it
 							</Button>
 						{/if}
-						{#if actions.retry}
+						{#if actions.retry && !permanentError}
 							<Button variant="primary" onclick={retry} disabled={busy} testid="retry">
 								Retry from step {run.failedStep}
 							</Button>
@@ -475,7 +486,7 @@
 			>
 				{#each steps as s (s.stepId)}
 					{@const bar = bars.get(s.stepId)}
-					{@const st = s.status}
+					{@const st = shownStatus(s)}
 					<li>
 						<button
 							type="button"
@@ -500,7 +511,9 @@
 												? 'bg-running'
 												: st === 'suspended'
 													? 'bg-waiting'
-													: 'border border-border-focus'}"
+													: st === 'stopped'
+														? 'bg-muted'
+														: 'border border-border-focus'}"
 									aria-hidden="true"
 								></span>
 								<span class="truncate font-medium">{stepTitle(s)}</span>
@@ -514,7 +527,9 @@
 												? 'Failed'
 												: st === 'running'
 													? 'Running'
-													: 'Waiting'}
+													: st === 'stopped'
+														? 'Stopped'
+														: 'Waiting'}
 								</span>
 							</span>
 							<span class="relative hidden h-1.5 rounded-full bg-row-2 sm:block">
@@ -565,11 +580,12 @@
 						tabindex="0"
 						role="region"
 						aria-label="Input"
-						class="mt-2 max-h-55 overflow-auto rounded-control bg-tint p-3 mono">{selected.inputs ===
-						null
+						class="mt-2 max-h-55 overflow-auto rounded-control bg-tint p-3 mono">{stepInputs(
+							selected
+						) === null || stepInputs(selected) === undefined
 							? '—'
-							: json(selected.inputs)}</pre>
-					{#if selected.status === 'failed'}
+							: json(stepInputs(selected))}</pre>
+					{#if shownStatus(selected) === 'failed'}
 						<h3 class="mt-5 text-micro font-semibold tracking-eyebrow text-failed-text">ERROR</h3>
 						<!-- Scrollable content must be reachable by keyboard (WCAG scrollable-region-focusable). -->
 						<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
@@ -587,10 +603,11 @@
 							tabindex="0"
 							role="region"
 							aria-label="Output"
-							class="mt-2 max-h-55 overflow-auto rounded-control bg-tint p-3 mono">{selected.outputs ===
-								null || selected.outputs === undefined
+							class="mt-2 max-h-55 overflow-auto rounded-control bg-tint p-3 mono">{stepOutputs(
+								selected
+							) === null || stepOutputs(selected) === undefined
 								? '—'
-								: json(selected.outputs)}</pre>
+								: json(stepOutputs(selected))}</pre>
 					{/if}
 					{#if selected.connection}
 						<p class="mt-4 text-support text-secondary">
