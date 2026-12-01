@@ -1,7 +1,13 @@
 // Decisions from wait steps (13-api.md 1.9): how the step's responseSchema
 // becomes answers, and how the deadline is worded. Shared by the console and
 // the mock server, so both read the platform's fields the same way.
-import type { Decision, DecisionAnswer, DecisionQuestion, SchemaField } from '#lib/api/types.js';
+import type {
+	Decision,
+	DecisionAnswer,
+	DecisionQuestion,
+	FieldCondition,
+	SchemaField
+} from '#lib/api/types.js';
 
 /** `approve` → "Approve", `send_replacement` → "Send replacement". */
 export function humanise(value: unknown): string {
@@ -129,6 +135,24 @@ export function initialFormValues(schema: Record<string, SchemaField>): Record<s
 	return out;
 }
 
+/** Whether `cond` holds for the form's current values. */
+function holds(cond: FieldCondition, values: Record<string, unknown>): boolean {
+	const v = values[cond.field];
+	if ('equals' in cond && cond.equals !== undefined) return v === cond.equals;
+	if ('notEquals' in cond && cond.notEquals !== undefined) return v !== cond.notEquals;
+	return v !== undefined && v !== null && v !== '';
+}
+
+/** Required now: always, or because of what another field says ("reason, when rejecting"). */
+export function isRequired(f: SchemaField, values: Record<string, unknown>): boolean {
+	return Boolean(f.required) || (!!f.requiredWhen && holds(f.requiredWhen, values));
+}
+
+/** Shown now: unless it is only for when another field says something else. */
+export function isVisible(f: SchemaField, values: Record<string, unknown>): boolean {
+	return !f.visibleWhen || holds(f.visibleWhen, values);
+}
+
 export function validateFormValues(
 	schema: Record<string, SchemaField>,
 	values: Record<string, unknown>
@@ -138,8 +162,9 @@ export function validateFormValues(
 		const label = f.label ?? humanise(key);
 		const v = values[key];
 		const empty = v === undefined || v === null || (typeof v === 'string' && v.trim() === '');
+		if (!isVisible(f, values)) continue;
 		if (empty) {
-			if (f.required) errors[key] = `${label} is required.`;
+			if (isRequired(f, values)) errors[key] = `${label} is required.`;
 			continue;
 		}
 		if (f.type === 'number' || f.type === 'integer') {
@@ -162,7 +187,8 @@ export function buildFormPayload(
 	for (const [key, f] of Object.entries(schema)) {
 		const v = values[key];
 		const empty = v === undefined || v === null || (typeof v === 'string' && v.trim() === '');
-		if (empty && !f.required) continue;
+		if (!isVisible(f, values)) continue;
+		if (empty && !isRequired(f, values)) continue;
 		if (!empty) out[key] = typeof v === 'string' ? v.trim() : v;
 	}
 	return out;

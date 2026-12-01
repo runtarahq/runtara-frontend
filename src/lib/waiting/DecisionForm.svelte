@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { SchemaField } from '#lib/api/types.js';
-	import { humanise, initialFormValues } from '#lib/domain/decisions.js';
+	import { humanise, initialFormValues, isRequired, isVisible } from '#lib/domain/decisions.js';
 
 	// An answer that is not a single choice: a form generated from the wait step's responseSchema.
 	let {
@@ -39,16 +39,19 @@
 </script>
 
 <div class="mt-2 flex flex-col gap-3" data-testid="decision-form">
-	{#each fields as [key, f] (key)}
-		{@const fieldError = showErrors || touched[key] ? errors[key] : undefined}
+	{#each fields.filter(([, x]) => isVisible(x, values)) as [key, f] (key)}
+		{@const needed = isRequired(f, values)}
+		<!-- Required because of another answer: say so as soon as that answer is given. -->
+		{@const fieldError =
+			showErrors || touched[key] || (f.requiredWhen && needed) ? errors[key] : undefined}
 		<label class="flex flex-col gap-1.5 text-support">
-			<span class="font-medium">{f.label ?? humanise(key)}{f.required ? '' : ' (optional)'}</span>
+			<span class="font-medium">{f.label ?? humanise(key)}{needed ? '' : ' (optional)'}</span>
 			{#if f.description}<span class="text-muted">{f.description}</span>{/if}
 			{#if f.enum}
 				<select
 					class="h-9 rounded-control border border-hairline bg-white px-2.5 disabled:bg-tint disabled:text-secondary"
 					{disabled}
-					aria-required={f.required ? 'true' : undefined}
+					aria-required={needed ? 'true' : undefined}
 					aria-invalid={fieldError ? 'true' : undefined}
 					bind:value={values[key]}
 					onblur={() => (touched[key] = true)}
@@ -67,7 +70,7 @@
 					type="checkbox"
 					class="size-4"
 					{disabled}
-					aria-required={f.required ? 'true' : undefined}
+					aria-required={needed ? 'true' : undefined}
 					aria-invalid={fieldError ? 'true' : undefined}
 					bind:checked={values[key] as boolean}
 					onblur={() => (touched[key] = true)}
@@ -79,7 +82,7 @@
 					class="h-9 rounded-control border border-hairline px-3 disabled:bg-tint disabled:text-secondary"
 					placeholder={f.placeholder ?? ''}
 					{disabled}
-					aria-required={f.required ? 'true' : undefined}
+					aria-required={needed ? 'true' : undefined}
 					aria-invalid={fieldError ? 'true' : undefined}
 					bind:value={values[key]}
 					onblur={() => (touched[key] = true)}
@@ -89,7 +92,7 @@
 					class="min-h-16 rounded-control border border-hairline px-3 py-2 disabled:bg-tint disabled:text-secondary"
 					placeholder={f.placeholder ?? ''}
 					{disabled}
-					aria-required={f.required ? 'true' : undefined}
+					aria-required={needed ? 'true' : undefined}
 					aria-invalid={fieldError ? 'true' : undefined}
 					bind:value={values[key]}
 					onblur={() => (touched[key] = true)}></textarea>
@@ -98,7 +101,7 @@
 					class="h-9 rounded-control border border-hairline px-3 disabled:bg-tint disabled:text-secondary"
 					placeholder={f.placeholder ?? ''}
 					{disabled}
-					aria-required={f.required ? 'true' : undefined}
+					aria-required={needed ? 'true' : undefined}
 					aria-invalid={fieldError ? 'true' : undefined}
 					bind:value={values[key]}
 					onblur={() => (touched[key] = true)}
