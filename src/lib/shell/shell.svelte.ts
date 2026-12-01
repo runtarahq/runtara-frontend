@@ -18,7 +18,7 @@ export const shell = $state<{
 	extra: Crumb[];
 	/** Crumbs for pages outside spaces ("Waiting on me"). */
 	plain: Crumb[];
-	/** Where "+ Region" leads; null hides the chip. */
+	/** Where the "Group by <dimension>" chip leads; null hides the chip. */
 	groupHref: string | null;
 	newSpace: { open: boolean; parentId: Id | null };
 	commandOpen: boolean;

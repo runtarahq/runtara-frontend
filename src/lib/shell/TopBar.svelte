@@ -199,10 +199,11 @@
 			{#if otherDim && shell.groupHref}
 				<a
 					href={shell.groupHref}
-					class="ml-1 inline-flex min-h-7 shrink-0 items-center rounded-control border border-dashed border-border-strong px-2 py-0.5 text-meta text-secondary hover:text-ink"
+					class="ml-1 inline-flex min-h-7 shrink-0 items-center gap-1 rounded-control border border-hairline px-2 py-0.5 text-meta text-secondary hover:text-ink"
+					title="See this space grouped by {otherDim.name.toLowerCase()}"
 					data-testid="dimension-chip"
 				>
-					+ {otherDim.name}
+					<span aria-hidden="true">⊞</span> Group by {otherDim.name}
 				</a>
 			{/if}
 		{/if}

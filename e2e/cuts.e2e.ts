@@ -89,7 +89,7 @@ test('a long cut list is grouped by sub-spaces', async ({ page }) => {
 	expect(line).toContain(`${rows} workflows`);
 });
 
-test('top-level grouped view links to /s/<slug>, hides + Region, and toggles back to Overview', async ({
+test('top-level grouped view links to /s/<slug>, hides the Group by chip, keeps the grouping in the address, and toggles back to Overview', async ({
 	page
 }) => {
 	await open(page, '/');
@@ -111,6 +111,13 @@ test('top-level grouped view links to /s/<slug>, hides + Region, and toggles bac
 	await page.goto('/?view=grouped');
 	await waitForRouteReady(page, page.getByTestId('group-table'));
 	await groupBy.getByRole('radio', { name: 'Grouped by Function' }).click();
+	await expect(page).toHaveURL('/?view=grouped&by=function');
+	await page.reload();
+	await waitForRouteReady(page, page.getByTestId('group-table'));
+	await expect(groupBy.getByRole('radio', { name: 'Grouped by Function' })).toHaveAttribute(
+		'aria-checked',
+		'true'
+	);
 	await page.locator('[data-testid="group-row"][data-label="Marketing"]').getByRole('link').click();
 	await expect(page).toHaveURL('/s/marketing');
 	await expect(page.getByTestId('space-heading')).toHaveText('Marketing');
