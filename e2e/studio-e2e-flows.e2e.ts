@@ -522,6 +522,37 @@ test.describe('Tier 3 — Cross-Feature Pairwise Combinations', () => {
 		expect(errors).toEqual([]);
 	});
 
+	test('an edit that cannot be saved asks before the page is left', async ({ page }) => {
+		const { errors, dispose } = attachErrorListeners(page);
+		await bootstrapAppOrigin(page);
+		const wf = await createLispWorkflowViaApi(page, {
+			name: uniqueName('unsaved-leave'),
+			lispSource: SMOKE_LISP_SOURCE
+		});
+		try {
+			await openStudio(page, `/workflows/${wf.id}/edit`);
+			await setViewMode(page, 'Split');
+			await replaceCodeMirrorText(page, INVALID_SYNTAX_LISP_SOURCE);
+			await expect(page.getByTestId('studio-syntax-paused-banner')).toBeVisible();
+
+			// Leaving through the app asks first; staying keeps the text.
+			await page.getByTestId('breadcrumb').getByRole('link').first().click();
+			await expect(page.getByTestId('unsaved-leave')).toBeVisible();
+			await page.getByRole('button', { name: 'Keep editing' }).click();
+			await expect(page).toHaveURL(new RegExp(`/workflows/${wf.id}/edit`));
+			expect(await getCodeMirrorText(page)).toBe(INVALID_SYNTAX_LISP_SOURCE);
+
+			// Leave anyway goes.
+			await page.getByTestId('breadcrumb').getByRole('link').first().click();
+			await page.getByTestId('leave-unsaved').click();
+			await expect(page).not.toHaveURL(/\/edit$/);
+		} finally {
+			dispose();
+			await deleteWorkflowViaApi(page, wf.id);
+		}
+		expect(errors).toEqual([]);
+	});
+
 	test('T3-S06: a split collapsed container + LayoutSidecar sticky note + Save + reload -> persists without mutating lispSource', async ({
 		page
 	}) => {
