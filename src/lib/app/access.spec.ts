@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	can,
+	canOn,
 	canManageWorkspace,
 	chooseWorkspace,
 	invitationIn,
@@ -9,6 +10,7 @@ import {
 	withTenant
 } from './access';
 import { resolveConfig } from './config';
+import type { Me } from '#lib/api/types.js';
 
 describe('the workspace in API paths (13, 0.3)', () => {
 	it('goes after the area for runtime, onboarding and live', () => {
@@ -130,5 +132,22 @@ describe('configuration (13, 0.1)', () => {
 		expect(invitationIn('https://app.example/invitations/accept?tenant=acme')).toBeNull();
 		expect(invitationIn('https://app.example/invitations/accept?tenant=a/b&token=x')).toBeNull();
 		expect(invitationIn('https://app.example/settings?tenant=acme&token=abc')).toBeNull();
+	});
+});
+
+describe('canOn', () => {
+	const member = {
+		user_id: 'u_marcus',
+		permissions: { 'workflow:delete': 'own', 'workflow:update': 'allow' } as Me['permissions']
+	};
+	it('grants "allow" on anything, and "own" only on what the person owns', () => {
+		expect(canOn(member, 'workflow:update', 'u_elena')).toBe(true);
+		expect(canOn(member, 'workflow:delete', 'u_marcus')).toBe(true);
+		expect(canOn(member, 'workflow:delete', 'u_elena')).toBe(false);
+		expect(canOn(member, 'workflow:delete', null)).toBe(false);
+		expect(canOn(member, 'trigger:delete', 'u_marcus')).toBe(false);
+	});
+	it('is open when permissions are not enforced', () => {
+		expect(canOn({ user_id: null, permissions: {} }, 'workflow:delete', 'x')).toBe(true);
 	});
 });

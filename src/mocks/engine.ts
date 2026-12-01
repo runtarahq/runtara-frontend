@@ -2699,7 +2699,10 @@ export class Engine {
 					workflow_id: w.id,
 					name: st.label,
 					configuration:
-						cfg ?? (st.type === 'schedule' ? { expression: '0 6 * * *', timezone: 'UTC' } : null),
+						cfg ??
+						(st.type === 'schedule'
+							? { expression: st.address ?? '0 6 * * *', timezone: this.db.workspace.timeZone }
+							: null),
 					single_instance: false,
 					created_at: w.created,
 					updated_at: w.updated

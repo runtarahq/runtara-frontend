@@ -105,3 +105,54 @@ test('Library cross-links navigate to connection and workflow item pages with Ev
 	await waitForRouteReady(page, page.getByTestId('connection-page'));
 	await expect(page.getByTestId('item-name')).toHaveText('LinkedIn');
 });
+
+test('a workflow page lists its starts and versions: a start is removed, an earlier version made live, the workflow deleted', async ({
+	page
+}) => {
+	await open(page, '/');
+	const id = await sim(page, 'workflowId', 'Re-order stock below threshold');
+	await page.goto(`/workflows/${id}`);
+	await waitForRouteReady(page, page.getByTestId('workflow-page'));
+
+	// Its schedule, in words.
+	const starts = page.getByTestId('workflow-starts');
+	await expect(starts.getByTestId('start-row')).toHaveCount(1);
+	await expect(starts.getByTestId('start-row')).toContainText('Every hour');
+	await starts.getByTestId('remove-start').click();
+	await page.getByTestId('confirm-remove-start').click();
+	await expect(starts.getByTestId('start-row')).toHaveCount(0);
+	await expect(starts).toContainText('Nothing starts it on its own.');
+
+	// The newest version is live; an earlier one can be made live.
+	const versions = page.getByTestId('workflow-versions');
+	const rows = versions.getByTestId('version-row');
+	await expect(rows.first()).toContainText('Live');
+	const count = await rows.count();
+	if (count > 1) {
+		await rows.nth(1).getByTestId('make-live').click();
+		await expect(rows.nth(1)).toContainText('Live');
+		await expect(rows.first().getByTestId('live-version')).toHaveCount(0);
+	}
+
+	// Deleting asks first, then goes back to where it lived.
+	await page.getByTestId('delete-workflow').click();
+	await page.getByTestId('confirm-delete-workflow').click();
+	await expect(page).not.toHaveURL(/\/workflows\//);
+	await page.goto(`/workflows/${id}`);
+	await expect(page.getByRole('heading', { name: 'This workflow is not here.' })).toBeVisible();
+});
+
+test('a viewer sees the starts and versions but cannot remove, make live or delete', async ({
+	page
+}) => {
+	await open(page, '/');
+	await sim(page, 'setPermissions', 'viewer');
+	await reload(page);
+	const id = await sim(page, 'workflowId', 'Re-order stock below threshold');
+	await page.goto(`/workflows/${id}`);
+	await waitForRouteReady(page, page.getByTestId('workflow-page'));
+	await expect(page.getByTestId('start-row')).toHaveCount(1);
+	await expect(page.getByTestId('remove-start')).toHaveCount(0);
+	await expect(page.getByTestId('make-live')).toHaveCount(0);
+	await expect(page.getByTestId('delete-workflow')).toHaveCount(0);
+});
