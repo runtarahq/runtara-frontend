@@ -387,6 +387,11 @@ export const core = {
 		get<T.SpaceOverview>(`${RT}/spaces/${enc(scope.spaceId)}/overview`, { cut: scope.cut }),
 	workflows: (q: LibraryQuery) =>
 		get<T.Page<T.WorkflowSummary>>(`${RT}/workflows`, { view: 'summary', ...q }),
+	/** Where a workflow lives (`spaceId`) and the other-dimension spaces it is in (`tags`). */
+	placeWorkflow: (id: string, req: { spaceId?: string; tags?: string[] }) =>
+		request<T.WorkflowSummary>('PATCH', `${RT}/workflows/${enc(id)}/placement`, { body: req }).then(
+			(r) => r.data
+		),
 	connections: (q: LibraryQuery) =>
 		get<T.Page<T.ConnectionSummary>>(`${RT}/connections`, { view: 'summary', ...q }),
 	workflowOverview: (id: string) => get<T.WorkflowOverview>(`${RT}/workflows/${enc(id)}/overview`),

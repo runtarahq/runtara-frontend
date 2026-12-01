@@ -36,11 +36,17 @@
 	import EverythingInside from './EverythingInside.svelte';
 	import SpaceRowItem from './SpaceRowItem.svelte';
 	import WorkflowRows from './WorkflowRows.svelte';
+	import AddToCutDialog from '#lib/cuts/AddToCutDialog.svelte';
 
 	// Inside a space (06): what lives here vs below.
 	let { spaceId }: { spaceId: Id } = $props();
 	const tree = $derived(spaceTree());
 	const space = $derived(tree.get(spaceId)!);
+	// A space of the second dimension (a region): what is in it lives elsewhere and is tagged.
+	const isSecondary = $derived(
+		!!space.dimensionId && space.dimensionId !== tree.firstDimension()?.id
+	);
+	let adding = $state(false);
 	const scope = $derived({ spaceId });
 	const other = $derived(tree.otherDimension(spaceId));
 	let everything = $state(false);
@@ -241,13 +247,19 @@
 					Start with where its work comes from: a request, a schedule, an email or another app.
 					Workflows and connections appear here as you make them.
 				</p>
-				{#if can('workflow:create')}
-					<div class="mt-5">
+				<div class="mt-5 flex flex-wrap gap-2">
+					{#if can('workflow:create')}
 						<Button variant="primary" href="/new?space={spaceId}">
 							New workflow in {space.name}
 						</Button>
-					</div>
-				{/if}
+					{/if}
+					<!-- A region holds workflows that live elsewhere: existing ones can be added. -->
+					{#if isSecondary && can('workflow:update')}
+						<Button onclick={() => (adding = true)} testid="add-existing">
+							Add existing workflows…
+						</Button>
+					{/if}
+				</div>
 			</section>
 		{:else if everything}
 			<EverythingInside {scope} />
@@ -358,3 +370,11 @@
 		{/if}
 	{/if}
 </div>
+
+{#if adding}
+	<AddToCutDialog
+		scope={{ spaceId: tree.top.id, cut: spaceId }}
+		onclose={() => (adding = false)}
+		ondone={() => void overview.refresh()}
+	/>
+{/if}

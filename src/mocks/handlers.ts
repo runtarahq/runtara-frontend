@@ -498,6 +498,18 @@ export function handlers(engine: Engine) {
 				return ok(engine, { deleted: true });
 			})
 		),
+		http.patch<{ id: string }>(
+			`${RT}/workflows/:id/placement`,
+			safe(async ({ request, params }) =>
+				ok(
+					engine,
+					engine.placeWorkflow(
+						params.id,
+						await body<{ spaceId?: string; tags?: string[] }>(request)
+					)
+				)
+			)
+		),
 		http.get<{ id: string }>(
 			`${RT}/workflows/:id/versions`,
 			safe(({ params }) => ok(engine, engine.listVersions(params.id)))
