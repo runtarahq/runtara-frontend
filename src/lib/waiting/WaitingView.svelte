@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { personName } from '#lib/app/people.svelte.js';
+	import { answerWords } from '#lib/domain/decision-words.js';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { ApiRequestError, core } from '#lib/api/client.js';
@@ -232,7 +233,7 @@
 										<span class="block font-medium">{d.question}</span>
 										<span class="block text-support text-muted">
 											{d.spacePath} · {d.status === 'answered'
-												? `Answered${personName(d.answered?.by) ? ` by ${personName(d.answered?.by)}` : ''}: ${d.answered?.label}`
+												? `${d.answered ? answerWords(d.answered).label : 'Answered'}${personName(d.answered?.by) ? ` by ${personName(d.answered?.by)}` : ''}`
 												: ago(d.askedAt)}
 										</span>
 									</span>
