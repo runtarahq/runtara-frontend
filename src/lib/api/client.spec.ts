@@ -220,6 +220,27 @@ describe('API client security and contracts', () => {
 		expect(onDenied).toHaveBeenCalledTimes(2);
 	});
 
+	it('recognises a caller removed from the workspace (403 NOT_A_MEMBER) and says so', async () => {
+		const onNotMember = vi.fn();
+		configureRequests({ onNotMember });
+		vi.stubGlobal(
+			'fetch',
+			vi.fn().mockResolvedValue(
+				new Response(
+					JSON.stringify({ error: 'NOT_A_MEMBER', message: 'Not a member of this tenant' }),
+					{ status: 403 }
+				)
+			)
+		);
+		await expect(core.spaces()).rejects.toMatchObject({
+			status: 403,
+			code: 'NOT_A_MEMBER',
+			message: 'You are no longer a member of this workspace.'
+		});
+		expect(onNotMember).toHaveBeenCalledTimes(1);
+		configureRequests({ onNotMember: undefined });
+	});
+
 	it('handles 202/204 empty and JSON bodies and extracts Live-Cursor', async () => {
 		const fetchMock = vi
 			.fn()

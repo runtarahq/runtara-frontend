@@ -62,6 +62,8 @@ export interface RequestContext {
 	onUnauthorized?: () => Promise<boolean> | boolean;
 	/** A 403/429 refused for an entitlement. */
 	onDenied?: (denial: T.EntitlementDenial) => void;
+	/** A 403 NOT_A_MEMBER: the caller was removed from the workspace while signed in. */
+	onNotMember?: () => void;
 }
 
 const ctx: RequestContext = {
@@ -153,6 +155,14 @@ async function dispatchFetch(
 			.clone()
 			.json()
 			.catch(() => null)) as (T.EntitlementDenial & { success?: boolean }) | null;
+		if ((body as { error?: string } | null)?.error === 'NOT_A_MEMBER') {
+			ctx.onNotMember?.();
+			throw new ApiRequestError(
+				403,
+				'NOT_A_MEMBER',
+				'You are no longer a member of this workspace.'
+			);
+		}
 		if (body?.code && DENIALS.has(body.code)) {
 			ctx.onDenied?.(body);
 			throw new ApiRequestError(

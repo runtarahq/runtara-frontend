@@ -152,6 +152,18 @@ export async function startSession(a: Auth, c: ConsoleConfig): Promise<void> {
 		token: () => a.token(),
 		onUnavailable: enterMaintenance,
 		onUnauthorized: () => a.recoverUnauthorized(),
+		// Removed while signed in: forget this workspace and look again at which are left.
+		onNotMember: () => {
+			if (session.phase !== 'ready') return;
+			if (c.tenantId) {
+				// A console pinned to one workspace has nowhere else to go.
+				session.phase = 'no-access';
+				return;
+			}
+			localStorage.removeItem(REMEMBER);
+			session.phase = 'starting';
+			void resolveWorkspace();
+		},
 		onDenied: (d) =>
 			notify({
 				tone: 'error',
