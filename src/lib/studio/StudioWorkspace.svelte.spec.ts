@@ -799,11 +799,15 @@ describe('StudioWorkspace.svelte (Chromium browser)', () => {
 			.poll(() => screen.container.querySelector('[data-testid="studio-code-pane"]'))
 			.toBeNull();
 		await openProblems();
+		// Wide enough to read: never squeezed to the width of the header's button.
+		const popover = page.getByTestId('studio-validation-errors').element();
+		expect(popover.getBoundingClientRect().width).toBeGreaterThan(280);
 
 		const diagBtn = screen.container.querySelector(
 			'[data-testid="studio-validation-errors"] [data-diagnostic-code]'
 		) as HTMLButtonElement;
 		expect(diagBtn).not.toBeNull();
+		expect(diagBtn.textContent).toMatch(/Line \d+, column \d+/);
 		diagBtn.click();
 
 		await expect.poll(() => store.viewMode).toBe('split');

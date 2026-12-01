@@ -716,7 +716,7 @@
 							></button>
 							<div
 								data-testid="studio-validation-errors"
-								class="absolute top-8 left-0 z-50 flex w-96 max-w-full flex-col gap-1 rounded-container border border-hairline bg-white p-1.5 text-micro shadow-popover"
+								class="absolute top-8 left-0 z-50 flex w-[min(26rem,calc(100vw-2rem))] flex-col gap-1 rounded-container border border-hairline bg-white p-1.5 text-support shadow-popover"
 							>
 								{#if activeStore.diagnostics.length === 0}
 									<p class="px-2 py-1.5 text-failed-text">The code does not parse.</p>
@@ -726,14 +726,16 @@
 										type="button"
 										data-diagnostic-code={diag.code}
 										onclick={() => void jumpToDiagnostic(diag)}
-										class="flex items-start gap-2 rounded-control px-2 py-1.5 text-left hover:bg-tint {diag.severity ===
+										class="flex flex-col gap-0.5 rounded-control px-2 py-1.5 text-left hover:bg-tint {diag.severity ===
 										'error'
 											? 'text-failed-text'
 											: 'text-ink'}"
 									>
-										<span class="min-w-0 flex-1">{diag.message}</span>
-										<span class="shrink-0 mono text-secondary">
-											L{diag.span.startLine}:{diag.span.startCol}
+										<!-- The message reads first, in full; where it is goes under it. -->
+										<span class="break-words">{diag.message}</span>
+										{#if diag.hint}<span class="break-words text-secondary">{diag.hint}</span>{/if}
+										<span class="mono text-meta text-secondary">
+											Line {diag.span.startLine}, column {diag.span.startCol}
 										</span>
 									</button>
 								{/each}
