@@ -124,6 +124,12 @@
 					]}
 				/>
 			</div>
+		{:else if second && !topLevel && dimensionId}
+			<!-- Inside a space, the new one is of the same kind: say so rather than ask. -->
+			<p class="text-support text-muted" data-testid="space-kind-note">
+				It will be a {tree.dimension(dimensionId)?.noun ?? 'space'}, like {tree.get(parentId)
+					?.name}.
+			</p>
 		{/if}
 		{#if hasSpaces && !isRegion}
 			<label class="flex flex-col gap-1.5">
