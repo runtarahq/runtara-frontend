@@ -108,7 +108,10 @@
 		}
 		return buildFormPayload(decision.answer.schema, formValues);
 	});
-	const deadline = $derived(deadlineLine(decision, (iso) => whenWords(iso, timeZone)));
+	// A deadline says its zone: "Friday 13:58 UTC".
+	const deadline = $derived(
+		deadlineLine(decision, (iso) => `${whenWords(iso, timeZone)}${timeZone ? ` ${timeZone}` : ''}`)
+	);
 	const mayAnswer = $derived(preview || can('workflow:execute'));
 	const activeChoiceIndex = $derived(choice ?? 0);
 

@@ -1027,8 +1027,8 @@
 				</table>
 			</div>
 			<p class="mt-4 text-support text-muted">
-				The columns are the facts the question shows. Open an order to see the whole question and
-				add a note.
+				The columns are the facts the question shows. Open a row to see the whole question and add a
+				note.
 			</p>
 		{/if}
 	{:else if currentData}
