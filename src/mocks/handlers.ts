@@ -7,6 +7,7 @@ import type {
 	CreateWorkflowRequest,
 	ExecuteWorkflowPayload,
 	IssueStartRequest,
+	MemberRole,
 	OperationsRequestsQuery,
 	ReplEvalRequest,
 	RunFilter,
@@ -230,6 +231,19 @@ export function handlers(engine: Engine) {
 		http.delete(`${RT}/people/invitations/:id`, ({ params }) =>
 			plainSafe(() => {
 				engine.revokeInvitation(String(params.id));
+				return new HttpResponse(null, { status: 204 });
+			})
+		),
+		http.patch(`${RT}/people/:userId`, async ({ params, request }) =>
+			plainSafe(async () => {
+				const { role } = await body<{ role: MemberRole }>(request);
+				engine.setRole(String(params.userId), role);
+				return new HttpResponse(null, { status: 204 });
+			})
+		),
+		http.delete(`${RT}/people/:userId`, ({ params }) =>
+			plainSafe(() => {
+				engine.removeMember(String(params.userId));
 				return new HttpResponse(null, { status: 204 });
 			})
 		),

@@ -541,7 +541,7 @@ export const live = {
 	}
 };
 
-/** Settings: API keys (existing /api/runtime/api-keys), people & invitations (/api/runtime/people/*). */
+/** Settings: API keys (/api/runtime/api-keys), people, roles and invitations (/api/runtime/people/*). */
 export const management = {
 	apiKeys: () => callGeneratedPlain<T.ApiKey[]>(runtimeApi.api.listApiKeys()),
 	createApiKey: (name: string) =>
@@ -550,5 +550,24 @@ export const management = {
 	people: () => plain<T.People>('GET', `${RT}/people`),
 	invite: (req: T.InviteRequest) =>
 		plain<T.InviteResponse>('POST', `${RT}/people/invitations`, req),
-	revokeInvitation: (id: string) => plain<void>('DELETE', `${RT}/people/invitations/${enc(id)}`)
+	revokeInvitation: (id: string) => plain<void>('DELETE', `${RT}/people/invitations/${enc(id)}`),
+	setRole: (userId: string, role: T.MemberRole) =>
+		plain<void>('PATCH', `${RT}/people/${enc(userId)}`, { role }),
+	removeMember: (userId: string) => plain<void>('DELETE', `${RT}/people/${enc(userId)}`),
+	/** In the workspace the invitation is to, which the caller is not a member of yet. */
+	acceptInvitation: async (tenant: string, token: string) => {
+		const res = await send('POST', withTenant(`${RT}/invitations/accept`, tenant, ctx.strip), {
+			body: { token },
+			noTenant: true
+		});
+		const body = (await res.json().catch(() => null)) as
+			(T.AcceptedInvitation & { code?: string; message?: string }) | null;
+		if (!res.ok)
+			throw new ApiRequestError(
+				res.status,
+				body?.code ?? 'unknown',
+				body?.message || 'The invitation could not be accepted.'
+			);
+		return body as T.AcceptedInvitation;
+	}
 };

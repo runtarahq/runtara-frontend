@@ -1152,7 +1152,46 @@ export class Engine {
 		}
 		this.db.people = { ...people, invitations: [...invitations, ...people.invitations] };
 		this.changed();
-		return { invitations, skipped };
+		// Each new invitation's link is answered once, as the server does.
+		const made = invitations.map((i) => ({
+			...i,
+			link: `${globalThis.location?.origin ?? ''}/invitations/accept?tenant=${this.db.workspace.tenantId}&token=${i.id}`,
+			emailed: false
+		}));
+		return { invitations: made, skipped };
+	}
+
+	/** The server's rules: an admin neither touches an owner nor makes one; a workspace keeps an owner. */
+	private memberNamed(userId: string): Member {
+		const m = this.people.members.find((x) => x.id === userId);
+		if (!m) throw new ApiFailure(404, 'not_found', 'No such member.');
+		return m;
+	}
+	private keepsAnOwner(m: Member) {
+		if (m.role === 'owner' && this.people.members.filter((x) => x.role === 'owner').length <= 1)
+			throw new ApiFailure(409, 'last_owner', 'A workspace keeps at least one owner.');
+	}
+
+	setRole(userId: string, role: MemberRole): void {
+		this.requireManageWorkspace();
+		if (!['owner', 'admin', 'member', 'viewer'].includes(role))
+			throw new ApiFailure(422, 'invalid_role', 'Pick a role.');
+		const m = this.memberNamed(userId);
+		if (role !== 'owner') this.keepsAnOwner(m);
+		const people = this.people;
+		this.db.people = {
+			...people,
+			members: people.members.map((x) => (x.id === userId ? { ...x, role } : x))
+		};
+		this.changed();
+	}
+
+	removeMember(userId: string): void {
+		this.requireManageWorkspace();
+		this.keepsAnOwner(this.memberNamed(userId));
+		const people = this.people;
+		this.db.people = { ...people, members: people.members.filter((x) => x.id !== userId) };
+		this.changed();
 	}
 
 	revokeInvitation(id: string): void {

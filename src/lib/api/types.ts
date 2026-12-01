@@ -238,6 +238,15 @@ export interface Invitation {
 	invitedAt: string;
 	invitedBy: string | null;
 	expiresAt: string;
+	/** Its accept link: only in the answer that made it. */
+	link?: string;
+	/** Whether it was emailed: only in the answer that made it. */
+	emailed?: boolean;
+}
+
+export interface AcceptedInvitation {
+	tenant: Id;
+	role: MemberRole;
 }
 
 /** NEW: who is in the workspace and who is invited. */

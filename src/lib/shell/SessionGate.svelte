@@ -67,6 +67,25 @@
 			{#if canSignOut}<div class="mt-8">
 					<Button variant="primary" onclick={() => void signOut()}>Sign out</Button>
 				</div>{/if}
+		{:else if session.phase === 'invitation-failed'}
+			<h1 class="page-heading">This invitation can't be used.</h1>
+			<p class="mt-2.5 text-secondary" data-testid="invitation-error">
+				{session.invitationError} Ask whoever invited you to send a new one.
+			</p>
+			<div class="mt-8 flex items-center gap-2">
+				<Button
+					variant="primary"
+					onclick={() => {
+						history.replaceState(null, '', '/');
+						void resolveWorkspace();
+					}}
+				>
+					Continue
+				</Button>
+				{#if canSignOut}<Button variant="text" onclick={() => void signOut()}>
+						Sign in with another account
+					</Button>{/if}
+			</div>
 		{:else if session.phase === 'lookup-failed'}
 			<h1 class="page-heading">Your workspaces could not be loaded right now.</h1>
 			<p class="mt-2.5 text-secondary">Check your connection and try again.</p>
