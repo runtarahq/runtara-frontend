@@ -78,7 +78,7 @@ function runStep(partial: Partial<RunStep>): RunStep {
 		connection: null,
 		attempts: [],
 		...partial
-	} as RunStep;
+	};
 }
 
 async function mount(

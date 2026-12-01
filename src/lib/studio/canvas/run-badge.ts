@@ -12,9 +12,9 @@ export function getRunStatusBorderClass(status?: StepStatus): string | null {
 			return 'border-failed ring-2 ring-failed/15';
 		case 'running':
 			return 'border-running ring-2 ring-running/15';
-		case 'waiting':
+		case 'suspended':
 			return 'border-waiting';
-		case 'finished':
+		case 'completed':
 			return 'border-ok-border';
 		default:
 			return null;

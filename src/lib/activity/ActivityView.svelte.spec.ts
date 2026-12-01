@@ -76,10 +76,10 @@ function summary(): ExecutionSummary {
 		byDisplayStatus: {
 			running: 0,
 			paused: 0,
-			waiting: 0,
+			suspended: 0,
 			failed: 1,
-			finished: 0,
-			stopped: 0,
+			completed: 0,
+			cancelled: 0,
 			retrying: 0,
 			sample: 0
 		}
@@ -133,7 +133,7 @@ describe('ActivityView (M2)', () => {
 			startedBy: 'Schedule',
 			startedAt: new Date().toISOString(),
 			durationMs: 250,
-			status: 'finished',
+			status: 'completed',
 			statusText: 'Finished',
 			decisionId: null,
 			runLabel: 'order-9912'
@@ -209,7 +209,7 @@ describe('ActivityView (M2)', () => {
 			startedBy: 'Schedule',
 			startedAt: new Date().toISOString(),
 			durationMs: 120,
-			status: 'finished',
+			status: 'completed',
 			statusText: 'Finished',
 			decisionId: null,
 			runLabel: null
@@ -264,7 +264,7 @@ describe('ActivityView (M2)', () => {
 					startedBy: 'Schedule',
 					startedAt: new Date().toISOString(),
 					durationMs: 120,
-					status: 'finished',
+					status: 'completed',
 					statusText: 'Finished',
 					decisionId: null,
 					runLabel: longLabel
@@ -389,9 +389,9 @@ describe('ActivityView (M2)', () => {
 		for (const [label, expectedShow] of [
 			['Failed', 'failed'],
 			['Running', 'running'],
-			['Finished', 'finished'],
-			['Stopped', 'stopped'],
-			['Waiting', 'waiting']
+			['Finished', 'completed'],
+			['Stopped', 'cancelled'],
+			['Waiting', 'suspended']
 		] as const) {
 			await screen.getByRole('radio', { name: label }).click();
 			await expect
@@ -403,7 +403,7 @@ describe('ActivityView (M2)', () => {
 			expect((call[0] as Record<string, unknown>)?.show).toBeUndefined();
 		}
 
-		// Under ?show=waiting, SSE run.changed with status: 'paused' appears in the table
+		// Under ?show=suspended, SSE run.changed with status: 'paused' appears in the table
 		await expect.element(screen.getByTestId('activity-empty')).toBeVisible();
 		liveClient.manager.handleEvent({
 			cursor: '5',
@@ -512,7 +512,7 @@ describe('ActivityView (M2)', () => {
 			startedBy: 'Schedule',
 			startedAt: new Date().toISOString(),
 			durationMs: 120,
-			status: 'finished',
+			status: 'completed',
 			statusText: 'Finished',
 			decisionId: null,
 			runLabel: 'batch-42'
@@ -624,7 +624,7 @@ describe('ActivityView (M2)', () => {
 			startedBy: 'Schedule',
 			startedAt: new Date().toISOString(),
 			durationMs: 120,
-			status: 'finished',
+			status: 'completed',
 			statusText: 'Finished',
 			decisionId: null,
 			runLabel: null
@@ -697,7 +697,7 @@ describe('ActivityView (M2)', () => {
 			startedBy: 'Shopify',
 			startedAt: iso(1),
 			durationMs: 900,
-			status: 'finished',
+			status: 'completed',
 			statusText: 'Finished',
 			decisionId: null,
 			runLabel: 'ORD-1000'

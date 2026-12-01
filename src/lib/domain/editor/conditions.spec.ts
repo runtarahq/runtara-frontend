@@ -57,7 +57,7 @@ function makeSteps(): RunStep[] {
 			stepName: 'Score job',
 			stepType: 'AiAgent',
 			kindLabel: 'AI step',
-			status: 'finished',
+			status: 'completed',
 			startedAt: '2026-11-27T10:00:00Z',
 			durationMs: 100,
 			inputs: null,

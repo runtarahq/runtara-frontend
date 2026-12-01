@@ -132,7 +132,7 @@ test('status filters update rows & 4 numbers, and row clicks navigate safely (P0
 	const firstStatus = await firstRow.getAttribute('data-status');
 	expect(firstId).toBeTruthy();
 	await firstRow.locator('td').nth(3).click();
-	if (firstStatus === 'waiting') {
+	if (firstStatus === 'suspended') {
 		await expect(page).toHaveURL(/\/waiting\?d=/);
 	} else {
 		await expect(page).toHaveURL(`/runs/${firstId}`);
@@ -151,8 +151,8 @@ test('status filters update rows & 4 numbers, and row clicks navigate safely (P0
 	await page.goto('/s/operations/activity');
 	await waitForRouteReady(page, page.getByTestId('run-row'));
 	await page.getByRole('radio', { name: 'Waiting' }).click();
-	await expect(page).toHaveURL(/show=waiting/);
-	await expect(page.getByTestId('run-row').first()).toHaveAttribute('data-status', 'waiting');
+	await expect(page).toHaveURL(/show=suspended/);
+	await expect(page.getByTestId('run-row').first()).toHaveAttribute('data-status', 'suspended');
 	await page.getByTestId('run-row').first().locator('td').nth(3).click();
 	await expect(page).toHaveURL(/\/waiting\?d=/);
 
@@ -160,11 +160,11 @@ test('status filters update rows & 4 numbers, and row clicks navigate safely (P0
 	await page.goto('/s/operations/activity');
 	await waitForRouteReady(page, page.getByTestId('run-row'));
 	await page.getByRole('radio', { name: 'Finished' }).click();
-	await expect(page).toHaveURL(/show=finished/);
-	await expect(page.getByTestId('run-row').first()).toHaveAttribute('data-status', 'finished');
+	await expect(page).toHaveURL(/show=completed/);
+	await expect(page.getByTestId('run-row').first()).toHaveAttribute('data-status', 'completed');
 
 	await page.getByRole('radio', { name: 'Stopped' }).click();
-	await expect(page).toHaveURL(/show=stopped/);
+	await expect(page).toHaveURL(/show=cancelled/);
 	await expect(page.getByTestId('activity-empty')).toHaveText('No runs like that today.');
 });
 
@@ -185,7 +185,7 @@ test('filtered Activity views receive live transitions via run.changed SSE (P0-2
 	);
 
 	// Finished view receives newly finished run live.
-	await page.goto('/s/finance/activity?show=finished');
+	await page.goto('/s/finance/activity?show=completed');
 	await waitForRouteReady(page, page.getByTestId('activity-filters'));
 	await expect.poll(() => topicsHeld(page)).toContain('activity:sp_finance');
 
@@ -194,7 +194,7 @@ test('filtered Activity views receive live transitions via run.changed SSE (P0-2
 	await sim(page, 'finishRun', runId2);
 	await expect(page.locator(`[data-testid="run-row"][data-run="${runId2}"]`)).toHaveAttribute(
 		'data-status',
-		'finished'
+		'completed'
 	);
 
 	// Running view adds running run live and removes it when finished.
@@ -211,7 +211,7 @@ test('filtered Activity views receive live transitions via run.changed SSE (P0-2
 	await expect(page.locator(`[data-testid="run-row"][data-run="${runId3}"]`)).toHaveCount(0);
 
 	// Waiting view receives newly created waiting decision run live.
-	await page.goto('/activity?show=waiting');
+	await page.goto('/activity?show=suspended');
 	await waitForRouteReady(page, page.getByTestId('run-row'));
 	await expect.poll(() => topicsHeld(page)).toContain('activity:sp_top');
 
@@ -224,7 +224,7 @@ test('paused run semantics, cut Activity, 50-row paging, and fresh empty states'
 	page
 }) => {
 	// Paused run appears live in Waiting via run.changed and opens /runs/:id from All.
-	await open(page, '/s/finance/activity?show=waiting');
+	await open(page, '/s/finance/activity?show=suspended');
 	await waitForRouteReady(page, page.getByTestId('activity-filters'));
 	await expect.poll(() => topicsHeld(page)).toContain('activity:sp_finance');
 

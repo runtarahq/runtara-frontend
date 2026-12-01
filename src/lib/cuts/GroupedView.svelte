@@ -68,7 +68,7 @@
 				const r = e.data.run;
 				if (
 					r.status === 'failed' ||
-					r.status === 'waiting' ||
+					r.status === 'suspended' ||
 					d.attention.some((a) => a.kind === 'failure' && a.workflowId === r.workflowId) ||
 					d.attention.some((a) => a.kind === 'decision')
 				)

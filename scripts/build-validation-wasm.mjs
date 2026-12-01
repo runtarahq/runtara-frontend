@@ -8,7 +8,7 @@
 // RUNTARA_DIR=<path> picks the checkout (default ../runtara).
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -44,6 +44,10 @@ run(
 // wasm-pack writes a `*` .gitignore into the package; npm pack would read it as a rule.
 rmSync(path.join(out, 'pkg/.gitignore'), { force: true });
 run('npm', ['pack', '--pack-destination', out], path.join(out, 'pkg'));
-const tarball = readdirSync(out).find((f) => /^runtara-validation-wasm-.*\.tgz$/.test(f));
-if (!tarball) throw new Error(`no runtara-validation-wasm tarball in ${out}`);
-run('npm', ['install', '--no-save', path.join(out, tarball)], root);
+// The tarball just packed: older versions may sit beside it.
+const { version } = JSON.parse(readFileSync(path.join(out, 'pkg/package.json'), 'utf8'));
+run(
+	'npm',
+	['install', '--no-save', path.join(out, `runtara-validation-wasm-${version}.tgz`)],
+	root
+);

@@ -41,10 +41,10 @@ export function workflowStatus(w: WorkflowStatusInput): StatusLabel {
 const RUN_WORDS: Record<RunStatus, StatusLabel> = {
 	running: { tone: 'running', text: 'Running' },
 	paused: { tone: 'waiting', text: 'Paused' },
-	waiting: { tone: 'waiting', text: 'Waiting' },
+	suspended: { tone: 'waiting', text: 'Waiting' },
 	failed: { tone: 'failed', text: 'Failed' },
-	finished: { tone: 'ok', text: 'Finished' },
-	stopped: { tone: 'muted', text: 'Stopped' },
+	completed: { tone: 'ok', text: 'Finished' },
+	cancelled: { tone: 'muted', text: 'Stopped' },
 	retrying: { tone: 'running', text: 'Retrying' },
 	sample: { tone: 'muted', text: 'Sample received' }
 };

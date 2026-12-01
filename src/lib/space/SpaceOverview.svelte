@@ -120,7 +120,7 @@
 				case 'run.changed':
 					// The Needs attention block follows failures and decisions.
 					return e.data.run.status === 'failed' ||
-						e.data.run.status === 'waiting' ||
+						e.data.run.status === 'suspended' ||
 						needsRecheck(d, e.data.run)
 						? REFETCH
 						: d;

@@ -53,13 +53,21 @@
 		'all',
 		'failed',
 		'turned_away',
-		'waiting',
+		'suspended',
 		'running',
-		'finished',
-		'stopped'
+		'completed',
+		'cancelled'
 	];
 	const RANGES: RunRange[] = ['today', 'yesterday', '7d', 'custom'];
-	const show = $derived<ActivityShow>(SHOWS.find((x) => x === params.get('show')) ?? 'all');
+	// Links from before the API took the engine's words still open the same list.
+	const OLD_SHOWS: Record<string, ActivityShow> = {
+		waiting: 'suspended',
+		finished: 'completed',
+		stopped: 'cancelled'
+	};
+	const show = $derived<ActivityShow>(
+		SHOWS.find((x) => x === params.get('show')) ?? OLD_SHOWS[params.get('show') ?? ''] ?? 'all'
+	);
 	const range = $derived<RunRange>(RANGES.find((x) => x === params.get('range')) ?? 'today');
 	const search = $derived(params.get('q') ?? '');
 	const workflowId = $derived(params.get('workflow') ?? '');
@@ -226,7 +234,7 @@
 					.runs({
 						workflowId: r.workflowId,
 						runLabel: away.label,
-						show: 'finished',
+						show: 'completed',
 						range: 'custom',
 						size: 1
 					})
@@ -262,7 +270,7 @@
 				<Figure label="Failed" value={s.byDisplayStatus.failed} tone="failed" testid="a-failed" />
 				<Figure
 					label="Waiting"
-					value={s.byDisplayStatus.waiting}
+					value={s.byDisplayStatus.suspended}
 					tone="waiting"
 					testid="a-waiting"
 				/>
@@ -287,10 +295,10 @@
 					{ value: 'all', label: 'All' },
 					{ value: 'failed', label: 'Failed' },
 					{ value: 'turned_away', label: 'Turned away' },
-					{ value: 'waiting', label: 'Waiting' },
+					{ value: 'suspended', label: 'Waiting' },
 					{ value: 'running', label: 'Running' },
-					{ value: 'finished', label: 'Finished' },
-					{ value: 'stopped', label: 'Stopped' }
+					{ value: 'completed', label: 'Finished' },
+					{ value: 'cancelled', label: 'Stopped' }
 				]}
 			/>
 		</div>
@@ -456,7 +464,7 @@
 								<td class="pr-6 text-right whitespace-nowrap text-secondary tabular-nums">
 									{r.status === 'running' ||
 									r.status === 'retrying' ||
-									r.status === 'waiting' ||
+									r.status === 'suspended' ||
 									waits ||
 									reason !== null
 										? '—'

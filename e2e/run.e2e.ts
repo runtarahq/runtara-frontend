@@ -37,7 +37,7 @@ test('failed run → retry from step', async ({ page }) => {
 	// Step by step, live, until it finishes.
 	await expect(page.locator('[data-testid="step"][data-number="3"]')).toHaveAttribute(
 		'data-status',
-		'finished'
+		'completed'
 	);
 	await expect(page.getByTestId('run-status')).toHaveText('Finished', { timeout: 10_000 });
 	await expect(page.getByTestId('run-explanation')).toHaveText(

@@ -144,14 +144,18 @@ export type SchemaFieldType =
   | "file"
   | "connection";
 
-/** Canonical 8-value run display status for UI/M4 endpoints. */
+/**
+ * A run's display status: the engine's status (`running`, `suspended`, `completed`,
+ * `failed`, `cancelled`), with `paused`, `retrying` and `sample` telling apart runs
+ * the engine counts as one of those.
+ */
 export type RunStatus =
   | "running"
   | "paused"
-  | "waiting"
+  | "suspended"
   | "failed"
-  | "finished"
-  | "stopped"
+  | "completed"
+  | "cancelled"
   | "retrying"
   | "sample";
 
@@ -3906,8 +3910,8 @@ export interface ExecutionPlanEdge {
 
 export interface ExecutionSummary {
   /**
-   * Exact 8-key UI `RunStatus` breakdown (`running`, `paused`, `waiting`,
-   * `failed`, `finished`, `stopped`, `retrying`, `sample`).
+   * Exact 8-key UI `RunStatus` breakdown (`running`, `paused`, `suspended`,
+   * `failed`, `completed`, `cancelled`, `retrying`, `sample`).
    */
   byDisplayStatus: Partial<Record<string, number>>;
   /**
@@ -5929,7 +5933,11 @@ export interface RunSummary {
   /** @format date-time */
   startedAt: string;
   startedBy: string;
-  /** Canonical 8-value run display status for UI/M4 endpoints. */
+  /**
+   * A run's display status: the engine's status (`running`, `suspended`, `completed`,
+   * `failed`, `cancelled`), with `paused`, `retrying` and `sample` telling apart runs
+   * the engine counts as one of those.
+   */
   status: RunStatus;
   statusText?: string | null;
   workflowId: string;
@@ -6803,7 +6811,7 @@ export interface StepSummaryResponse {
    */
   startedAt?: string | null;
   /**
-   * Step execution status: "not_run", "running", "waiting", "finished", "failed"
+   * Step execution status: "not_run", "running", "suspended", "completed", "failed"
    * (or legacy MCP "completed" / "suspended" when filtered)
    */
   status: string;
@@ -9577,7 +9585,7 @@ export class Api<
         cut?: string;
         /**
          * Display status bucket filter when `view=summary`:
-         * `all` (default), `failed`, `waiting`, `running`, `finished`, `stopped`.
+         * `all` (default), `failed`, `suspended`, `running`, `completed`, `cancelled`.
          */
         show?: string;
         /** Time range preset (`today`, `yesterday`, `7d`, `custom`; defaults to `today` when `view=summary`). */

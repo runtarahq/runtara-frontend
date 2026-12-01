@@ -185,7 +185,7 @@ interface Index {
 	failing: Set<Id>;
 }
 
-const TERMINAL: RunStatus[] = ['failed', 'finished', 'retrying'];
+const TERMINAL: RunStatus[] = ['failed', 'completed', 'retrying'];
 
 export class Engine {
 	readonly bus = new LiveBus();
@@ -803,7 +803,7 @@ export class Engine {
 			status: r.status,
 			statusText:
 				r.status === 'failed' && r.failedStep ? `Failed at step ${r.failedStep}` : label.text,
-			decisionId: r.status === 'waiting' ? r.decisionId : null,
+			decisionId: r.status === 'suspended' ? r.decisionId : null,
 			runLabel: r.runLabel ?? null
 		};
 	}
@@ -824,22 +824,22 @@ export class Engine {
 	/** Existing instance fields, derived deterministically for the mock. */
 	private runDiagnostics(r: RunRec) {
 		const h = [...r.id].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
-		const ended = ['failed', 'finished', 'stopped', 'sample'].includes(r.status);
+		const ended = ['failed', 'completed', 'cancelled', 'sample'].includes(r.status);
 		const terminationType: RunDetail['terminationType'] = !ended
 			? null
-			: r.status === 'stopped'
+			: r.status === 'cancelled'
 				? 'user_initiated'
 				: r.status === 'failed' && (r.durationMs ?? 0) > 60_000
 					? 'execution_timeout'
 					: 'normal_completion';
 		const suspensionReason: RunDetail['suspensionReason'] =
-			r.status === 'paused' ? 'paused' : r.status === 'waiting' ? 'waiting_signal' : null;
+			r.status === 'paused' ? 'paused' : r.status === 'suspended' ? 'waiting_signal' : null;
 		const failed = r.status === 'failed';
 		return {
 			parentInstanceId: r.parentId ?? null,
 			executionPhase: (r.status === 'paused'
 				? 'paused'
-				: r.status === 'waiting'
+				: r.status === 'suspended'
 					? 'suspended'
 					: r.status === 'running' || r.status === 'retrying'
 						? 'running'
@@ -1254,10 +1254,10 @@ export class Engine {
 		const by: Record<RunStatus, number> = {
 			running: 0,
 			paused: 0,
-			waiting: 0,
+			suspended: 0,
 			failed: 0,
-			finished: 0,
-			stopped: 0,
+			completed: 0,
+			cancelled: 0,
 			retrying: 0,
 			sample: 0
 		};
@@ -1265,11 +1265,11 @@ export class Engine {
 		for (const r of runs) {
 			by[r.status]++;
 			const legacy =
-				r.status === 'waiting' || r.status === 'paused'
+				r.status === 'suspended' || r.status === 'paused'
 					? 'suspended'
-					: r.status === 'finished' || r.status === 'sample'
+					: r.status === 'completed' || r.status === 'sample'
 						? 'completed'
-						: r.status === 'stopped'
+						: r.status === 'cancelled'
 							? 'cancelled'
 							: r.status === 'retrying'
 								? 'running'
@@ -1574,9 +1574,9 @@ export class Engine {
 		const r = this.run(d.runId);
 		r.status = 'running';
 		const steps = this.steps(r.id);
-		const human = steps.find((s) => s.status === 'waiting');
+		const human = steps.find((s) => s.status === 'suspended');
 		if (human) {
-			human.status = 'finished';
+			human.status = 'completed';
 			human.durationMs = Date.now() - Date.parse(human.startedAt ?? r.startedAt);
 			human.outputs = { ...payload, ...(d.receipt.note ? { note: d.receipt.note } : {}) };
 		}
@@ -1649,9 +1649,9 @@ export class Engine {
 			const r = this.run(d.runId);
 			r.status = 'running';
 			const steps = this.steps(r.id);
-			const human = steps.find((s) => s.status === 'waiting');
+			const human = steps.find((s) => s.status === 'suspended');
 			if (human) {
-				human.status = 'finished';
+				human.status = 'completed';
 				human.durationMs = Date.now() - Date.parse(human.startedAt ?? r.startedAt);
 				human.outputs = { ...payload, ...(note ? { note } : {}) };
 				this.bus.publish('run.step', { runId: r.id, step: human }, (t) => t === `run:${r.id}`);
@@ -1681,16 +1681,16 @@ export class Engine {
 		if (wfRuns.length === 0) return undefined;
 		if (actionKey) {
 			const waitingForAction = wfRuns.find((r) => {
-				if (r.status !== 'waiting' || !r.decisionId) return false;
+				if (r.status !== 'suspended' || !r.decisionId) return false;
 				return this.db.decisions.some((d) => d.id === r.decisionId && d.actionKey === actionKey);
 			});
 			if (waitingForAction) return waitingForAction;
 		}
-		const waitingRun = wfRuns.find((r) => r.status === 'waiting');
+		const waitingRun = wfRuns.find((r) => r.status === 'suspended');
 		if (waitingRun) return waitingRun;
 		const reachedRun = wfRuns.find((r) => {
 			if (r.status === 'sample') return false;
-			if (r.status === 'finished') return true;
+			if (r.status === 'completed') return true;
 			if (r.state && Object.keys(r.state).length > 0) return true;
 			const waitStep = this.steps(r.id).find(
 				(s) => s.stepType === 'WaitForSignal' || s.stepType === 'HumanInput'
@@ -1746,7 +1746,7 @@ export class Engine {
 		const cur = steps.find((s) => s.status === 'running');
 		const next = steps.find((s) => s.status === 'not_run');
 		if (cur) {
-			cur.status = 'finished';
+			cur.status = 'completed';
 			cur.durationMs = Math.max(120, Date.now() - Date.parse(cur.startedAt ?? r.startedAt));
 			cur.outputs = cur.outputs ?? { ok: true };
 			this.bus.publish('run.step', { runId: r.id, step: cur }, (t) => t === `run:${r.id}`);
@@ -1811,14 +1811,14 @@ export class Engine {
 		const steps = this.steps(r.id);
 		for (const s of steps) {
 			if (s.status === 'running' || s.status === 'not_run') {
-				s.status = 'finished';
+				s.status = 'completed';
 				s.startedAt = s.startedAt ?? new Date().toISOString();
 				s.durationMs = s.durationMs ?? 240;
 				s.outputs = s.outputs ?? { ok: true };
 				this.bus.publish('run.step', { runId: r.id, step: s }, (t) => t === `run:${r.id}`);
 			}
 		}
-		r.status = 'finished';
+		r.status = 'completed';
 		r.failedStep = null;
 		r.durationMs = Date.now() - Date.parse(r.startedAt);
 		this.changed();
@@ -1832,10 +1832,10 @@ export class Engine {
 		this.requirePerm('workflow:execute');
 		const r = this.run(runId);
 		if (r.status === 'paused') return { outcome: 'unchanged' };
-		if (r.status !== 'running' && r.status !== 'retrying' && r.status !== 'waiting')
+		if (r.status !== 'running' && r.status !== 'retrying' && r.status !== 'suspended')
 			throw new ApiFailure(409, 'not_live', 'Only a run in progress can be paused.');
 		// A waiting run pauses at once; a running one at its next step (the mock applies both now).
-		const outcome = r.status === 'waiting' ? 'applied' : 'requested';
+		const outcome = r.status === 'suspended' ? 'applied' : 'requested';
 		r.pausedFrom = r.status;
 		r.status = 'paused';
 		this.changed();
@@ -1858,14 +1858,14 @@ export class Engine {
 	stopRun(runId: Id) {
 		this.requirePerm('workflow:execute');
 		const r = this.run(runId);
-		if (!['running', 'retrying', 'waiting', 'paused'].includes(r.status))
+		if (!['running', 'retrying', 'suspended', 'paused'].includes(r.status))
 			throw new ApiFailure(409, 'not_live', 'Only a run in progress can be stopped.');
-		r.status = 'stopped';
+		r.status = 'cancelled';
 		r.stoppedByPerson = true;
 		r.pausedFrom = null;
 		r.durationMs = Date.now() - Date.parse(r.startedAt);
 		for (const st of this.steps(r.id)) {
-			if (st.status === 'running' || st.status === 'waiting') {
+			if (st.status === 'running' || st.status === 'suspended') {
 				st.status = 'not_run';
 				this.bus.publish('run.step', { runId: r.id, step: st }, (t) => t === `run:${r.id}`);
 			}
@@ -1902,7 +1902,7 @@ export class Engine {
 					...s.attempts,
 					{
 						at: now,
-						outcome: 'finished',
+						outcome: 'completed',
 						durationMs: 820,
 						waitedMsBefore: null,
 						manual: true,
@@ -1960,7 +1960,7 @@ export class Engine {
 			this.db.workflows.find((x) => x.name === 'Approve expenses') ??
 			this.db.workflows[0];
 		if (!w) throw new ApiFailure(409, 'no_workflows', 'There is no workflow to ask from.');
-		const r = this.startRun(w.id, { status: 'waiting' });
+		const r = this.startRun(w.id, { status: 'suspended' });
 		const me = this.db.workspace.me;
 		const context: [string, string][] = opts.context ?? [
 			['Who', 'Jonas Becker'],
@@ -2017,12 +2017,12 @@ export class Engine {
 		const human = steps[Math.min(1, steps.length - 1)];
 		steps.forEach((s, i) => {
 			if (i < steps.indexOf(human)) {
-				s.status = 'finished';
+				s.status = 'completed';
 				s.startedAt = r.startedAt;
 				s.durationMs = 200;
 			}
 		});
-		human.status = 'waiting';
+		human.status = 'suspended';
 		human.startedAt = new Date().toISOString();
 		this.changed();
 		this.publishRun(r, 'run.changed');
@@ -2994,12 +2994,12 @@ export function matchesFilter(status: RunStatus, show: RunFilter): boolean {
 	switch (show) {
 		case 'all':
 			return true;
-		case 'waiting':
-			return status === 'waiting' || status === 'paused';
+		case 'suspended':
+			return status === 'suspended' || status === 'paused';
 		case 'running':
 			return status === 'running' || status === 'retrying';
-		case 'finished':
-			return status === 'finished' || status === 'sample';
+		case 'completed':
+			return status === 'completed' || status === 'sample';
 		default:
 			return status === show;
 	}
@@ -3100,13 +3100,13 @@ function synthesiseSteps(db: Db, r: RunRec): RunStep[] {
 
 	return entries.map((def, i) => {
 		const number = i + 1;
-		let status: RunStep['status'] = 'finished';
+		let status: RunStep['status'] = 'completed';
 		if (r.status === 'sample') status = 'not_run';
 		if (r.status === 'failed' && r.failedStep) {
-			status = number < r.failedStep ? 'finished' : number === r.failedStep ? 'failed' : 'not_run';
+			status = number < r.failedStep ? 'completed' : number === r.failedStep ? 'failed' : 'not_run';
 		}
-		if (r.status === 'waiting')
-			status = i < humanAt ? 'finished' : i === humanAt ? 'waiting' : 'not_run';
+		if (r.status === 'suspended')
+			status = i < humanAt ? 'completed' : i === humanAt ? 'suspended' : 'not_run';
 		if (r.status === 'running') status = i === 0 ? 'running' : 'not_run';
 		const ran = status !== 'not_run';
 		const at = start + i * per;
@@ -3117,7 +3117,7 @@ function synthesiseSteps(db: Db, r: RunRec): RunStep[] {
 		const isLoop = def.type === 'Split' || def.type === 'While';
 		const iterationStats =
 			isLoop && ran
-				? status === 'finished'
+				? status === 'completed'
 					? { completed: 5, total: 5, failed: 0 }
 					: status === 'failed'
 						? { completed: 3, total: 5, failed: 1 }
@@ -3131,9 +3131,9 @@ function synthesiseSteps(db: Db, r: RunRec): RunStep[] {
 			kindLabel: def.kindLabel,
 			status,
 			startedAt: ran ? iso(at) : null,
-			durationMs: status === 'finished' ? per : failed ? 30_000 : null,
+			durationMs: status === 'completed' ? per : failed ? 30_000 : null,
 			inputs: ran ? stepInput(reorder, number) : null,
-			outputs: status === 'finished' ? stepOutput(reorder, number) : null,
+			outputs: status === 'completed' ? stepOutput(reorder, number) : null,
 			error: failed
 				? {
 						code: 'TIMEOUT',

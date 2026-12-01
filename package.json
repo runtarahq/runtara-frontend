@@ -88,7 +88,7 @@
 		"@nextjournal/lang-clojure": "^1.0.0",
 		"@xyflow/svelte": "^2.0.3",
 		"oidc-client-ts": "^3.5.0",
-		"runtara-validation-wasm": "https://github.com/runtarahq/runtara/releases/download/v12.0.0/runtara-validation-wasm-12.0.0.tgz",
+		"runtara-validation-wasm": "https://github.com/runtarahq/runtara/releases/download/v14.0.0/runtara-validation-wasm-14.0.0.tgz",
 		"seal-wasm": "https://github.com/runtarahq/seal/releases/download/v0.3.1/seal-wasm.tar.gz"
 	}
 }

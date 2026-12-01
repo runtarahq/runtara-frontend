@@ -23,7 +23,7 @@ function step(over: Partial<RunStep> = {}): RunStep {
 		stepName: 's',
 		stepType: 'Log',
 		kindLabel: 'Log',
-		status: 'finished',
+		status: 'completed',
 		startedAt: null,
 		durationMs: 240,
 		inputs: null,
@@ -66,7 +66,7 @@ describe('naming a run (01: who started it and when, never its id)', () => {
 	});
 
 	it('words a run status as a dot and a word', () => {
-		expect(runStatusWords('finished')).toEqual({ tone: 'ok', text: 'Finished' });
+		expect(runStatusWords('completed')).toEqual({ tone: 'ok', text: 'Finished' });
 		expect(runStatusWords('failed')).toEqual({ tone: 'failed', text: 'Failed' });
 		expect(runStatusWords('something_new')).toEqual({ tone: 'muted', text: 'Something new' });
 	});
@@ -79,7 +79,7 @@ describe('a step in a run, in one line', () => {
 		expect(stepTime(step({ durationMs: null }))).toBe('Finished');
 		expect(stepTime(step({ status: 'failed', durationMs: 30_000 }))).toBe('Failed · 30 s');
 		expect(stepTime(step({ status: 'running' }))).toBe('Running');
-		expect(stepTime(step({ status: 'waiting', durationMs: null }))).toBe('Waiting');
+		expect(stepTime(step({ status: 'suspended', durationMs: null }))).toBe('Waiting');
 	});
 
 	it('says what it returned, its error, or that nothing was recorded', () => {

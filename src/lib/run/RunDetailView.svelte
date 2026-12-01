@@ -132,7 +132,7 @@
 				.runs({
 					workflowId: r.workflowId,
 					runLabel: a.label,
-					show: 'finished',
+					show: 'completed',
 					range: 'custom',
 					size: 1
 				})
@@ -423,7 +423,7 @@
 				</div>
 			{/if}
 		</div>
-		{#if pausedNote && (run.status === 'running' || run.status === 'retrying' || run.status === 'waiting')}
+		{#if pausedNote && (run.status === 'running' || run.status === 'retrying' || run.status === 'suspended')}
 			<p class="mt-3 text-support text-muted" role="status" data-testid="pause-requested">
 				{pausedNote}
 			</p>
@@ -466,13 +466,13 @@
 							<span class="mono text-muted">{s.number}</span>
 							<span class="flex min-w-0 items-center gap-2 {st === 'not_run' ? 'text-muted' : ''}">
 								<span
-									class="size-1.75 shrink-0 rounded-full {st === 'finished'
+									class="size-1.75 shrink-0 rounded-full {st === 'completed'
 										? 'bg-ok'
 										: st === 'failed'
 											? 'bg-failed'
 											: st === 'running'
 												? 'bg-running'
-												: st === 'waiting'
+												: st === 'suspended'
 													? 'bg-waiting'
 													: 'border border-border-focus'}"
 									aria-hidden="true"
@@ -482,7 +482,7 @@
 								<span class="sr-only">
 									{st === 'not_run'
 										? 'Not run yet'
-										: st === 'finished'
+										: st === 'completed'
 											? 'Finished'
 											: st === 'failed'
 												? 'Failed'
@@ -525,7 +525,7 @@
 							{#each selected.attempts as a, i (i)}
 								<li class="flex gap-3 border-t border-row py-1.5 first:border-t-0">
 									<span class="mono text-muted">{clockSeconds(a.at, tz)}</span>
-									<span class={a.outcome === 'finished' ? 'text-ok-text' : 'text-failed-text'}>
+									<span class={a.outcome === 'completed' ? 'text-ok-text' : 'text-failed-text'}>
 										{a.text}
 									</span>
 								</li>

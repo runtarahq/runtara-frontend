@@ -238,7 +238,7 @@
 	let runModeOn = $state(false);
 	const inRunMode = $derived(runModeOn || activeOverlayRunId !== null);
 	const effectiveRunSteps = $derived(runSteps ?? (inRunMode ? runOverlay.stepsById : null));
-	const runFinished = $derived(runOverlay.runDetail?.status === 'finished');
+	const runFinished = $derived(runOverlay.runDetail?.status === 'completed');
 	const currentRunReach = $derived(
 		inRunMode && activeFlowGraph && effectiveRunSteps
 			? runReach(activeFlowGraph, (n) => readRunStep(effectiveRunSteps, n), runFinished).nodes

@@ -217,7 +217,7 @@ describe('RunDetailView (M2)', () => {
 			permissions: { 'workflow:read': 'allow', 'invocation_history:read': 'allow' }
 		};
 		vi.spyOn(core, 'run').mockResolvedValue({
-			data: makeRun({ status: 'waiting', decisionId: 'dec_1' }),
+			data: makeRun({ status: 'suspended', decisionId: 'dec_1' }),
 			cursor: '1'
 		});
 		vi.spyOn(core, 'steps').mockResolvedValue({
@@ -242,7 +242,7 @@ describe('RunDetailView (M2)', () => {
 	it('shows what a finished run returned, as fields, with the version it ran', async () => {
 		vi.spyOn(core, 'run').mockResolvedValue({
 			data: makeRun({
-				status: 'finished',
+				status: 'completed',
 				outputs: { sku: 'SKU-1', reorderedQty: 5 },
 				usedVersion: 3,
 				// The server leaves empty fields out entirely.
@@ -359,7 +359,7 @@ describe('RunDetailView (M2)', () => {
 			.mockResolvedValueOnce({ data: makeRun({ status: 'running' }), cursor: '1' })
 			.mockResolvedValueOnce({
 				data: makeRun({
-					status: 'stopped',
+					status: 'cancelled',
 					terminationType: 'user_initiated',
 					statusText: 'Stopped'
 				}),
@@ -406,7 +406,7 @@ describe('RunDetailView (M2)', () => {
 				stepName: 'Charge card',
 				stepType: 'http',
 				kindLabel: 'HTTP',
-				status: 'finished',
+				status: 'completed',
 				startedAt: '2026-11-27T10:00:00Z',
 				durationMs: 120,
 				inputs: { amount: 42 },
@@ -455,7 +455,7 @@ describe('RunDetailView (M2)', () => {
 				cursor: '1'
 			})
 			.mockResolvedValueOnce({
-				data: makeRun({ status: 'finished', failedStep: null, statusText: 'Finished' }),
+				data: makeRun({ status: 'completed', failedStep: null, statusText: 'Finished' }),
 				cursor: '2'
 			});
 		vi.spyOn(core, 'steps').mockResolvedValue({
@@ -648,7 +648,7 @@ describe('RunDetailView (M2)', () => {
 			vi.spyOn(core, 'steps').mockResolvedValue(noSteps);
 			const used = makeRun({
 				id: 'run_used',
-				status: 'finished',
+				status: 'completed',
 				startedAt: '2026-11-12T09:00:00Z',
 				runLabel: 'welcome-c-2291'
 			});
@@ -681,7 +681,7 @@ describe('RunDetailView (M2)', () => {
 				expect.objectContaining({
 					workflowId: 'wf_1',
 					runLabel: 'welcome-c-2291',
-					show: 'finished'
+					show: 'completed'
 				})
 			);
 			await screen.unmount();

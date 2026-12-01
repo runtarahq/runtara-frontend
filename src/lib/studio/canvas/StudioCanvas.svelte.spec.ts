@@ -416,7 +416,7 @@ describe('StudioCanvas (@xyflow/svelte v2)', () => {
 				stepName: 'log-total',
 				stepType: 'Log',
 				kindLabel: 'Log',
-				status: 'finished',
+				status: 'completed',
 				startedAt: '2026-01-01T00:00:00Z',
 				durationMs: 12,
 				inputs: null,
@@ -449,7 +449,7 @@ describe('StudioCanvas (@xyflow/svelte v2)', () => {
 			})
 			.not.toBeNull();
 		const badge = document.querySelector('[data-testid="studio-node-run-badge"]') as HTMLElement;
-		expect(badge.getAttribute('data-status')).toBe('finished');
+		expect(badge.getAttribute('data-status')).toBe('completed');
 		expect(badge.textContent).toContain('12 ms');
 
 		await expect
@@ -1120,7 +1120,7 @@ describe('StudioCanvas (@xyflow/svelte v2)', () => {
 				stepName: 'split-items',
 				stepType: 'Split',
 				kindLabel: 'Split',
-				status: 'waiting',
+				status: 'suspended',
 				startedAt: '2026-01-01T00:00:00Z',
 				durationMs: 120,
 				inputs: null,
@@ -1179,8 +1179,8 @@ describe('StudioCanvas (@xyflow/svelte v2)', () => {
 		const waitingBadge = waitingNode.querySelector(
 			'[data-testid="studio-node-run-badge"]'
 		) as HTMLElement;
-		expect(waitingNode.getAttribute('data-run-status')).toBe('waiting');
-		expect(waitingBadge.getAttribute('data-status')).toBe('waiting');
+		expect(waitingNode.getAttribute('data-run-status')).toBe('suspended');
+		expect(waitingBadge.getAttribute('data-status')).toBe('suspended');
 		expect(waitingBadge.textContent).toContain('Waiting');
 
 		if (bindingNode?.runtimeStepId) {

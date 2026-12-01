@@ -55,7 +55,7 @@ const run = (p: Partial<RunDetail>): RunDetail => ({
 const steps = [1, 2, 3, 4, 5, 6].map((n) =>
 	step(
 		n,
-		n < 3 ? 'finished' : n === 3 ? 'failed' : 'not_run',
+		n < 3 ? 'completed' : n === 3 ? 'failed' : 'not_run',
 		n <= 3 ? `2026-11-26T08:00:0${n}Z` : null,
 		500
 	)
@@ -77,7 +77,7 @@ describe('run detail', () => {
 	it('explains a finished retry, in green', () => {
 		const e = explanation(
 			run({
-				status: 'finished',
+				status: 'completed',
 				failedStep: null,
 				retriedFromStep: 3,
 				retriedAt: '2026-11-26T09:14:00Z'
@@ -91,7 +91,7 @@ describe('run detail', () => {
 		});
 	});
 	it('has nothing to explain for a plain finished run', () => {
-		expect(explanation(run({ status: 'finished', failedStep: null }), steps, hhmm)).toBeNull();
+		expect(explanation(run({ status: 'completed', failedStep: null }), steps, hhmm)).toBeNull();
 	});
 	it('selects the failed step by default', () => {
 		expect(defaultStep(steps)?.number).toBe(3);

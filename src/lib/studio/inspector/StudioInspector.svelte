@@ -88,14 +88,13 @@
 	});
 
 	const STATUS_WORDS: Record<string, string> = {
-		finished: 'Finished',
 		not_run: 'Not started',
 		completed: 'Finished',
 		succeeded: 'Finished',
 		success: 'Finished',
 		failed: 'Failed',
 		running: 'Running',
-		waiting: 'Waiting',
+		suspended: 'Waiting',
 		skipped: 'Skipped',
 		cancelled: 'Stopped',
 		pending: 'Not started'

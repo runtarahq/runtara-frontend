@@ -760,7 +760,7 @@ function generateRuns(db: Db, now: number) {
 					workflowId: wf.id,
 					startedAt: iso(t),
 					durationMs: recent ? null : dur,
-					status: recent ? 'running' : fails ? 'failed' : 'finished',
+					status: recent ? 'running' : fails ? 'failed' : 'completed',
 					startedBy: wf.start?.label ?? 'Started by hand',
 					startedByAt: `${wf.start?.label ?? 'Started by hand'} · ${hhmm(t)}`,
 					failedStep: fails ? Math.min(3, wf.steps.length) : null,
@@ -779,7 +779,7 @@ function generateRuns(db: Db, now: number) {
 	// A few runs in progress right now (clamped to todayStart after midnight).
 	const elapsedToday = Math.max(0, now - todayStart);
 	const busy = runs
-		.filter((r) => r.status === 'finished' && !failingIds.has(r.workflowId))
+		.filter((r) => r.status === 'completed' && !failingIds.has(r.workflowId))
 		.slice(0, 4);
 	for (const r of busy) {
 		r.status = 'running';
@@ -797,7 +797,7 @@ function generateRuns(db: Db, now: number) {
 			(r) =>
 				r.workflowId === wf.id &&
 				r.handoff &&
-				r.status === 'finished' &&
+				r.status === 'completed' &&
 				Date.parse(r.startedAt) >= todayStart
 		);
 		if (hasTodayHandoff) continue;
@@ -808,7 +808,7 @@ function generateRuns(db: Db, now: number) {
 			workflowId: wf.id,
 			startedAt: iso(t),
 			durationMs: 1_200,
-			status: 'finished',
+			status: 'completed',
 			startedBy: wf.start?.label ?? 'Started by hand',
 			startedByAt: `${wf.start?.label ?? 'Started by hand'} · ${hhmm(t)}`,
 			failedStep: null,
@@ -844,7 +844,7 @@ function generateRuns(db: Db, now: number) {
 	const parentWf = db.workflows.find((x) => x.name === 'Refund returned orders');
 	const childWf = db.workflows.find((x) => x.name === 'Issue refunds');
 	if (parentWf && childWf) {
-		for (const p of runs.filter((r) => r.workflowId === parentWf.id && r.status === 'finished')) {
+		for (const p of runs.filter((r) => r.workflowId === parentWf.id && r.status === 'completed')) {
 			const at = Math.min(Date.parse(p.startedAt) + 3_000, now);
 			runs.push({
 				...p,
@@ -868,7 +868,7 @@ function generateRuns(db: Db, now: number) {
 	}
 	for (const [wfId, r] of latestByWf) {
 		if (r.status === 'failed' && !failingIds.has(wfId)) {
-			r.status = 'finished';
+			r.status = 'completed';
 			r.failedStep = null;
 		}
 	}
@@ -896,7 +896,7 @@ function addDecisions(db: Db, now: number) {
 			workflowId: w.id,
 			startedAt: iso(now - minutesAgo * 60_000 - 4_000),
 			durationMs: null,
-			status: 'waiting',
+			status: 'suspended',
 			startedBy: w.start?.label ?? 'Started by hand',
 			startedByAt: w.start?.label ?? 'Started by hand',
 			failedStep: null,
@@ -2193,7 +2193,7 @@ function seedWorkflowPlans(db: Db) {
 	const seenCount = new Map<Id, number>();
 	for (const r of db.runs) {
 		const count = seenCount.get(r.workflowId) ?? 0;
-		const isWaiting = r.status === 'waiting';
+		const isWaiting = r.status === 'suspended';
 		if (count >= 3 && !isWaiting) continue;
 		if (count < 3) seenCount.set(r.workflowId, count + 1);
 		if (r.payload == null) {

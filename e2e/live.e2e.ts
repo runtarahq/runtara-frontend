@@ -57,7 +57,7 @@ test('a failed step turns red in place on run detail', async ({ page }) => {
 	await sim(page, 'runStep', runId);
 	await expect(page.locator('[data-testid="step"][data-number="1"]')).toHaveAttribute(
 		'data-status',
-		'finished'
+		'completed'
 	);
 	await expect(page.locator('[data-testid="step"][data-number="2"]')).toHaveAttribute(
 		'data-status',

@@ -662,7 +662,7 @@ describe('editor graph analyzer, scoping & mutations', () => {
 			workflowId: 'wf_1',
 			workflowName: 'Test',
 			spaceId: 'sp_1',
-			status: 'waiting',
+			status: 'suspended',
 			startedAt: new Date().toISOString(),
 			startedBy: 'Lena',
 			inputs: {

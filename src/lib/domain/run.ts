@@ -30,7 +30,7 @@ export function explanation(
 			tone: 'plain'
 		};
 	}
-	if (run.status === 'finished' && run.retriedFromStep && run.retriedAt) {
+	if (run.status === 'completed' && run.retriedFromStep && run.retriedAt) {
 		const n = run.retriedFromStep;
 		const first = steps.find((s) => s.number === 1)?.startedAt ?? run.startedAt;
 		const before = n > 1 ? `${range(1, n - 1)} ran once, at ${clock(first)}. ` : '';
@@ -64,7 +64,7 @@ export function timeline(steps: RunStep[]): Map<string, { left: number; width: n
 export function defaultStep(steps: RunStep[]): RunStep | undefined {
 	return (
 		steps.find((s) => s.status === 'failed') ??
-		steps.find((s) => s.status === 'running' || s.status === 'waiting') ??
+		steps.find((s) => s.status === 'running' || s.status === 'suspended') ??
 		steps[0]
 	);
 }
@@ -86,15 +86,15 @@ export function runActions(
 	run: Pick<RunDetail, 'status' | 'failedStep' | 'decisionId'>
 ): RunActions {
 	const s = run.status;
-	const live = s === 'running' || s === 'retrying' || s === 'waiting';
+	const live = s === 'running' || s === 'retrying' || s === 'suspended';
 	return {
 		retry: s === 'failed' && run.failedStep !== null,
-		runAgain: s === 'failed' || s === 'finished' || s === 'stopped',
+		runAgain: s === 'failed' || s === 'completed' || s === 'cancelled',
 		pause: live,
 		resume: s === 'paused',
 		stop: live || s === 'paused',
-		answer: s === 'waiting' && run.decisionId !== null,
-		openWorkflow: s === 'finished'
+		answer: s === 'suspended' && run.decisionId !== null,
+		openWorkflow: s === 'completed'
 	};
 }
 
@@ -108,7 +108,7 @@ export function endReason(
 ): string | null {
 	switch (t) {
 		case 'normal_completion':
-			return status === undefined || status === 'finished' ? 'Finished' : null;
+			return status === undefined || status === 'completed' ? 'Finished' : null;
 		case 'user_initiated':
 			return 'Stopped by a person';
 		case 'queue_timeout':

@@ -135,27 +135,27 @@ describe('Activity', () => {
 		durationMs: null,
 		status,
 		statusText: '',
-		decisionId: status === 'waiting' ? 'd1' : null,
+		decisionId: status === 'suspended' ? 'd1' : null,
 		runLabel: null
 	});
 	it('filters as the person reads them', () => {
 		expect(matchesRunFilter('retrying', 'running')).toBe(true);
-		expect(matchesRunFilter('paused', 'waiting')).toBe(true);
+		expect(matchesRunFilter('paused', 'suspended')).toBe(true);
 		expect(matchesRunFilter('paused', 'running')).toBe(false);
-		expect(matchesRunFilter('sample', 'finished')).toBe(true);
-		expect(matchesRunFilter('stopped', 'finished')).toBe(false);
+		expect(matchesRunFilter('sample', 'completed')).toBe(true);
+		expect(matchesRunFilter('cancelled', 'completed')).toBe(false);
 		expect(matchesRunFilter('failed', 'all')).toBe(true);
 	});
 	it('a waiting row opens the decision; others open their run', () => {
-		expect(runHref(run('waiting'))).toBe('/waiting?d=d1');
+		expect(runHref(run('suspended'))).toBe('/waiting?d=d1');
 		expect(runHref(run('failed'))).toBe('/runs/r1');
 	});
 	it('adds new runs on top, changes known ones in place, and inserts newly matching changed runs', () => {
-		const list = [run('finished', 'a')];
+		const list = [run('completed', 'a')];
 		expect(applyRun(list, run('running', 'b'), 'all', true).map((r) => r.id)).toEqual(['b', 'a']);
 		expect(applyRun(list, run('failed', 'a'), 'all', false)[0].status).toBe('failed');
 		// Under "Failed", a run that stops failing leaves; a changed run that newly fails enters newest-first.
-		expect(applyRun([run('failed', 'a')], run('finished', 'a'), 'failed', false)).toEqual([]);
+		expect(applyRun([run('failed', 'a')], run('completed', 'a'), 'failed', false)).toEqual([]);
 		expect(applyRun([], run('failed', 'c'), 'failed', false)).toEqual([run('failed', 'c')]);
 		const older = { ...run('failed', 'old'), startedAt: '2026-11-26T08:00:00Z' };
 		const newer = { ...run('failed', 'new'), startedAt: '2026-11-26T10:00:00Z' };
@@ -203,6 +203,6 @@ describe('status words', () => {
 	});
 	it('for a run', () => {
 		expect(runStatusLabel('sample').text).toBe('Sample received');
-		expect(runStatusLabel('stopped')).toEqual({ tone: 'muted', text: 'Stopped' });
+		expect(runStatusLabel('cancelled')).toEqual({ tone: 'muted', text: 'Stopped' });
 	});
 });

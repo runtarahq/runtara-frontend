@@ -525,10 +525,12 @@ export interface ConnectionSummary {
 
 // ---------------------------------------------------------------- 1.8 runs
 
+// The engine's words (running, suspended, completed, failed, cancelled), with paused,
+// retrying and sample telling apart runs the engine counts as one of those.
 export type RunStatus =
-	'running' | 'paused' | 'waiting' | 'failed' | 'finished' | 'stopped' | 'retrying' | 'sample';
+	'running' | 'paused' | 'suspended' | 'failed' | 'completed' | 'cancelled' | 'retrying' | 'sample';
 
-export type RunFilter = 'all' | 'failed' | 'waiting' | 'running' | 'finished' | 'stopped';
+export type RunFilter = 'all' | 'failed' | 'suspended' | 'running' | 'completed' | 'cancelled';
 export type RunRange = 'today' | 'yesterday' | '7d' | 'custom';
 
 export interface RunSummary {
@@ -613,11 +615,11 @@ export interface PauseResult {
 	outcome: 'applied' | 'requested' | 'unchanged' | 'already_terminal';
 }
 
-export type StepStatus = 'not_run' | 'running' | 'finished' | 'failed' | 'waiting';
+export type StepStatus = 'not_run' | 'running' | 'completed' | 'failed' | 'suspended';
 
 export interface StepAttempt {
 	at: string;
-	outcome: 'finished' | 'failed' | 'timed_out';
+	outcome: 'completed' | 'failed' | 'timed_out';
 	durationMs: number;
 	waitedMsBefore: number | null;
 	manual: boolean;
