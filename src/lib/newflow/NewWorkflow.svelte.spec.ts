@@ -354,4 +354,21 @@ describe('NewWorkflow (M2)', () => {
 			vi.useRealTimers();
 		}
 	});
+
+	it('a received start with a generic name leaves the workflow name to the person', async () => {
+		const received = makeStart({
+			name: 'HTTP request start',
+			source: 'request',
+			status: 'received',
+			payload: { ok: true }
+		});
+		vi.spyOn(core, 'pendingStart').mockResolvedValue({ data: received, cursor: '1' });
+		const screen = await render(NewWorkflow, { spaceId: 'sp_mkt', cut: null, startId: 'st_1' });
+		await expect.element(screen.getByTestId('workflow-name')).toBeVisible();
+		await expect.element(screen.getByTestId('workflow-name')).toHaveValue('');
+		await expect
+			.element(screen.getByTestId('workflow-name'))
+			.toHaveAttribute('placeholder', 'e.g. Route incoming orders');
+		await screen.unmount();
+	});
 });
