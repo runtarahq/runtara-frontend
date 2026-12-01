@@ -92,9 +92,11 @@
 		</button>
 		<a
 			href={spaceHref(row.space.id)}
-			class="flex min-h-7 min-w-0 flex-1 items-center gap-2 font-medium hover:underline sm:w-45 sm:flex-none"
+			class="flex min-h-7 min-w-0 flex-1 items-center gap-2 font-medium hover:underline sm:max-w-80 sm:min-w-45 sm:flex-initial"
+			title={row.space.name}
 		>
-			<Monogram name={row.space.name} icon={row.space.icon} size={20} />
+			<!-- 24 px keeps the same two letters the space has on its own page. -->
+			<Monogram name={row.space.name} icon={row.space.icon} size={24} />
 			<span class="truncate">{row.space.name}</span>
 		</a>
 		<span class="hidden min-w-0 flex-1 truncate text-muted md:block">{contents}</span>
@@ -116,7 +118,7 @@
 						class="flex min-h-7 min-w-0 flex-1 items-center gap-2 hover:underline"
 						href={spaceHref(c.space.id)}
 					>
-						<Monogram name={c.space.name} icon={c.space.icon} size={18} />
+						<Monogram name={c.space.name} icon={c.space.icon} size={24} />
 						<span class="truncate">{c.space.name}</span>
 					</a>
 					<span class={statusClass}>
