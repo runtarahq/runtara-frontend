@@ -93,17 +93,26 @@ describe('UI primitives accessibility and visual behavior', () => {
 		expect(onpick).toHaveBeenCalledWith('🚀');
 	});
 
-	it('RunChart uses neutral fill for flat zero 24th bar and responsive max-w-full class', async () => {
-		const { container } = await render(RunChart, {
+	it('RunChart draws nothing for no runs, and a neutral bar for an empty current hour', async () => {
+		const empty = await render(RunChart, {
 			series: new Array<number>(24).fill(0),
 			width: 220,
 			height: 30
 		});
+		expect(empty.container.querySelector('svg')).toBeNull();
+		expect(empty.container.querySelectorAll('rect')).toHaveLength(0);
+		await empty.unmount();
+
+		const series = new Array<number>(24).fill(0);
+		series[3] = 2;
+		const { container } = await render(RunChart, { series, width: 220, height: 30 });
 		const svg = container.querySelector('svg')!;
 		expect(svg.classList.contains('max-w-full')).toBe(true);
+		expect(svg.getAttribute('aria-label')).toBe('2 runs in the last 24 hours');
 		const rects = container.querySelectorAll('rect');
 		expect(rects).toHaveLength(24);
 		expect(rects[23].getAttribute('fill')).toBe('#E4E4E7');
+		expect(rects[3].querySelector('title')?.textContent).toBe('2 runs, 20 hours ago');
 	});
 
 	it('Dialog align="top" anchors top edge when slotted content height grows dynamically', async () => {
