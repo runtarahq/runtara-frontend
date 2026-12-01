@@ -125,6 +125,9 @@ describe('SpaceActions (06, changing a space)', () => {
 		);
 		// Production cannot go inside itself or Machining/Assembly; the top is where it is now.
 		expect(labels).toEqual(['Halden Works Here now', 'Finance']);
+		// Nothing is chosen for the person.
+		await expect.element(dialog.getByRole('radio', { name: 'Finance' })).not.toBeChecked();
+		await expect.element(page.getByTestId('move-space-save')).toBeDisabled();
 		await dialog.getByRole('radio', { name: 'Finance' }).click();
 		await page.getByTestId('move-space-save').click();
 		await expect.poll(() => update.mock.calls.length).toBe(1);

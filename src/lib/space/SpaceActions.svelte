@@ -29,6 +29,7 @@
 	// Move
 	let target = $state<Id>('');
 	const targets = $derived(moveTargets(tree, space));
+	const dimensionNoun = $derived(tree.dimension(space.dimensionId)?.noun ?? null);
 	const movable = $derived(targets.some((t) => !t.current));
 
 	// Remove
@@ -40,7 +41,8 @@
 		serverError = null;
 		busy = false;
 		if (which === 'rename') name = space.name;
-		if (which === 'move') target = targets.find((t) => !t.current)?.id ?? '';
+		// Nothing is picked for the person: Move stays off until they choose where.
+		if (which === 'move') target = '';
 		if (which === 'remove') {
 			removal = null;
 			if (!hasInside) void countRemoval();
@@ -242,8 +244,12 @@
 	<Dialog open={true} title="Move {space.name}" onclose={() => (dialog = null)}>
 		<form class="mt-5 flex flex-col gap-4" onsubmit={move} data-testid="move-space">
 			{#if movable}
-				<fieldset class="flex flex-col gap-1">
+				<!-- A fieldset is as wide as its content unless told otherwise: long paths would spill. -->
+				<fieldset class="flex min-w-0 flex-col gap-1">
 					<legend class="mb-1.5 text-support font-medium">Move it inside</legend>
+					{#if dimensionNoun}<p class="mb-1.5 text-meta text-muted">
+							A {dimensionNoun} sits at the top or inside another {dimensionNoun}.
+						</p>{/if}
 					<div class="max-h-72 overflow-y-auto rounded-control border border-hairline p-1">
 						{#each targets as t (t.id)}
 							<label
