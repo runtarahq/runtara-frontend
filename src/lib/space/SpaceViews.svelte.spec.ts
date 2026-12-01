@@ -362,7 +362,7 @@ describe('Space views (M2)', () => {
 						needsConnection: null,
 						samplesReceived: 0,
 						lastRun: null,
-						latestFailedRunId: null,
+						latestFailedRunId: 'run_bad',
 						status: { tone: 'muted', text: 'Live' },
 						needsAttention: false,
 						runsToday: 0,
@@ -375,7 +375,12 @@ describe('Space views (M2)', () => {
 		});
 		const screen = await render(WorkspaceOverview);
 		await expect.element(screen.getByRole('heading', { name: 'Not in a space · 1' })).toBeVisible();
-		await expect.element(screen.getByText('Loose workflow')).toBeVisible();
+		await expect
+			.element(screen.getByRole('link', { name: 'Loose workflow' }))
+			.toHaveAttribute('href', '/workflows/wf_loose');
+		await expect
+			.element(screen.getByRole('link', { name: 'See the failed run' }))
+			.toHaveAttribute('href', '/runs/run_bad');
 		await screen.unmount();
 	});
 
