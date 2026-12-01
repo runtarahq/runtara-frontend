@@ -1,8 +1,12 @@
 <script lang="ts">
 	import { ApiRequestError, core } from '#lib/api/client.js';
 	import type { Page, RunSummary, WorkflowOverview } from '#lib/api/types.js';
-	import { app, spaceTree } from '#lib/app/app.svelte.js';
-	import { can } from '#lib/app/session.svelte.js';
+	import { app, spaceHref, spaceTree } from '#lib/app/app.svelte.js';
+	import { can, canOn } from '#lib/app/session.svelte.js';
+	import { goto } from '$app/navigation';
+	import { notify } from '#lib/app/notices.svelte.js';
+	import Dialog from '#lib/ui/Dialog.svelte';
+	import WorkflowSettings from './WorkflowSettings.svelte';
 	import { runHref } from '#lib/domain/activity.js';
 	import { ago, duration, num, plural } from '#lib/domain/format.js';
 	import { runStatusLabel } from '#lib/domain/status.js';
@@ -114,6 +118,26 @@
 			: []
 	);
 	const uses = $derived(d ? d.connections.length : 0);
+
+	// Deleting: confirmed, then back to where it lived. Its runs and their history go with it.
+	let deleting = $state(false);
+	let deleteBusy = $state(false);
+	let deleteError = $state<string | null>(null);
+	async function deleteWorkflow() {
+		if (!w || deleteBusy) return;
+		deleteBusy = true;
+		deleteError = null;
+		try {
+			await core.deleteWorkflow(w.id);
+			notify({ tone: 'plain', title: `${w.name} deleted`, text: null });
+			deleting = false;
+			void goto(spaceTree().get(w.spaceId) ? spaceHref(w.spaceId) : '/');
+		} catch (e) {
+			deleteError = e instanceof ApiRequestError ? e.message : 'It could not be deleted.';
+		} finally {
+			deleteBusy = false;
+		}
+	}
 </script>
 
 {#if missing}
@@ -128,6 +152,11 @@
 				{#snippet actions()}
 					{#if can('workflow:update')}
 						<Button href="/workflows/{w.id}/edit" testid="open-editor">Edit</Button>
+					{/if}
+					{#if canOn('workflow:delete', w.owner?.kind === 'person' ? w.owner.id : null)}
+						<Button variant="text" onclick={() => (deleting = true)} testid="delete-workflow">
+							Delete…
+						</Button>
 					{/if}
 				{/snippet}
 			</ItemHeader>
@@ -299,10 +328,33 @@
 						{/if}
 					</div>
 				</div>
-				<p class="mt-10 text-support text-muted">
-					Versions, settings and who can run it are not designed yet.
-				</p>
+				<div class="mt-10 grid grid-cols-1 gap-8 lg:grid-cols-2">
+					<WorkflowSettings workflow={w} onchange={() => void overview.refresh()} />
+				</div>
 			{/if}
 		{/if}
 	</div>
+{/if}
+
+{#if deleting && w}
+	<Dialog open={true} title="Delete {w.name}?" onclose={() => (deleting = false)}>
+		<p class="mt-4 text-support text-secondary">
+			It stops running, its starts stop listening, and its runs and their history are removed. This
+			cannot be undone.
+		</p>
+		{#if deleteError}<p class="mt-2 text-support text-failed-text" role="alert">
+				{deleteError}
+			</p>{/if}
+		<div class="mt-5 flex justify-end gap-2">
+			<Button variant="text" onclick={() => (deleting = false)}>Keep it</Button>
+			<Button
+				variant="danger"
+				disabled={deleteBusy}
+				onclick={() => void deleteWorkflow()}
+				testid="confirm-delete-workflow"
+			>
+				Delete the workflow
+			</Button>
+		</div>
+	</Dialog>
 {/if}
