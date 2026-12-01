@@ -573,7 +573,9 @@
 												? 'text-failed-text'
 												: 'text-waiting-text'}
 									>
-										{a.text}
+										{a.outcome === 'failed' && /_error=true/.test(a.text ?? '')
+											? stepErrorWords(selected)
+											: a.text}
 									</span>
 								</li>
 							{/each}
@@ -599,7 +601,7 @@
 							tabindex="0"
 							role="region"
 							aria-label="Error"
-							class="mt-2 max-h-55 overflow-auto rounded-control bg-failed-surface p-3 mono text-failed-text"
+							class="mt-2 max-h-55 overflow-auto rounded-control bg-failed-surface p-3 mono break-words whitespace-pre-wrap text-failed-text"
 							data-testid="step-error">{stepErrorWords(selected)}</pre>
 					{:else}
 						<h3 class="mt-5 text-micro font-semibold tracking-eyebrow text-muted">OUTPUT</h3>

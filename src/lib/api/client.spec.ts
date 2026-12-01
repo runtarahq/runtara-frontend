@@ -225,12 +225,14 @@ describe('API client security and contracts', () => {
 		configureRequests({ onNotMember });
 		vi.stubGlobal(
 			'fetch',
-			vi.fn().mockResolvedValue(
-				new Response(
-					JSON.stringify({ error: 'NOT_A_MEMBER', message: 'Not a member of this tenant' }),
-					{ status: 403 }
+			vi
+				.fn()
+				.mockResolvedValue(
+					new Response(
+						JSON.stringify({ error: 'NOT_A_MEMBER', message: 'Not a member of this tenant' }),
+						{ status: 403 }
+					)
 				)
-			)
 		);
 		await expect(core.spaces()).rejects.toMatchObject({
 			status: 403,

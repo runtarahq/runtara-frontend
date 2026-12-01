@@ -303,7 +303,17 @@ describe('RunDetailView (M2)', () => {
 						stepType: 'Error',
 						kindLabel: 'Error',
 						status: 'failed',
-						error: 'Output reported _error=true'
+						error: 'Output reported _error=true',
+						attempts: [
+							{
+								at: '2026-11-27T10:00:00Z',
+								outcome: 'failed',
+								text: 'Output reported _error=true',
+								durationMs: 9,
+								waitedMsBefore: null,
+								manual: false
+							}
+						]
 					}
 				]
 			},
