@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { can } from '#lib/app/session.svelte.js';
+	import { can, canManageWorkspace } from '#lib/app/session.svelte.js';
 	import { core, onboarding } from '#lib/api/client.js';
 	import type {
 		ConnectionSummary,
@@ -32,6 +32,7 @@
 	import GettingStartedBox from './GettingStarted.svelte';
 	import SpaceCard from './SpaceCard.svelte';
 	import SpaceTableRow from './SpaceTableRow.svelte';
+	import Welcome from './Welcome.svelte';
 	import WorkflowRows from './WorkflowRows.svelte';
 
 	// The top space's Overview (05): the same page fresh and busy.
@@ -211,8 +212,11 @@
 		{/if}
 	</div>
 
-	{#if getting && !getting.dismissed}
+	<!-- Getting started is the setup checklist: it is for whoever runs the workspace. -->
+	{#if canManageWorkspace() && getting && !getting.dismissed}
 		<GettingStartedBox data={getting} onchange={(g: GettingStarted) => (getting = g)} />
+	{:else if !canManageWorkspace()}
+		<Welcome />
 	{/if}
 
 	{#if overview.error && !overview.data}

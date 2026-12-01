@@ -27,8 +27,8 @@
 			allowed: () => can('workflow:create')
 		},
 		decide_next: {
-			title: 'Decide what happens next',
-			line: null,
+			title: 'Add a step that asks a person',
+			line: 'Have someone approve or answer before the workflow goes on.',
 			action: 'Open',
 			href: (i) => `/workflows/${i.workflowId}/edit`,
 			allowed: (i) => !!i.workflowId && can('workflow:update')
