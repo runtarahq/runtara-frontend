@@ -177,13 +177,47 @@ export function errorLine(error: unknown, max = 120): string {
  * What a step returned. The server may keep a step's record around it
  * (`{ outputs, stepId, stepName, stepType }`): only the inner value is what it returned.
  */
+/** The engine's own bookkeeping on a step's values: not what the step got or returned. */
+const ENGINE_FIELDS = new Set([
+	'stepId',
+	'stepName',
+	'stepType',
+	'_error',
+	'signal_id',
+	'poll_interval_ms',
+	'response_schema'
+]);
+
+function withoutEngineFields(v: unknown): unknown {
+	if (!v || typeof v !== 'object' || Array.isArray(v)) return v;
+	const rec = v as Record<string, unknown>;
+	const kept = Object.entries(rec).filter(([k]) => !ENGINE_FIELDS.has(k));
+	if (kept.length === Object.keys(rec).length) return v;
+	return Object.fromEntries(kept);
+}
+
 export function stepOutputs(step: Pick<RunStep, 'outputs'>): unknown {
 	const out = step.outputs;
 	if (out && typeof out === 'object' && !Array.isArray(out)) {
 		const rec = out as Record<string, unknown>;
 		if ('outputs' in rec && ('stepId' in rec || 'stepType' in rec)) return rec.outputs;
 	}
-	return out;
+	return withoutEngineFields(out);
+}
+
+/** What a step got, without the engine's own fields; null when it recorded nothing real. */
+export function stepInputs(step: Pick<RunStep, 'inputs'>): unknown {
+	const ins = withoutEngineFields(step.inputs);
+	// A condition records only that it was being evaluated.
+	if (
+		ins &&
+		typeof ins === 'object' &&
+		!Array.isArray(ins) &&
+		Object.keys(ins).length === 1 &&
+		(ins as Record<string, unknown>).condition === 'evaluating'
+	)
+		return null;
+	return ins;
 }
 
 /** The line a card shows in a run: its error, or what it returned. */

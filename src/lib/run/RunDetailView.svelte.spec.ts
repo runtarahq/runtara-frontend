@@ -278,7 +278,12 @@ describe('RunDetailView (M2)', () => {
 		const env =
 			'{"category":"permanent","code":"TOO_MANY_UNMATCHED","context":{},"message":"3 payments could not be matched","severity":"error","stepId":"error_2","stepName":"Unnamed"}';
 		vi.spyOn(core, 'run').mockResolvedValue({
-			data: makeRun({ status: 'failed', statusText: `Failed at step 2: ${env}`, error: env }),
+			data: makeRun({
+				status: 'failed',
+				statusText: `Failed at step 2: ${env}`,
+				error: env,
+				failedStep: 'error_2'
+			}),
 			cursor: '1'
 		});
 		vi.spyOn(core, 'steps').mockResolvedValue({
@@ -316,7 +321,32 @@ describe('RunDetailView (M2)', () => {
 			.toMatchTextContent(/3 payments could not be matched \(TOO_MANY_UNMATCHED\)/);
 		expect(document.body.textContent).not.toContain('"category"');
 		expect(document.body.textContent).not.toContain('_error=true');
+		// A permanent error fails the same way again: no Retry.
+		await expect.element(screen.getByTestId('retry')).not.toBeInTheDocument();
 		await screen.unmount();
+	});
+
+	it('a step cut short by Stop reads Stopped, with no error box', async () => {
+		vi.spyOn(core, 'run').mockResolvedValue({
+			data: makeRun({ status: 'cancelled', statusText: 'Stopped', maxMemoryMb: Number.NaN }),
+			cursor: '1'
+		});
+		vi.spyOn(core, 'steps').mockResolvedValue({
+			data: {
+				count: 1,
+				instanceId: 'run_1',
+				workflowId: 'wf_1',
+				limit: 50,
+				offset: 0,
+				totalCount: 1,
+				steps: [{ ...STEPS[0], status: 'failed', error: null }]
+			},
+			cursor: '1'
+		});
+		const screen = await render(RunDetailView, { runId: 'run_1' });
+		await expect.element(screen.getByTestId('step')).toHaveAttribute('data-status', 'stopped');
+		await expect.element(screen.getByTestId('step-error')).not.toBeInTheDocument();
+		expect(document.body.textContent).not.toContain('NaN');
 	});
 
 	it('says why a run stopped when no step did (outlived its :max-lifetime)', async () => {
