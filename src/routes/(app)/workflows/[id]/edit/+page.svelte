@@ -10,7 +10,7 @@
 	import { createStudioStore, LispStudioState } from '#lib/studio/studio.svelte.js';
 	import StudioPhoneView from '#lib/studio/StudioPhoneView.svelte';
 	import StudioWorkspace from '#lib/studio/StudioWorkspace.svelte';
-	import type { WasmAgentInfo } from '#lib/studio/types.js';
+	import type { FlowNode, WasmAgentInfo } from '#lib/studio/types.js';
 	import { getAgentsFromWasm, isWasmLoaded } from '#lib/studio/wasm.js';
 	import Button from '#lib/ui/Button.svelte';
 	import LoadError from '#lib/ui/LoadError.svelte';
@@ -19,6 +19,12 @@
 	const id = $derived(page.params.id ?? '');
 	const runParam = $derived(page.url.searchParams.get('run'));
 	const stepParam = $derived(page.url.searchParams.get('step'));
+	// ?step= names a step by its id, its runtime id, or (from a question) its action key.
+	function isStep(n: FlowNode, requested: string): boolean {
+		if (n.id === requested || n.runtimeStepId === requested) return true;
+		if (n.detail.kind !== 'waitForSignal' || !n.detail.actionKey) return false;
+		return n.detail.actionKey.replace(/^"|"$/g, '') === requested;
+	}
 	const readonly = $derived(!can('workflow:update'));
 	// Below 768px editing does not fit: a phone reads the steps and runs instead (audit 10).
 	const narrow = new MediaQuery('max-width: 767px');
@@ -79,9 +85,7 @@
 
 			const requestedStep = untrack(() => stepParam);
 			if (requestedStep && store.flowGraph) {
-				const matched = store.flowGraph.nodes.find(
-					(n) => n.id === requestedStep || n.runtimeStepId === requestedStep
-				);
+				const matched = store.flowGraph.nodes.find((n) => isStep(n, requestedStep));
 				if (matched) {
 					lastAppliedStepKey = `${targetId}:${requestedStep}`;
 					store.selectedNodeId = matched.id;
@@ -126,7 +130,7 @@
 		if (loading || !graph || store.workflowId !== currentId) return;
 		const key = `${currentId}:${requested}`;
 		if (lastAppliedStepKey === key) return;
-		const matched = graph.nodes.find((n) => n.id === requested || n.runtimeStepId === requested);
+		const matched = graph.nodes.find((n) => isStep(n, requested));
 		if (matched) {
 			lastAppliedStepKey = key;
 			untrack(() => {

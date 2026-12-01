@@ -188,6 +188,27 @@ describe('/workflows/[id]/edit/+page.svelte (Chromium browser)', () => {
 		await screen.unmount();
 	});
 
+	it('pre-selects the wait step a question link names by its action key', async () => {
+		const waitSource = `(ns spec.route-wait
+  (:require [runtara.core :as wf]))
+
+(def config {:name "Route Wait"})
+
+(defn run [data]
+  (let [answer (wf/wait-for-signal
+                 {:timeout-ms 60000
+                  :response-schema {:decision {:type :string :required true}}
+                  :action {:key "credit_limit_increase"}})]
+    answer))
+`;
+		vi.spyOn(core, 'workflowDetail').mockResolvedValue(makeWorkflow({ lispSource: waitSource }));
+		mockPageState.url = new URL('http://localhost/workflows/wf_1/edit?step=credit_limit_increase');
+		const screen = await render(PageComponent);
+		await expect.element(screen.getByTestId('studio-canvas')).toBeVisible();
+		await expect.poll(panelHeading).toBe('Answer');
+		await screen.unmount();
+	});
+
 	it('scopes the breadcrumb from the overview when the detail carries no spaceId', async () => {
 		vi.spyOn(core, 'workflowDetail').mockResolvedValue(makeWorkflow({ spaceId: undefined }));
 		const overviewSpy = vi.spyOn(core, 'workflowOverview').mockResolvedValue({
