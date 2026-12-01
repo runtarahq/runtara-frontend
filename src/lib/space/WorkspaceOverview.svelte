@@ -184,10 +184,29 @@
 				class="grid grid-cols-2 gap-x-8 gap-y-4 sm:flex sm:flex-wrap"
 				data-testid="numbers"
 			>
-				<Figure label="Runs today" value={r.runsToday} testid="n-runs" />
-				<Figure label="Hand-offs" value={r.handoffsToday} testid="n-handoffs" />
-				<Figure label="Waiting on people" value={r.waiting} tone="waiting" testid="n-waiting" />
-				<Figure label="Failing" value={r.failing} tone="failed" testid="n-failing" />
+				<Figure label="Runs today" value={r.runsToday} href="/activity" testid="n-runs" />
+				<Figure
+					label="Hand-offs"
+					value={r.handoffsToday}
+					hint="Times today one workflow passed work to another"
+					testid="n-handoffs"
+				/>
+				<Figure
+					label="Waiting on people"
+					value={r.waiting}
+					tone="waiting"
+					href="/waiting?team=1"
+					hint="Questions waiting for someone to answer"
+					testid="n-waiting"
+				/>
+				<Figure
+					label={r.failing === 1 ? 'Workflow failing' : 'Workflows failing'}
+					value={r.failing}
+					tone="failed"
+					href="/activity?show=failed"
+					hint="Workflows whose last run failed"
+					testid="n-failing"
+				/>
 			</section>
 		{/if}
 	</div>

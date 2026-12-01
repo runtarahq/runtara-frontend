@@ -7,8 +7,19 @@
 		label,
 		value,
 		tone = 'muted',
-		testid
-	}: { label: string; value: number; tone?: Tone; testid?: string } = $props();
+		testid,
+		href,
+		hint
+	}: {
+		label: string;
+		value: number;
+		tone?: Tone;
+		testid?: string;
+		/** Where the number leads: the list it counts. */
+		href?: string;
+		/** What the number counts, when the label alone doesn't say. */
+		hint?: string;
+	} = $props();
 
 	const colour: Record<Tone, string> = {
 		ok: 'text-ink',
@@ -19,7 +30,7 @@
 	};
 </script>
 
-<div class="min-w-23" data-testid={testid}>
+{#snippet body()}
 	<div
 		class="text-figure leading-none font-semibold tracking-heading {value > 0
 			? colour[tone]
@@ -29,4 +40,15 @@
 		{num(value)}
 	</div>
 	<div class="mt-1.5 text-meta text-muted">{label}</div>
-</div>
+{/snippet}
+
+{#if href}
+	<a
+		{href}
+		class="block min-w-23 rounded-control hover:[&>div:last-child]:text-ink hover:[&>div:last-child]:underline"
+		title={hint}
+		data-testid={testid}>{@render body()}</a
+	>
+{:else}
+	<div class="min-w-23" title={hint} data-testid={testid}>{@render body()}</div>
+{/if}
