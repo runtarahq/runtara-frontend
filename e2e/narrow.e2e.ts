@@ -210,3 +210,17 @@ test.describe('M1–M4 targets', () => {
 		});
 	});
 });
+
+test('Activity on a phone: statuses are a list to pick from, and the table has no cut columns', async ({
+	page
+}) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	await open(page, '/activity');
+	await expect(page.getByTestId('show-select')).toBeVisible();
+	await expect(page.getByTestId('show-filter')).toBeHidden();
+	const region = page.getByRole('region', { name: 'Activity' });
+	const overflow = await region.evaluate((el) => el.scrollWidth - el.clientWidth);
+	expect(overflow).toBeLessThanOrEqual(1);
+	await page.getByTestId('show-select').selectOption('failed');
+	await expect(page).toHaveURL(/show=failed/);
+});
