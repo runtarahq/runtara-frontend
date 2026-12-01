@@ -139,7 +139,6 @@ describe('/workflows/[id]/edit/+page.svelte (Chromium browser)', () => {
 
 		session.me = {
 			org_id: 'org_acme',
-			tenant_slug: 'acme',
 			user_id: 'u_me',
 			email: 'lena@acme.test',
 			name: 'Lena',
@@ -319,7 +318,6 @@ describe('/workflows/[id]/edit/+page.svelte (Chromium browser)', () => {
 	it('enforces viewer RBAC readonly and opens ?run= in A run; Steps leaves it', async () => {
 		session.me = {
 			org_id: 'org_acme',
-			tenant_slug: 'acme',
 			user_id: 'u_viewer',
 			email: 'viewer@acme.test',
 			name: 'Viewer',

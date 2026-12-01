@@ -3246,7 +3246,6 @@ function defaultAccess(db: Db): NonNullable<Db['access']> {
 	return {
 		me: {
 			org_id: db.workspace.tenantId,
-			tenant_slug: db.workspace.tenantId,
 			user_id: db.workspace.me.id,
 			email: 'lena.fischer@acme.example',
 			name: db.workspace.me.name,
@@ -3254,7 +3253,7 @@ function defaultAccess(db: Db): NonNullable<Db['access']> {
 			scope: 'full',
 			permissions: permissionMap(ALL_PERMISSIONS)
 		},
-		tenants: [{ id: db.workspace.tenantId, role: 'owner' }],
+		tenants: [{ id: db.workspace.tenantId, name: db.workspace.name, role: 'owner' }],
 		entitlements: {
 			tenantId: db.workspace.tenantId,
 			pricingTier: 'default',

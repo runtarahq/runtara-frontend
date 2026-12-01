@@ -15,7 +15,7 @@ import {
 function makeAuth(overrides: Partial<Auth> = {}): Auth {
 	return {
 		mode: 'oidc',
-		user: () => ({ name: 'Lena', email: 'lena@acme.example', orgId: null }),
+		user: () => ({ name: 'Lena', email: 'lena@acme.example' }),
 		token: () => Promise.resolve('tok'),
 		recoverUnauthorized: () => Promise.resolve(false),
 		signOut: () => Promise.resolve(),
@@ -26,7 +26,6 @@ function makeAuth(overrides: Partial<Auth> = {}): Auth {
 function makeMe(orgId: string, name = 'Lena'): Me {
 	return {
 		org_id: orgId,
-		tenant_slug: orgId,
 		user_id: 'u_1',
 		email: 'lena@acme.example',
 		name,
@@ -197,8 +196,8 @@ describe('session lifecycle (13, Part 0)', () => {
 
 	it('chooseAgain sets pick on success and lookup-failed on error', async () => {
 		const tenants = [
-			{ id: 'org_acme', role: 'owner' },
-			{ id: 'org_beta', role: 'member' }
+			{ id: 'org_acme', name: null, role: 'owner' },
+			{ id: 'org_beta', name: null, role: 'member' }
 		];
 		const tenantsSpy = vi
 			.spyOn(access, 'myTenants')

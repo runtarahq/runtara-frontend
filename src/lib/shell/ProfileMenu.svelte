@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { app } from '#lib/app/app.svelte.js';
 	import {
-		can,
 		chooseAgain,
 		session,
 		sessionAuth,
@@ -28,9 +27,6 @@
 	);
 	const canSwitch = $derived(sessionAuth()?.mode === 'oidc' && !sessionConfig()?.tenantId);
 	const canSignOut = $derived(sessionAuth()?.mode === 'oidc');
-	const manageUsers = $derived(
-		can('user_management:access') ? (sessionConfig()?.userManagementUrl ?? null) : null
-	);
 
 	function closeAndRestore() {
 		open = false;
@@ -131,16 +127,6 @@
 				>
 					Switch workspace
 				</button>
-			{/if}
-			{#if manageUsers}
-				<a
-					role="menuitem"
-					class="flex min-h-8 items-center rounded-control px-2.5 py-1.5 hover:bg-tint"
-					href={manageUsers}
-					data-testid="manage-users"
-				>
-					Manage users
-				</a>
 			{/if}
 			{#if canSignOut}
 				<button

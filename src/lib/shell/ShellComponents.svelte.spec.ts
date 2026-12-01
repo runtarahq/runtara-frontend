@@ -107,7 +107,6 @@ describe('Shell components (M2)', () => {
 		mockPageUrl.current = new URL('http://localhost/');
 		session.me = {
 			org_id: 'org_acme',
-			tenant_slug: 'acme',
 			user_id: 'u1',
 			email: 'ada@acme.example',
 			name: 'Ada Lovelace',

@@ -166,28 +166,26 @@ export async function resolveWorkspace(): Promise<void> {
 	const c = config!;
 	session.phase = 'starting';
 	let tenant: string | null = c.tenantId;
+	// Which workspaces someone belongs to is the server's to say, not the token's.
 	if (!tenant && a.mode === 'oidc') {
-		tenant = a.user()?.orgId ?? null;
-		if (!tenant) {
-			let tenants: MyTenants['tenants'];
-			try {
-				tenants = (await access.myTenants()).tenants;
-			} catch {
-				session.phase = 'lookup-failed';
-				return;
-			}
-			session.tenants = tenants;
-			const choice = chooseWorkspace(tenants, localStorage.getItem(REMEMBER));
-			if (choice.kind === 'none') {
-				session.phase = 'no-access';
-				return;
-			}
-			if (choice.kind === 'pick') {
-				session.phase = 'pick';
-				return;
-			}
-			tenant = choice.id;
+		let tenants: MyTenants['tenants'];
+		try {
+			tenants = (await access.myTenants()).tenants;
+		} catch {
+			session.phase = 'lookup-failed';
+			return;
 		}
+		session.tenants = tenants;
+		const choice = chooseWorkspace(tenants, localStorage.getItem(REMEMBER));
+		if (choice.kind === 'none') {
+			session.phase = 'no-access';
+			return;
+		}
+		if (choice.kind === 'pick') {
+			session.phase = 'pick';
+			return;
+		}
+		tenant = choice.id;
 	}
 	await openWorkspace(tenant);
 }
@@ -208,8 +206,8 @@ async function openWorkspace(tenant: string | null) {
 /** The person picked a workspace (or switches to another). */
 export function pickWorkspace(id: string) {
 	localStorage.setItem(REMEMBER, id);
-	// With Auth0 Organizations the token is bound to one workspace: signing in names it.
-	location.href = config?.oidc.organizations ? `/?workspace=${encodeURIComponent(id)}` : '/';
+	// The token is no one workspace's: switching needs no new sign-in.
+	location.href = '/';
 }
 
 /** Shows the workspace picker again (from the menu). */

@@ -14,12 +14,10 @@
 #   RUNTARA_UI_STRIP_ORG_ID       "true" for a single-tenant server
 #   RUNTARA_UI_OIDC_AUTHORITY     required with oidc
 #   RUNTARA_UI_OIDC_CLIENT_ID     required with oidc
-#   RUNTARA_UI_OIDC_AUDIENCE
-#   RUNTARA_UI_OIDC_ORGANIZATIONS "false" when the IdP has no Auth0 Organizations
+#   RUNTARA_UI_OIDC_AUDIENCE      where the provider needs one for an API token (Auth0)
 #   RUNTARA_UI_PLAUSIBLE_DOMAIN   turns analytics on
 #   RUNTARA_UI_PLAUSIBLE_HOST     default https://plausible.io
 #   RUNTARA_UI_MOUNT_PATH         where the console's pages are, default /ui/
-#   RUNTARA_UI_USER_MANAGEMENT_URL where "Manage users" leads, default /ui/management/
 #   RUNTARA_UI_HEADLESS           "true" when the server has no spaces of its own
 #   RUNTARA_UI_VERSION            the console's release, when not the one built in
 set -eu
@@ -78,11 +76,9 @@ add stripOrgId "${RUNTARA_UI_STRIP_ORG_ID:-}"
 add oidcAuthority "${RUNTARA_UI_OIDC_AUTHORITY:-}"
 add oidcClientId "${RUNTARA_UI_OIDC_CLIENT_ID:-}"
 add oidcAudience "${RUNTARA_UI_OIDC_AUDIENCE:-}"
-add oidcOrganizations "${RUNTARA_UI_OIDC_ORGANIZATIONS:-}"
 add plausibleDomain "${RUNTARA_UI_PLAUSIBLE_DOMAIN:-}"
 add plausibleHost "${RUNTARA_UI_PLAUSIBLE_HOST:-}"
 add mountPath "${RUNTARA_UI_MOUNT_PATH:-}"
-add userManagementUrl "${RUNTARA_UI_USER_MANAGEMENT_URL:-}"
 add headless "${RUNTARA_UI_HEADLESS:-}"
 add version "${RUNTARA_UI_VERSION:-}"
 printf 'window.__RUNTARA_CONFIG__ = {%s};\n' "$config" > "$out/config.js.tmp"

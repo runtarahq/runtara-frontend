@@ -39,7 +39,7 @@
 							onclick={() => pickWorkspace(t.id)}
 							data-testid="workspace-option"
 						>
-							<span class="mono">{t.id}</span>
+							{#if t.name}<span>{t.name}</span>{:else}<span class="mono">{t.id}</span>{/if}
 							{#if t.role}<span class="text-support text-muted">{t.role}</span>{/if}
 						</button>
 					</li>

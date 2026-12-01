@@ -32,19 +32,11 @@ test.describe('Baseline', () => {
 		await expect(page.getByTestId('send-answer')).toHaveCount(0);
 	});
 
-	test('an owner sees the controls; user management only when granted explicitly', async ({
-		page
-	}) => {
+	test('an owner sees the controls and who is signed in', async ({ page }) => {
 		await open(page, '/');
 		await expect(page.getByTestId('new-workflow')).toBeVisible();
 		await page.getByTestId('avatar').click();
 		await expect(page.getByTestId('profile-menu')).toContainText('Lena Fischer');
-		await expect(page.getByTestId('manage-users')).toHaveCount(0);
-		await page.keyboard.press('Escape');
-		await sim(page, 'setPermissions', ['workflow:read', 'user_management:access']);
-		await reload(page);
-		await page.getByTestId('avatar').click();
-		await expect(page.getByTestId('manage-users')).toHaveAttribute('href', '/ui/management/');
 	});
 
 	test('features outside the plan say so', async ({ page }) => {

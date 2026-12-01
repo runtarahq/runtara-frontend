@@ -136,7 +136,6 @@ describe('Waiting on Me (M3.3 & M3.4)', () => {
 		manager = installTestLive();
 		session.me = {
 			org_id: 't1',
-			tenant_slug: 'acme',
 			user_id: 'u1',
 			email: 'owner@acme.example',
 			name: 'Owner',

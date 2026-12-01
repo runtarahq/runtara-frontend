@@ -57,9 +57,7 @@ describe('auth and OIDC hardening', () => {
 
 	it('preserves deep link path/query/hash while stripping transient auth params', () => {
 		expect(
-			currentBackPath(
-				'https://app.example/s/finance?region=dach&code=abc&state=xyz&workspace=org_1#tab'
-			)
+			currentBackPath('https://app.example/s/finance?region=dach&code=abc&state=xyz#tab')
 		).toBe('/s/finance?region=dach#tab');
 		expect(currentBackPath('https://app.example//evil.com')).toBe('/');
 	});
@@ -77,12 +75,12 @@ describe('auth and OIDC hardening', () => {
 		const expiredUser = {
 			expired: true,
 			access_token: 'old_tok',
-			profile: { name: 'Lena', email: 'lena@acme.example', org_id: 'org_acme' }
+			profile: { name: 'Lena', email: 'lena@acme.example' }
 		};
 		const freshUser = {
 			expired: false,
 			access_token: 'fresh_tok',
-			profile: { name: 'Lena', email: 'lena@acme.example', org_id: 'org_acme' }
+			profile: { name: 'Lena', email: 'lena@acme.example' }
 		};
 
 		hoisted.next.signinRedirectCallback.mockResolvedValue({ state: { back: '//evil.com' } });
@@ -108,12 +106,16 @@ describe('auth and OIDC hardening', () => {
 		expect(replaceState).toHaveBeenCalledWith(null, '', '/');
 		const settings = hoisted.instances[0].settings as {
 			authority: string;
+			scope: string;
+			metadata?: unknown;
+			extraQueryParams: unknown;
 			userStore: { opts: { store: unknown } };
-			metadata: { issuer: string; token_endpoint: string };
 		};
+		// Any OIDC provider: its endpoints come from discovery, and renewal is by refresh token.
 		expect(settings.authority).toBe('https://idp.example.com');
-		expect(settings.metadata.issuer).toBe('https://idp.example.com/');
-		expect(settings.metadata.token_endpoint).toBe('https://idp.example.com/oauth/token');
+		expect(settings.metadata).toBeUndefined();
+		expect(settings.scope).toBe('openid email profile offline_access');
+		expect(settings.extraQueryParams).toEqual({ audience: 'aud' });
 		expect(settings.userStore.opts.store).toBe(sessionStore);
 
 		// Simulate user becoming expired and signinSilent failing -> token() returns null, never expired token
@@ -153,13 +155,12 @@ describe('auth and OIDC hardening', () => {
 		const missingCases = [
 			{ authMode: 'oidc', oidcClientId: 'cid', oidcAudience: 'aud' },
 			{ authMode: 'oidc', oidcAuthority: '///', oidcClientId: 'cid', oidcAudience: 'aud' },
-			{ authMode: 'oidc', oidcAuthority: 'https://idp.example', oidcAudience: 'aud' },
-			{ authMode: 'oidc', oidcAuthority: 'https://idp.example', oidcClientId: 'cid' }
+			{ authMode: 'oidc', oidcAuthority: 'https://idp.example', oidcAudience: 'aud' }
 		];
 		for (const raw of missingCases) {
 			const config = resolveConfig(raw, {}, false);
 			await expect(startAuth(config)).rejects.toThrow(
-				'Sign-in is not configured: set oidcAuthority, oidcClientId and oidcAudience.'
+				'Sign-in is not configured: set oidcAuthority and oidcClientId.'
 			);
 		}
 	});
@@ -176,7 +177,7 @@ describe('auth and OIDC hardening', () => {
 		const validUser = {
 			expired: false,
 			access_token: 'tok',
-			profile: { name: 'Lena', email: 'lena@acme.example', org_id: 'org_acme' }
+			profile: { name: 'Lena', email: 'lena@acme.example' }
 		};
 		hoisted.next.signinRedirectCallback.mockResolvedValueOnce({
 			state: { back: '/s/finance/payables?view=grouped#section' }
@@ -231,7 +232,7 @@ describe('auth and OIDC hardening', () => {
 		const silentUser = {
 			expired: false,
 			access_token: 'silent_tok',
-			profile: { name: 'Sam', email: 'sam@acme.example', org_id: 'org_acme' }
+			profile: { name: 'Sam', email: 'sam@acme.example' }
 		};
 		hoisted.next.getUser.mockResolvedValueOnce(null);
 		hoisted.next.signinSilent.mockResolvedValueOnce(silentUser);
@@ -239,8 +240,7 @@ describe('auth and OIDC hardening', () => {
 		expect(authSilent).not.toBeNull();
 		expect(authSilent!.user()).toEqual({
 			name: 'Sam',
-			email: 'sam@acme.example',
-			orgId: 'org_acme'
+			email: 'sam@acme.example'
 		});
 		expect(await authSilent!.token()).toBe('silent_tok');
 		expect(hoisted.next.signinRedirect).not.toHaveBeenCalled();
@@ -256,62 +256,34 @@ describe('auth and OIDC hardening', () => {
 		});
 	});
 
-	it('handles Auth0 Organizations ?workspace mismatch redirect vs match stripping', async () => {
-		const replaceState = vi.fn();
+	it('asks for no audience where none is configured', async () => {
 		vi.stubGlobal('window', { sessionStorage: {} as Storage });
-		vi.stubGlobal('history', { replaceState });
-
+		vi.stubGlobal('location', { origin: 'https://app.example', href: 'https://app.example/' });
+		vi.stubGlobal('history', { replaceState: vi.fn() });
+		hoisted.next.getUser.mockResolvedValueOnce({
+			expired: false,
+			access_token: 'tok',
+			profile: { name: 'Lena', email: 'lena@acme.example' }
+		});
 		const config = resolveConfig(
 			{
 				authMode: 'oidc',
-				oidcAuthority: 'https://idp.example',
-				oidcClientId: 'cid',
-				oidcAudience: 'aud',
-				oidcOrganizations: 'true'
+				oidcAuthority: 'https://keycloak.example/realms/acme',
+				oidcClientId: 'cid'
 			},
 			{},
 			false
 		);
-		const acmeUser = {
-			expired: false,
-			access_token: 'tok_acme',
-			profile: { name: 'Lena', email: 'lena@acme.example', org_id: 'org_acme' }
+		expect(await startAuth(config)).not.toBeNull();
+		const settings = hoisted.instances[0].settings as {
+			extraQueryParams: unknown;
+			extraTokenParams: unknown;
 		};
-
-		// Mismatch: ?workspace=org_other while token org_id is org_acme -> signinRedirect + null
-		vi.stubGlobal('location', {
-			origin: 'https://app.example',
-			href: 'https://app.example/s/finance?workspace=org_other&tab=runs'
-		});
-		hoisted.next.getUser.mockResolvedValueOnce(acmeUser);
-		hoisted.next.signinRedirect.mockResolvedValueOnce(undefined);
-
-		const mismatchRes = await startAuth(config);
-		expect(mismatchRes).toBeNull();
-		expect(hoisted.instances[0].settings.extraQueryParams).toEqual({
-			audience: 'aud',
-			organization: 'org_other'
-		});
-		expect(hoisted.next.signinRedirect).toHaveBeenCalledWith({
-			state: { back: '/s/finance?tab=runs' }
-		});
-		expect(replaceState).not.toHaveBeenCalled();
-
-		// Match: ?workspace=org_acme matches token org_id -> strips ?workspace and returns Auth
-		vi.stubGlobal('location', {
-			origin: 'https://app.example',
-			href: 'https://app.example/s/finance?workspace=org_acme&tab=runs'
-		});
-		hoisted.next.getUser.mockResolvedValueOnce(acmeUser);
-
-		const matchRes = await startAuth(config);
-		expect(matchRes).not.toBeNull();
-		expect(replaceState).toHaveBeenCalledTimes(1);
-		const cleanedUrl = replaceState.mock.calls[0][2] as URL;
-		expect(cleanedUrl.toString()).toBe('https://app.example/s/finance?tab=runs');
+		expect(settings.extraQueryParams).toBeUndefined();
+		expect(settings.extraTokenParams).toBeUndefined();
 	});
 
-	it('signOut() calls signoutRedirect() and configures end_session_endpoint', async () => {
+	it('signOut() calls signoutRedirect(), whose endpoint discovery names', async () => {
 		vi.stubGlobal('window', { sessionStorage: {} as Storage });
 		vi.stubGlobal('location', {
 			origin: 'https://app.example',
@@ -322,7 +294,7 @@ describe('auth and OIDC hardening', () => {
 		hoisted.next.getUser.mockResolvedValueOnce({
 			expired: false,
 			access_token: 'tok',
-			profile: { name: 'Lena', email: 'lena@acme.example', org_id: 'org_acme' }
+			profile: { name: 'Lena', email: 'lena@acme.example' }
 		});
 		hoisted.next.signoutRedirect.mockResolvedValueOnce(undefined);
 
@@ -339,12 +311,8 @@ describe('auth and OIDC hardening', () => {
 		const auth = await startAuth(config);
 		expect(auth).not.toBeNull();
 
-		const settings = hoisted.instances[0].settings as {
-			metadata: { end_session_endpoint: string };
-		};
-		expect(settings.metadata.end_session_endpoint).toBe(
-			'https://idp.example/v2/logout?client_id=cid_1&returnTo=https%3A%2F%2Fapp.example%2F'
-		);
+		const settings = hoisted.instances[0].settings as { post_logout_redirect_uri: string };
+		expect(settings.post_logout_redirect_uri).toBe('https://app.example/');
 
 		await auth!.signOut();
 		expect(hoisted.next.signoutRedirect).toHaveBeenCalledTimes(1);

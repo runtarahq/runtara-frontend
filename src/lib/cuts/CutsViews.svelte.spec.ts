@@ -91,7 +91,6 @@ describe('GroupedView, GroupRowItem & CutView (M2)', () => {
 		mockGoto.mockClear();
 		session.me = {
 			org_id: 'org_acme',
-			tenant_slug: 'acme',
 			user_id: 'u1',
 			email: 'ada@acme.example',
 			name: 'Ada',

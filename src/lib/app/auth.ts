@@ -1,6 +1,8 @@
-// Signing in (13, 0.2). In `oidc` mode people sign in on the IdP's own pages
-// (Auth0 Universal Login); the console only redirects, handles the callback and
-// attaches the access token. Other modes have no sign-in at all.
+// Signing in (13, 0.2). In `oidc` mode people sign in on the identity provider's
+// own pages, whichever OIDC provider it is (its endpoints come from discovery);
+// the console only redirects, handles the callback and attaches the access token.
+// The token says who someone is; which workspaces they belong to is the server's
+// to say (/me/tenants). Other modes have no sign-in at all.
 import { UserManager, WebStorageStateStore, type User } from 'oidc-client-ts';
 import { safePath } from './access';
 import type { ConsoleConfig } from './config';
@@ -8,7 +10,7 @@ import type { ConsoleConfig } from './config';
 export interface Auth {
 	readonly mode: ConsoleConfig['authMode'];
 	/** The signed-in person, if any. */
-	user(): { name: string | null; email: string | null; orgId: string | null } | null;
+	user(): { name: string | null; email: string | null } | null;
 	token(): Promise<string | null>;
 	recoverUnauthorized(): Promise<boolean>;
 	signOut(): Promise<void>;
@@ -26,7 +28,6 @@ export function currentBackPath(href: string): string {
 	const u = new URL(href, 'https://runtara.invalid');
 	u.searchParams.delete('code');
 	u.searchParams.delete('state');
-	u.searchParams.delete('workspace');
 	const qs = u.searchParams.toString();
 	return safePath(`${u.pathname}${qs ? `?${qs}` : ''}${u.hash}`) ?? '/';
 }
@@ -38,35 +39,27 @@ export function currentBackPath(href: string): string {
 export async function startAuth(config: ConsoleConfig): Promise<Auth | null> {
 	if (config.authMode !== 'oidc') return none(config.authMode);
 	const rawAuthority = config.oidc.authority;
-	const { clientId, audience, organizations } = config.oidc;
+	const { clientId, audience } = config.oidc;
 	const authority = rawAuthority?.replace(/\/+$/, '');
-	if (!authority || !clientId || !audience)
-		throw new Error('Sign-in is not configured: set oidcAuthority, oidcClientId and oidcAudience.');
+	if (!authority || !clientId)
+		throw new Error('Sign-in is not configured: set oidcAuthority and oidcClientId.');
 
 	const returnTo = `${location.origin}/`;
-	const wantedOrg = new URL(location.href).searchParams.get('workspace');
+	// An audience is asked for where the provider needs one to issue an API token (Auth0).
+	const withAudience = audience ? { audience } : undefined;
 	const manager = new UserManager({
 		authority,
 		client_id: clientId,
 		redirect_uri: returnTo,
 		post_logout_redirect_uri: returnTo,
 		response_type: 'code',
-		scope: 'openid email profile org_id',
-		extraQueryParams: {
-			audience,
-			...(organizations && wantedOrg ? { organization: wantedOrg } : {})
-		},
-		extraTokenParams: { audience },
+		// offline_access: renewal by refresh token, which works where a third-party
+		// cookie (an iframe's silent renew) is blocked.
+		scope: 'openid email profile offline_access',
+		extraQueryParams: withAudience,
+		extraTokenParams: withAudience,
 		automaticSilentRenew: true,
-		userStore: new WebStorageStateStore({ store: window.sessionStorage }),
-		metadata: {
-			issuer: `${authority}/`,
-			authorization_endpoint: `${authority}/authorize`,
-			token_endpoint: `${authority}/oauth/token`,
-			userinfo_endpoint: `${authority}/userinfo`,
-			jwks_uri: `${authority}/.well-known/jwks.json`,
-			end_session_endpoint: `${authority}/v2/logout?client_id=${encodeURIComponent(clientId)}&returnTo=${encodeURIComponent(returnTo)}`
-		}
+		userStore: new WebStorageStateStore({ store: window.sessionStorage })
 	});
 
 	const url = new URL(location.href);
@@ -83,17 +76,9 @@ export async function startAuth(config: ConsoleConfig): Promise<Auth | null> {
 			user = null;
 		}
 	}
-	// A token for another workspace than the one asked for: sign in to that one
-	// (with Auth0 Organizations a token is bound to one workspace).
-	const orgOf = (u: User) => (u.profile.org_id as string | undefined) ?? null;
-	if (!user || (organizations && wantedOrg && orgOf(user) !== wantedOrg)) {
+	if (!user) {
 		await manager.signinRedirect({ state: { back: currentBackPath(location.href) } });
 		return null;
-	}
-	if (wantedOrg) {
-		const clean = new URL(location.href);
-		clean.searchParams.delete('workspace');
-		history.replaceState(null, '', clean);
 	}
 	let current: User = user;
 	manager.events.addUserLoaded((u) => {
@@ -135,8 +120,7 @@ export async function startAuth(config: ConsoleConfig): Promise<Auth | null> {
 		mode: 'oidc',
 		user: () => ({
 			name: current.profile.name ?? null,
-			email: current.profile.email ?? null,
-			orgId: (current.profile.org_id as string | undefined) ?? null
+			email: current.profile.email ?? null
 		}),
 		token: async () => {
 			if (current.expired) {

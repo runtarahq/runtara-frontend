@@ -23,7 +23,7 @@ vi.mock('#lib/app/session.svelte.js', async (importOriginal) => {
 
 const oidcAuth: Auth = {
 	mode: 'oidc',
-	user: () => ({ name: 'Lena', email: 'lena@acme.example', orgId: null }),
+	user: () => ({ name: 'Lena', email: 'lena@acme.example' }),
 	token: () => Promise.resolve('tok'),
 	recoverUnauthorized: () => Promise.resolve(false),
 	signOut: () => Promise.resolve()
@@ -56,8 +56,8 @@ describe('the session gate (03)', () => {
 
 	it('offers the workspaces to choose from', async () => {
 		session.tenants = [
-			{ id: 'org_acme', role: 'owner' },
-			{ id: 'org_beta', role: 'viewer' }
+			{ id: 'org_acme', name: null, role: 'owner' },
+			{ id: 'org_beta', name: null, role: 'viewer' }
 		];
 		session.phase = 'pick';
 		await render(SessionGate);
@@ -84,8 +84,8 @@ describe('the session gate (03)', () => {
 
 	it('offers Cancel on pick and lookup-failed when switching workspaces (session.tenant is set)', async () => {
 		session.tenants = [
-			{ id: 'org_acme', role: 'owner' },
-			{ id: 'org_beta', role: 'viewer' }
+			{ id: 'org_acme', name: null, role: 'owner' },
+			{ id: 'org_beta', name: null, role: 'viewer' }
 		];
 		session.tenant = 'org_acme';
 		session.phase = 'pick';
@@ -135,7 +135,7 @@ describe('the session gate (03)', () => {
 	});
 
 	it('shows Sign out for oidc mode across pick, no-access, and lookup-failed, and hides it otherwise', async () => {
-		session.tenants = [{ id: 'org_acme', role: 'owner' }];
+		session.tenants = [{ id: 'org_acme', name: null, role: 'owner' }];
 
 		mockState.auth = oidcAuth;
 		for (const phase of ['pick', 'no-access', 'lookup-failed'] as const) {
@@ -163,8 +163,8 @@ describe('the session gate (03)', () => {
 
 	it('calls pickWorkspace with the clicked workspace id', async () => {
 		session.tenants = [
-			{ id: 'org_acme', role: 'owner' },
-			{ id: 'org_beta', role: 'viewer' }
+			{ id: 'org_acme', name: null, role: 'owner' },
+			{ id: 'org_beta', name: null, role: 'viewer' }
 		];
 		session.phase = 'pick';
 		const screen = await render(SessionGate);
