@@ -11,6 +11,7 @@
 		children,
 		class: cls = '',
 		testid,
+		size = 'md',
 		...rest
 	}: {
 		variant?: 'primary' | 'brand' | 'secondary' | 'danger' | 'text';
@@ -21,6 +22,8 @@
 		children: Snippet;
 		class?: string;
 		testid?: string;
+		/** lg: setup's larger scale. */
+		size?: 'md' | 'lg';
 		[key: string]: unknown;
 	} = $props();
 
@@ -31,8 +34,13 @@
 		danger: 'border border-hairline bg-white text-failed-text hover:bg-tint disabled:text-muted',
 		text: 'text-secondary hover:text-ink disabled:text-muted px-1.5'
 	};
-	const base =
-		'inline-flex h-8 items-center justify-center gap-1.5 rounded-control px-3 text-support font-medium whitespace-nowrap transition-colors';
+	const sizes = {
+		md: 'h-8 px-3 text-support',
+		lg: 'h-11 rounded-container px-5 text-lead'
+	};
+	const base = $derived(
+		`inline-flex items-center justify-center gap-1.5 rounded-control font-medium whitespace-nowrap transition-colors ${sizes[size]}`
+	);
 </script>
 
 {#if href && !disabled}

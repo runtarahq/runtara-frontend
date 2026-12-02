@@ -41,13 +41,13 @@
 
 {#snippet mark()}
 	<span
-		class="inline-flex size-8 shrink-0 items-center justify-center rounded-control bg-row-2 text-secondary"
+		class="inline-flex size-10 shrink-0 items-center justify-center rounded-container bg-row-2 text-secondary"
 		aria-hidden="true"
 	>
 		{#if typeof icon === 'object' && 'path' in icon}
 			<svg
 				viewBox={icon.viewBox}
-				class={wide(icon.viewBox) ? 'h-auto w-6' : 'size-4.5'}
+				class={wide(icon.viewBox) ? 'h-auto w-7' : 'size-5'}
 				fill={icon.hex}
 				role="img"
 				aria-label={icon.title}
@@ -56,14 +56,14 @@
 			</svg>
 		{:else}
 			{@const Icon = icon}
-			<Icon class="size-4.5" strokeWidth={1.75} />
+			<Icon class="size-5" strokeWidth={1.6} />
 		{/if}
 	</span>
 {/snippet}
 
 {#snippet check()}
 	<span
-		class="inline-flex size-4.5 shrink-0 items-center justify-center rounded-full text-micro {selectable
+		class="inline-flex size-5 shrink-0 items-center justify-center rounded-full text-support {selectable
 			? selected
 				? 'bg-brand text-white'
 				: 'border-tile border-border-strong'
@@ -76,11 +76,11 @@
 
 {#snippet body()}
 	{#if row}
-		<div class="flex items-center gap-3">
+		<div class="flex items-center gap-3.5">
 			{@render mark()}
 			<span class="flex min-w-0 flex-1 flex-col">
-				<span class="text-body font-semibold">{name}</span>
-				<span class="text-support text-muted">{line}</span>
+				<span class="text-comfort font-semibold">{name}</span>
+				<span class="mt-0.5 text-body text-muted">{line}</span>
 			</span>
 			{@render check()}
 		</div>
@@ -89,8 +89,8 @@
 			{@render mark()}
 			{@render check()}
 		</div>
-		<div class="mt-3 text-body font-semibold">{name}</div>
-		<div class="mt-0.5 text-support text-muted">{line}</div>
+		<div class="mt-4 text-comfort font-semibold">{name}</div>
+		<div class="mt-1 text-body text-muted">{line}</div>
 	{/if}
 {/snippet}
 
@@ -102,8 +102,8 @@
 		aria-checked={selected}
 		{tabindex}
 		class="flex flex-col justify-start rounded-container border-tile text-left transition-colors {row
-			? 'px-3.5 py-3'
-			: 'p-4'} {selected
+			? 'px-4 py-3.5'
+			: 'p-5'} {selected
 			? 'border-brand bg-selected'
 			: 'border-hairline hover:border-border-strong'}"
 		{onclick}

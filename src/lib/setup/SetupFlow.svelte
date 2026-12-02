@@ -504,13 +504,13 @@
 			>
 				{#each STAGES as s, i (s.label)}
 					<div
-						class="flex w-14 flex-col gap-1 sm:w-20"
+						class="flex w-16 flex-col gap-1.5 sm:w-24"
 						aria-current={i === stage ? 'step' : undefined}
 						data-testid="setup-stage"
 					>
-						<span class="h-0.75 rounded-full {i <= stage ? 'bg-ink' : 'bg-row'}"></span>
+						<span class="h-1 rounded-full {i <= stage ? 'bg-ink' : 'bg-row'}"></span>
 						<span
-							class="truncate text-micro {i === stage
+							class="truncate text-support {i === stage
 								? 'font-semibold text-ink'
 								: 'text-muted'} max-sm:sr-only"
 						>
@@ -522,13 +522,13 @@
 		<span class="size-5.5"></span>
 	</header>
 
-	<main class="mx-auto max-w-160 px-6 pt-12 pb-10" data-testid="setup-page" data-page={page}>
+	<main class="mx-auto max-w-205 px-6 pt-16 pb-12" data-testid="setup-page" data-page={page}>
 		{#if page === 1}
-			<h1 bind:this={headingEl} tabindex="-1" class="flex min-h-two-lines items-end page-heading">
+			<h1 bind:this={headingEl} tabindex="-1" class="flex min-h-two-lines items-end setup-heading">
 				What should Runtara help with?
 			</h1>
-			<p class="mt-2.5 text-secondary">Pick any. You'll see starters for these first.</p>
-			<div class="mt-6 grid grid-cols-1 gap-2 sm:grid-cols-2">
+			<p class="mt-3 text-intro text-secondary">Pick any. You'll see starters for these first.</p>
+			<div class="mt-8 grid grid-cols-1 gap-2 sm:grid-cols-2">
 				{#each AREAS as a (a.key)}
 					<Tile
 						icon={a.icon}
@@ -544,9 +544,9 @@
 			</div>
 			{#if areas.includes('other')}
 				<label class="mt-5 flex flex-col gap-1.5">
-					<span class="text-support font-medium">What should Runtara take care of?</span>
+					<span class="text-body font-medium">What should Runtara take care of?</span>
 					<input
-						class="h-9 rounded-control border border-hairline px-3 focus:border-border-focus"
+						class="h-11 rounded-container border border-hairline px-3 focus:border-border-focus"
 						placeholder="e.g. Chase customers who haven't paid after 30 days"
 						bind:value={somethingElse}
 						data-testid="something-else"
@@ -555,47 +555,48 @@
 			{/if}
 			{@render actions(() => void next1(), 'Next', false, busy)}
 		{:else if page === 3}
-			<h1 bind:this={headingEl} tabindex="-1" class="flex min-h-two-lines items-end page-heading">
+			<h1 bind:this={headingEl} tabindex="-1" class="flex min-h-two-lines items-end setup-heading">
 				Tell us about your company.
 			</h1>
-			<p class="mt-2.5 text-secondary">
+			<p class="mt-3 text-intro text-secondary">
 				Your workspace takes its name, and everyone in it can read what you do.
 			</p>
 			<form
-				class="mt-6 flex flex-col gap-5"
+				class="mt-8 flex flex-col gap-5"
 				onsubmit={(e) => {
 					e.preventDefault();
 					void next3();
 				}}
 			>
 				<label class="flex flex-col gap-1.5">
-					<span class="text-support font-medium">Company name</span>
+					<span class="text-body font-medium">Company name</span>
 					<input
-						class="h-9 rounded-control border border-hairline px-3 focus:border-border-focus"
+						class="h-11 rounded-container border border-hairline px-3 focus:border-border-focus"
 						maxlength={60}
 						placeholder="e.g. Acme"
 						bind:value={companyName}
 						data-testid="company-name"
 					/>
-					<span class="text-support text-muted">
+					<span class="text-body text-muted">
 						Everyone in the workspace sees it. Change it later in Settings.
 					</span>
 				</label>
 				<label class="flex flex-col gap-1.5">
-					<span class="text-support font-medium">
+					<span class="text-body font-medium">
 						What does {companyName.trim() || 'your company'} do?
 					</span>
 					<textarea
 						rows={3}
-						class="rounded-control border border-hairline px-3 py-2 focus:border-border-focus"
+						class="rounded-container border border-hairline px-3.5 py-2.5 focus:border-border-focus"
 						placeholder="e.g. We sell outdoor gear online and in 12 stores across Germany and Austria."
 						bind:value={companyDescription}
 						data-testid="company-description"></textarea>
-					<span class="text-support text-muted">One or two sentences is plenty.</span>
+					<span class="text-body text-muted">One or two sentences is plenty.</span>
 				</label>
-				{#if error}<p class="text-support text-failed-text" role="alert">{error}</p>{/if}
+				{#if error}<p class="text-body text-failed-text" role="alert">{error}</p>{/if}
 				<div class="sticky bottom-0 -mx-6 mt-3 flex items-center gap-2 bg-white px-6 py-4">
 					<Button
+						size="lg"
 						variant="primary"
 						type="submit"
 						disabled={!companyName.trim() || busy}
@@ -603,19 +604,19 @@
 					>
 						{companyName.trim() ? 'Next' : 'Name your company'}
 					</Button>
-					<Button variant="text" onclick={() => go(1)} testid="setup-back">Back</Button>
+					<Button size="lg" variant="text" onclick={() => go(1)} testid="setup-back">Back</Button>
 				</div>
 			</form>
 		{:else if page === 4}
-			<h1 bind:this={headingEl} tabindex="-1" class="flex min-h-two-lines items-end page-heading">
+			<h1 bind:this={headingEl} tabindex="-1" class="flex min-h-two-lines items-end setup-heading">
 				How is your work organised?
 			</h1>
-			<p class="mt-2.5 text-secondary">
+			<p class="mt-3 text-intro text-secondary">
 				We'll set up spaces to match. Everyone sees the whole company; spaces keep each team's work
 				together.
 			</p>
 			<div
-				class="mt-6 flex flex-col gap-2"
+				class="mt-8 flex flex-col gap-2"
 				role="radiogroup"
 				aria-label="How is your work organised?"
 			>
@@ -627,7 +628,7 @@
 						aria-checked={structure === s.key}
 						tabindex={i === activeStructureIndex ? 0 : -1}
 						disabled={busy || (organised && structure !== s.key)}
-						class="flex w-full items-start gap-3 rounded-container border-tile px-4 py-3 text-left disabled:opacity-50 {structure ===
+						class="flex w-full items-start gap-3.5 rounded-container border-tile px-5 py-4 text-left sm:items-center disabled:opacity-50 {structure ===
 						s.key
 							? 'border-brand bg-selected'
 							: 'border-hairline hover:border-border-strong'}"
@@ -636,26 +637,26 @@
 						data-testid="structure-{s.key}"
 					>
 						<span
-							class="mt-0.5 inline-flex size-4 shrink-0 items-center justify-center rounded-full border-tile {structure ===
+							class="mt-1 inline-flex size-4.5 shrink-0 items-center justify-center rounded-full border-tile sm:mt-0 {structure ===
 							s.key
 								? 'border-brand'
 								: 'border-border-strong'}"
 							aria-hidden="true"
 						>
-							{#if structure === s.key}<span class="size-2 rounded-full bg-brand"></span>{/if}
+							{#if structure === s.key}<span class="size-2.5 rounded-full bg-brand"></span>{/if}
 						</span>
 						<!-- One column for names, one for examples; on a phone the example sits under its name. -->
 						<span class="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-row sm:gap-3">
-							<span class="font-semibold sm:w-44 sm:shrink-0">{s.name}</span>
-							<span class="min-w-0 flex-1 text-support text-muted sm:pt-px">{s.line}</span>
+							<span class="text-comfort font-semibold sm:w-56 sm:shrink-0">{s.name}</span>
+							<span class="min-w-0 flex-1 text-body text-muted">{s.line}</span>
 						</span>
 					</button>
 				{/each}
 			</div>
-			{#if organised}<p class="mt-3 text-support text-secondary" data-testid="structure-set">
+			{#if organised}<p class="mt-3 text-body text-secondary" data-testid="structure-set">
 					Your spaces are set up this way. Add more in the next step, or later from any space.
 				</p>{/if}
-			{#if error}<p class="mt-3 text-support text-failed-text" role="alert">{error}</p>{/if}
+			{#if error}<p class="mt-3 text-body text-failed-text" role="alert">{error}</p>{/if}
 			{@render actions(
 				() => void next4(),
 				structure ? 'Next' : 'Choose one',
@@ -663,23 +664,23 @@
 				!structure || busy
 			)}
 		{:else if page === 5}
-			<h1 bind:this={headingEl} tabindex="-1" class="flex min-h-two-lines items-end page-heading">
+			<h1 bind:this={headingEl} tabindex="-1" class="flex min-h-two-lines items-end setup-heading">
 				{organised ? 'Your spaces.' : "Here's a starting point."}
 			</h1>
-			<p class="mt-2.5 text-secondary">
+			<p class="mt-3 text-intro text-secondary">
 				{organised
 					? 'These exist already. What you add here is created; rename or remove them later from any space.'
 					: 'Rename, nest or remove anything later. Spaces can sit inside each other.'}
 			</p>
 			{#if organised}
-				<div class="mt-6 flex flex-col gap-5" data-testid="existing-spaces">
+				<div class="mt-8 flex flex-col gap-5" data-testid="existing-spaces">
 					{#each existing as d (d.id)}
 						<div>
-							<div class="text-support font-medium text-secondary">{d.label}</div>
+							<div class="text-body font-medium text-secondary">{d.label}</div>
 							<div class="mt-2 flex flex-wrap gap-2">
 								{#each d.values as v (v)}
 									<span
-										class="inline-flex h-8 items-center rounded-full border border-hairline px-3 text-support"
+										class="inline-flex h-10 items-center rounded-full border border-hairline px-3 text-body"
 										data-testid="chip"
 									>
 										{v}
@@ -687,7 +688,7 @@
 								{/each}
 								{#each added[d.id] ?? [] as v (v)}
 									<span
-										class="inline-flex h-8 items-center gap-1 rounded-full border border-brand bg-selected pr-1.5 pl-3 text-support"
+										class="inline-flex h-10 items-center gap-1 rounded-full border border-brand bg-selected pr-1.5 pl-3 text-body"
 										data-testid="chip-new"
 									>
 										{v}
@@ -709,7 +710,7 @@
 									}}
 								>
 									<input
-										class="h-8 w-30 rounded-full border border-dashed border-border-strong px-3 text-support placeholder:text-secondary focus:border-border-focus"
+										class="h-10 w-36 rounded-full border border-dashed border-border-strong px-3 text-body placeholder:text-secondary focus:border-border-focus"
 										placeholder="+ Add"
 										aria-label="Add to {d.label}"
 										bind:value={adding[d.id]}
@@ -720,16 +721,16 @@
 						</div>
 					{/each}
 				</div>
-				{#if error}<p class="mt-3 text-support text-failed-text" role="alert">{error}</p>{/if}
+				{#if error}<p class="mt-3 text-body text-failed-text" role="alert">{error}</p>{/if}
 			{:else if suggestion}
-				<div class="mt-6 flex flex-col gap-5">
+				<div class="mt-8 flex flex-col gap-5">
 					{#each suggestion.dimensions as d, di (d.key)}
 						<div data-testid="dimension-{d.key}">
-							<div class="text-support font-medium text-secondary">{d.label}</div>
+							<div class="text-body font-medium text-secondary">{d.label}</div>
 							<div class="mt-2 flex flex-wrap gap-2">
 								{#each d.values as v (v)}
 									<span
-										class="inline-flex h-8 items-center gap-1 rounded-full border border-hairline pr-1.5 pl-3 text-support"
+										class="inline-flex h-10 items-center gap-1 rounded-full border border-hairline pr-1.5 pl-3 text-body"
 										data-testid="chip"
 									>
 										{v}
@@ -751,7 +752,7 @@
 									}}
 								>
 									<input
-										class="h-8 w-30 rounded-full border border-dashed border-border-strong px-3 text-support placeholder:text-secondary focus:border-border-focus"
+										class="h-10 w-36 rounded-full border border-dashed border-border-strong px-3 text-body placeholder:text-secondary focus:border-border-focus"
 										placeholder="+ Add"
 										aria-label="Add to {d.label}"
 										bind:value={adding[d.key]}
@@ -762,10 +763,10 @@
 						</div>
 					{/each}
 				</div>
-				{#if crossNote}<p class="mt-4 text-support text-secondary" data-testid="suggestion-note">
+				{#if crossNote}<p class="mt-4 text-body text-secondary" data-testid="suggestion-note">
 						{crossNote}
 					</p>{/if}
-				{#if error}<p class="mt-3 text-support text-failed-text" role="alert">{error}</p>{/if}
+				{#if error}<p class="mt-3 text-body text-failed-text" role="alert">{error}</p>{/if}
 			{/if}
 			{#if organised}
 				{@render actions(
@@ -783,30 +784,30 @@
 				)}
 			{/if}
 		{:else if page === 6}
-			<h1 bind:this={headingEl} tabindex="-1" class="flex min-h-two-lines items-end page-heading">
+			<h1 bind:this={headingEl} tabindex="-1" class="flex min-h-two-lines items-end setup-heading">
 				Invite your team.
 			</h1>
-			<p class="mt-2.5 text-secondary">
+			<p class="mt-3 text-intro text-secondary">
 				Each one gets a link that works for 7 days, for the email it was sent to.
 			</p>
-			<div class="mt-6 flex flex-col gap-3 rounded-container border border-hairline p-4">
+			<div class="mt-8 flex flex-col gap-3 rounded-container border border-hairline p-4">
 				<label class="flex flex-col gap-1.5">
-					<span class="text-support font-medium">Email addresses</span>
+					<span class="text-body font-medium">Email addresses</span>
 					<textarea
 						rows={2}
-						class="min-h-16 rounded-control border border-hairline px-3 py-2 text-body focus:border-border-focus"
+						class="min-h-16 rounded-container border border-hairline px-3.5 py-2.5 text-comfort focus:border-border-focus"
 						placeholder="name@company.com, another@company.com"
 						bind:value={inviteEmails}
 						data-testid="setup-invite-emails"></textarea>
-					<span class="text-meta text-muted">
+					<span class="text-support text-muted">
 						Separate them with commas, spaces or new lines.
 					</span>
 				</label>
 				<div class="flex flex-wrap items-end gap-3">
 					<label class="flex flex-col gap-1.5">
-						<span class="text-support font-medium">Role</span>
+						<span class="text-body font-medium">Role</span>
 						<select
-							class="h-9 rounded-control border border-hairline bg-white px-2.5 text-body"
+							class="h-11 rounded-container border border-hairline bg-white px-2.5 text-comfort"
 							bind:value={inviteRole}
 							data-testid="setup-invite-role"
 						>
@@ -815,9 +816,9 @@
 					</label>
 					{#if showWorksIn}
 						<label class="flex flex-col gap-1.5">
-							<span class="text-support font-medium">Works in</span>
+							<span class="text-body font-medium">Works in</span>
 							<select
-								class="h-9 rounded-control border border-hairline bg-white px-2.5 text-body"
+								class="h-11 rounded-container border border-hairline bg-white px-2.5 text-comfort"
 								bind:value={inviteSpaceId}
 								data-testid="setup-invite-space"
 							>
@@ -830,6 +831,7 @@
 					{/if}
 					<!-- As tall as the selects beside it; the full width on a phone. -->
 					<Button
+						size="lg"
 						class="h-9 max-sm:w-full"
 						variant="secondary"
 						disabled={parsedEmails.length === 0 || busy}
@@ -839,39 +841,39 @@
 						{parsedEmails.length > 1 ? `Add ${parsedEmails.length}` : 'Add'}
 					</Button>
 				</div>
-				<p class="text-support text-muted" data-testid="setup-invite-role-help">
+				<p class="text-body text-muted" data-testid="setup-invite-role-help">
 					{INVITE_ROLES.find((r) => r.id === inviteRole)?.help}
 				</p>
 				{#if inviteErrors.length > 0}
-					<div class="flex flex-col gap-1 text-support text-failed-text" role="alert">
+					<div class="flex flex-col gap-1 text-body text-failed-text" role="alert">
 						{#each inviteErrors as msg (msg)}
 							<p>{msg}</p>
 						{/each}
 					</div>
 				{/if}
-				{#if error}<p class="text-support text-failed-text" role="alert">{error}</p>{/if}
+				{#if error}<p class="text-body text-failed-text" role="alert">{error}</p>{/if}
 			</div>
 
 			{#if invitations.length > 0}
 				<div class="mt-6" data-testid="ready-to-send">
-					<h2 class="text-micro font-semibold tracking-eyebrow text-muted uppercase">
+					<h2 class="text-support font-semibold tracking-eyebrow text-muted uppercase">
 						INVITATIONS · {invitations.length}
 					</h2>
 					<ul class="mt-2 rounded-container border border-hairline">
 						{#each invitations as inv (inv.id)}
 							<li
-								class="flex items-center gap-3 border-t border-row px-3.5 py-2.5 text-support first:border-t-0"
+								class="flex items-center gap-3 border-t border-row px-3.5 py-2.5 text-body first:border-t-0"
 								data-testid="setup-invite-row"
 							>
 								<span
-									class="inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-row-2 text-micro font-semibold text-secondary"
+									class="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-row-2 text-support font-semibold text-secondary"
 									aria-hidden="true"
 								>
 									{inviteInitials(null, inv.email)}
 								</span>
 								<span class="flex min-w-0 flex-1 flex-col">
 									<span class="truncate font-medium" title={inv.email}>{inv.email}</span>
-									<span class="text-meta text-muted" data-testid="setup-invite-status">
+									<span class="text-support text-muted" data-testid="setup-invite-status">
 										{structure === 'clean'
 											? roleName(inv.role)
 											: `${roleName(inv.role)} · ${inviteSpaceLabel(inv.spaceId ?? null)}`}
@@ -879,12 +881,14 @@
 									</span>
 								</span>
 								{#if inv.link}<Button
+										size="lg"
 										variant="text"
 										onclick={() => void copyInvite(inv)}
 										testid="setup-copy-link"
 									>
 										{copiedInvite === inv.id ? 'Copied' : 'Copy link'}
 									</Button>{:else}<Button
+										size="lg"
 										variant="text"
 										disabled={busy}
 										onclick={() => void newInviteLink(inv)}
@@ -904,7 +908,7 @@
 						{/each}
 					</ul>
 					{#if unsent}<p
-							class="mt-3 rounded-control border border-waiting-border bg-waiting-surface px-3 py-2 text-support text-waiting-text"
+							class="mt-3 rounded-control border border-waiting-border bg-waiting-surface px-3 py-2 text-body text-waiting-text"
 							role="status"
 							data-testid="setup-unsent"
 						>
@@ -915,7 +919,7 @@
 				</div>
 			{/if}
 
-			<p class="mt-4 text-support text-muted" data-testid="setup-invite-note">
+			<p class="mt-4 text-body text-muted" data-testid="setup-invite-note">
 				{#if structure === 'clean'}
 					Everyone sees the whole company.
 				{:else}
@@ -926,6 +930,7 @@
 
 			<div class="sticky bottom-0 -mx-6 mt-8 flex items-center gap-2 bg-white px-6 py-4">
 				<Button
+					size="lg"
 					variant="primary"
 					disabled={invitations.length === 0 || busy}
 					onclick={() => go(7)}
@@ -933,10 +938,17 @@
 				>
 					{invitations.length === 0 ? 'Add someone first' : 'Next'}
 				</Button>
-				<Button variant="text" onclick={() => void later6()} disabled={busy} testid="setup-later">
+				<Button
+					size="lg"
+					variant="text"
+					onclick={() => void later6()}
+					disabled={busy}
+					testid="setup-later"
+				>
 					Later
 				</Button>
 				<Button
+					size="lg"
 					variant="text"
 					onclick={() => go(structure === 'clean' ? 4 : 5)}
 					testid="setup-back"
@@ -945,19 +957,19 @@
 				</Button>
 			</div>
 		{:else}
-			<h1 bind:this={headingEl} tabindex="-1" class="flex min-h-two-lines items-end page-heading">
+			<h1 bind:this={headingEl} tabindex="-1" class="flex min-h-two-lines items-end setup-heading">
 				Connect your AI tools.
 			</h1>
-			<p class="mt-2.5 text-secondary">
+			<p class="mt-3 text-intro text-secondary">
 				Optional. Runtara supports MCP: build, run and check workflows by asking your assistant.
 			</p>
 			{#if !enabled('mcp')}
-				<p class="mt-6 text-support text-secondary" data-testid="mcp-disabled">
+				<p class="mt-8 text-body text-secondary" data-testid="mcp-disabled">
 					MCP is not enabled for this workspace.
 				</p>
 			{:else}
 				<div
-					class="mt-6 grid grid-cols-1 gap-2 sm:grid-cols-2"
+					class="mt-8 grid grid-cols-1 gap-2 sm:grid-cols-2"
 					role="radiogroup"
 					aria-label="AI tool"
 				>
@@ -979,8 +991,8 @@
 					{/each}
 				</div>
 				{#if tool && tool.tool}
-					<div class="mt-6 rounded-container border border-hairline p-4" data-testid="connect-how">
-						<p class="text-support text-secondary">{connectHow(tool.tool)}</p>
+					<div class="mt-8 rounded-container border border-hairline p-4" data-testid="connect-how">
+						<p class="text-body text-secondary">{connectHow(tool.tool)}</p>
 						<div class="mt-3 flex items-center gap-2">
 							<code
 								class="flex-1 truncate rounded-control bg-tint px-3 py-2 mono"
@@ -988,22 +1000,24 @@
 							>
 								{tool.mcpAddress}
 							</code>
-							<Button onclick={() => copy(tool!.mcpAddress)}>{copied ? 'Copied' : 'Copy'}</Button>
+							<Button size="lg" onclick={() => copy(tool!.mcpAddress)}>
+								{copied ? 'Copied' : 'Copy'}
+							</Button>
 						</div>
-						<p class="mt-3 text-support text-muted">
+						<p class="mt-3 text-body text-muted">
 							It asks you to sign in to Runtara once. Your AI tool never sees your app keys.
 						</p>
 					</div>
 				{/if}
 			{/if}
-			{#if error}<p class="mt-3 text-support text-failed-text" role="alert">{error}</p>{/if}
+			{#if error}<p class="mt-3 text-body text-failed-text" role="alert">{error}</p>{/if}
 			<!-- Finishing never waits for the tool; whether it has called yet rides in the action bar. -->
 			<div
 				class="sticky bottom-0 -mx-6 mt-8 flex flex-wrap items-center gap-x-2 gap-y-3 border-t border-row bg-white px-6 py-4"
 			>
 				{#if enabled('mcp') && tool?.tool}
 					<p
-						class="flex w-full items-center gap-2 text-support sm:w-auto sm:flex-1"
+						class="flex w-full items-center gap-2 text-body sm:w-auto sm:flex-1"
 						role="status"
 						data-testid="tool-status"
 					>
@@ -1016,13 +1030,13 @@
 						{/if}
 					</p>
 				{/if}
-				<Button variant="primary" onclick={finish} disabled={busy} testid="setup-primary">
+				<Button size="lg" variant="primary" onclick={finish} disabled={busy} testid="setup-primary">
 					{back ? 'Done' : 'Finish setup'}
 				</Button>
 				{#if !back}
-					<Button variant="text" onclick={() => go(6)} testid="setup-back">Back</Button>
+					<Button size="lg" variant="text" onclick={() => go(6)} testid="setup-back">Back</Button>
 				{:else}
-					<Button variant="text" href={back}>Back</Button>
+					<Button size="lg" variant="text" href={back}>Back</Button>
 				{/if}
 			</div>
 		{/if}
@@ -1037,10 +1051,17 @@
 )}
 	<div class="sticky bottom-0 -mx-6 mt-8 flex items-center gap-2 bg-white px-6 py-4">
 		{#if primary}
-			<Button variant="primary" onclick={primary} {disabled} testid="setup-primary">{label}</Button>
+			<Button size="lg" variant="primary" onclick={primary} {disabled} testid="setup-primary">
+				{label}
+			</Button>
 		{/if}
 		{#if withBack}
-			<Button variant="text" onclick={() => go((page - 1) as SetupPage)} testid="setup-back">
+			<Button
+				size="lg"
+				variant="text"
+				onclick={() => go((page - 1) as SetupPage)}
+				testid="setup-back"
+			>
 				Back
 			</Button>
 		{/if}
