@@ -15,12 +15,7 @@ export type TileIcon = Component | BrandMark;
 
 export const AREAS: { key: HelpArea; name: string; line: string; icon: TileIcon }[] = [
 	{ key: 'orders', name: 'Order handling', line: 'Route and release orders.', icon: Package },
-	{
-		key: 'documents',
-		name: 'Document processing',
-		line: 'Read invoices and forms.',
-		icon: FileText
-	},
+	{ key: 'documents', name: 'Documents', line: 'Read invoices and forms.', icon: FileText },
 	{
 		key: 'reconciliation',
 		name: 'Reconciliation',
@@ -67,7 +62,7 @@ export const TOOLS: { key: AiTool; name: string; maker: string; icon: TileIcon }
 	{
 		key: 'other',
 		name: 'Other',
-		maker: 'Any app that supports MCP',
+		maker: 'Any MCP app',
 		icon: mark(siModelcontextprotocol)
 	}
 ];

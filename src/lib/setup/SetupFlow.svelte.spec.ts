@@ -193,7 +193,7 @@ describe('SetupFlow (onboarding)', () => {
 			.toBeVisible();
 		await screen.getByTestId('setup-back').click();
 		await expect
-			.element(screen.getByRole('heading', { level: 1, name: /proactive workforce assistant/ }))
+			.element(screen.getByRole('heading', { level: 1, name: 'What should Runtara help with?' }))
 			.toBeVisible();
 		await screen.unmount();
 	});

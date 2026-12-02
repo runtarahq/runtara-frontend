@@ -522,18 +522,19 @@
 		<span class="size-5.5"></span>
 	</header>
 
-	<main class="mx-auto max-w-145 px-6 pt-12 pb-10" data-testid="setup-page" data-page={page}>
+	<main class="mx-auto max-w-160 px-6 pt-12 pb-10" data-testid="setup-page" data-page={page}>
 		{#if page === 1}
 			<h1 bind:this={headingEl} tabindex="-1" class="flex min-h-two-lines items-end page-heading">
-				Runtara is your proactive workforce assistant.
+				What should Runtara help with?
 			</h1>
-			<p class="mt-2.5 text-secondary">What would you like help with?</p>
-			<div class="mt-6 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+			<p class="mt-2.5 text-secondary">Pick any. You'll see starters for these first.</p>
+			<div class="mt-6 grid grid-cols-1 gap-2 sm:grid-cols-2">
 				{#each AREAS as a (a.key)}
 					<Tile
 						icon={a.icon}
 						name={a.name}
 						line={a.line}
+						row
 						selectable
 						selected={areas.includes(a.key)}
 						onclick={() => toggle(a.key)}
@@ -827,7 +828,9 @@
 							</select>
 						</label>
 					{/if}
+					<!-- As tall as the selects beside it; the full width on a phone. -->
 					<Button
+						class="h-9 max-sm:w-full"
 						variant="secondary"
 						disabled={parsedEmails.length === 0 || busy}
 						onclick={() => void addInvites()}
@@ -954,7 +957,7 @@
 				</p>
 			{:else}
 				<div
-					class="mt-6 grid grid-cols-2 gap-2.5 sm:grid-cols-3"
+					class="mt-6 grid grid-cols-1 gap-2 sm:grid-cols-2"
 					role="radiogroup"
 					aria-label="AI tool"
 				>
@@ -964,6 +967,7 @@
 							icon={t.icon}
 							name={t.name}
 							line={t.maker}
+							row
 							selectable
 							radio
 							selected={pickedTool === t.key}
