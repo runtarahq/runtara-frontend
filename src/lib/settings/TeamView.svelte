@@ -295,7 +295,9 @@
 							</select>
 						</label>
 					{/if}
+					<!-- As tall as the selects beside it; the full width on a phone. -->
 					<Button
+						class="h-9 max-sm:w-full"
 						variant="primary"
 						type="submit"
 						disabled={!valid.length || sending}

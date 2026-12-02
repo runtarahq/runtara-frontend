@@ -17,7 +17,7 @@ test.describe('Baseline', () => {
 		// Page 1: what Runtara is, and what they want help with.
 		await waitForRouteReady(page, page.getByTestId('area-documents'));
 		await expect(
-			page.getByRole('heading', { name: 'Runtara is your proactive workforce assistant.' })
+			page.getByRole('heading', { name: 'What should Runtara help with?' })
 		).toBeVisible();
 		await page.getByTestId('area-documents').click();
 		await page.getByTestId('area-other').click();

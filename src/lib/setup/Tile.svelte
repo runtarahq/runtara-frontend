@@ -14,7 +14,8 @@
 		tabindex,
 		buttonEl = $bindable<HTMLButtonElement | undefined>(undefined),
 		testid,
-		radio = false
+		radio = false,
+		row = false
 	}: {
 		icon: TileIcon;
 		name: string;
@@ -27,6 +28,8 @@
 		buttonEl?: HTMLButtonElement | undefined;
 		testid?: string;
 		radio?: boolean;
+		/** A one-line row: icon, name and line side by side, check at the end. */
+		row?: boolean;
 	} = $props();
 
 	// A mark much wider than tall fills the box's width instead of shrinking to its height.
@@ -36,40 +39,59 @@
 	};
 </script>
 
+{#snippet mark()}
+	<span
+		class="inline-flex size-8 shrink-0 items-center justify-center rounded-control bg-row-2 text-secondary"
+		aria-hidden="true"
+	>
+		{#if typeof icon === 'object' && 'path' in icon}
+			<svg
+				viewBox={icon.viewBox}
+				class={wide(icon.viewBox) ? 'h-auto w-6' : 'size-4.5'}
+				fill={icon.hex}
+				role="img"
+				aria-label={icon.title}
+			>
+				<path d={icon.path} />
+			</svg>
+		{:else}
+			{@const Icon = icon}
+			<Icon class="size-4.5" strokeWidth={1.75} />
+		{/if}
+	</span>
+{/snippet}
+
+{#snippet check()}
+	<span
+		class="inline-flex size-4.5 shrink-0 items-center justify-center rounded-full text-micro {selectable
+			? selected
+				? 'bg-brand text-white'
+				: 'border-tile border-border-strong'
+			: ''}"
+		aria-hidden="true"
+	>
+		{selected ? '✓' : ''}
+	</span>
+{/snippet}
+
 {#snippet body()}
-	<div class="flex items-start justify-between">
-		<span
-			class="inline-flex size-8 items-center justify-center rounded-control bg-row-2 text-secondary"
-			aria-hidden="true"
-		>
-			{#if typeof icon === 'object' && 'path' in icon}
-				<svg
-					viewBox={icon.viewBox}
-					class={wide(icon.viewBox) ? 'h-auto w-6' : 'size-4.5'}
-					fill={icon.hex}
-					role="img"
-					aria-label={icon.title}
-				>
-					<path d={icon.path} />
-				</svg>
-			{:else}
-				{@const Icon = icon}
-				<Icon class="size-4.5" strokeWidth={1.75} />
-			{/if}
-		</span>
-		<span
-			class="inline-flex size-4.5 items-center justify-center rounded-full text-micro {selectable
-				? selected
-					? 'bg-brand text-white'
-					: 'border-tile border-border-strong'
-				: ''}"
-			aria-hidden="true"
-		>
-			{selected ? '✓' : ''}
-		</span>
-	</div>
-	<div class="mt-3 text-body font-semibold">{name}</div>
-	<div class="mt-0.5 text-support text-muted">{line}</div>
+	{#if row}
+		<div class="flex items-center gap-3">
+			{@render mark()}
+			<span class="flex min-w-0 flex-1 flex-col">
+				<span class="text-body font-semibold">{name}</span>
+				<span class="text-support text-muted">{line}</span>
+			</span>
+			{@render check()}
+		</div>
+	{:else}
+		<div class="flex items-start justify-between">
+			{@render mark()}
+			{@render check()}
+		</div>
+		<div class="mt-3 text-body font-semibold">{name}</div>
+		<div class="mt-0.5 text-support text-muted">{line}</div>
+	{/if}
 {/snippet}
 
 {#if selectable}
@@ -79,7 +101,9 @@
 		role={radio ? 'radio' : 'checkbox'}
 		aria-checked={selected}
 		{tabindex}
-		class="flex flex-col justify-start rounded-container border-tile p-4 text-left transition-colors {selected
+		class="flex flex-col justify-start rounded-container border-tile text-left transition-colors {row
+			? 'px-3.5 py-3'
+			: 'p-4'} {selected
 			? 'border-brand bg-selected'
 			: 'border-hairline hover:border-border-strong'}"
 		{onclick}
