@@ -25,11 +25,6 @@ test.describe('Baseline', () => {
 		await page.getByTestId('something-else').fill("Chase customers who haven't paid after 30 days");
 		await page.getByTestId('setup-primary').click();
 
-		// Page 2: what you can count on.
-		await expect(page.getByRole('heading', { name: 'What you can count on.' })).toBeVisible();
-		await expect(page.getByText('Workflows ask a person when a decision is needed.')).toBeVisible();
-		await page.getByRole('button', { name: 'Set up your workspace' }).click();
-
 		// Page 3: company name and description.
 		await expect(page.getByRole('heading', { name: 'Tell us about your company.' })).toBeVisible();
 		await expect(page.getByText('What does your company do?')).toBeVisible();
@@ -43,7 +38,8 @@ test.describe('Baseline', () => {
 		// Page 4 → 5: by team, then edit the suggestion.
 		await expect(page.getByRole('heading', { name: 'How is your work organised?' })).toBeVisible();
 		await page.getByTestId('structure-team').click();
-		await expect(page.getByRole('heading', { name: "Here's a starting point" })).toBeVisible();
+		await page.getByTestId('setup-primary').click();
+		await expect(page.getByRole('heading', { name: "Here's a starting point." })).toBeVisible();
 		await expect(page.getByTestId('chip')).toHaveText([
 			/^Marketing/,
 			/^Sales/,
@@ -63,31 +59,22 @@ test.describe('Baseline', () => {
 		await page.getByTestId('setup-invite-space').selectOption({ label: 'Finance' });
 		await expect(page.getByTestId('setup-invite-add')).toHaveText('Add 2');
 		await page.getByTestId('setup-invite-add').click();
-		await expect(page.getByTestId('ready-to-send')).toContainText('SENT · 2');
+		await expect(page.getByTestId('ready-to-send')).toContainText('INVITATIONS · 2');
 		await expect(page.getByTestId('setup-invite-row')).toHaveCount(2);
 		await expect(page.getByTestId('setup-invite-row').first()).toContainText('Member · Finance');
 		await expect(page.getByTestId('setup-primary')).toHaveText('Next');
 		await page.getByTestId('setup-primary').click();
 
 		// Page 7: the AI tool and deferred invite banner.
-		await expect(
-			page.getByRole('heading', { name: 'Connect your favourite AI tool.' })
-		).toBeVisible();
-		await expect(page.getByTestId('setup-primary')).toHaveText('Pick a tool');
-		await expect(page.getByTestId('setup-primary')).toBeDisabled();
+		await expect(page.getByRole('heading', { name: 'Connect your AI tools.' })).toBeVisible();
+		await expect(page.getByTestId('setup-primary')).toHaveText('Finish setup');
+		await expect(page.getByTestId('setup-primary')).toBeEnabled();
 		await page.getByTestId('tool-claude').click();
-		await expect(page.getByTestId('tool-status')).toHaveText(
-			'Waiting for the first request from Claude…'
-		);
+		await expect(page.getByTestId('tool-status')).toHaveText('Waiting for Claude…');
 		await expect(page.getByTestId('mcp-address')).toHaveText('https://acme.runtara.com/mcp');
-		await expect(page.getByTestId('setup-primary')).toHaveText("I've connected Claude");
-		await expect(page.getByTestId('setup-primary')).toBeDisabled();
 		await expect.poll(() => topicsHeld(page)).toContain('onboarding:ai-tool');
 		await sim(page, 'mcpRequest');
-		await expect(page.getByTestId('tool-status')).toHaveText(
-			'Claude is connected. Its first request just arrived.'
-		);
-		await expect(page.getByTestId('setup-primary')).toBeEnabled();
+		await expect(page.getByTestId('tool-status')).toHaveText('Claude is connected.');
 		await expect.poll(() => topicsHeld(page)).not.toContain('onboarding:ai-tool');
 		await page.getByTestId('setup-primary').click();
 
@@ -154,10 +141,10 @@ test.describe('Baseline', () => {
 	}) => {
 		await open(page, '/welcome', 'fresh');
 		await page.getByTestId('setup-primary').click();
-		await page.getByRole('button', { name: 'Set up your workspace' }).click();
 		await page.getByTestId('company-name').fill('Nordic Clean');
 		await page.getByTestId('setup-primary').click();
 		await page.getByTestId('structure-clean').click();
+		await page.getByTestId('setup-primary').click();
 
 		// Page 5 is skipped; Page 6 opens directly without Works in.
 		await expect(page.getByRole('heading', { name: 'Invite your team.' })).toBeVisible();
@@ -167,10 +154,8 @@ test.describe('Baseline', () => {
 		);
 		await page.getByTestId('setup-later').click();
 
-		await expect(
-			page.getByRole('heading', { name: 'Connect your favourite AI tool.' })
-		).toBeVisible();
-		await page.getByTestId('setup-later').click();
+		await expect(page.getByRole('heading', { name: 'Connect your AI tools.' })).toBeVisible();
+		await page.getByTestId('setup-primary').click();
 
 		await expect(page).toHaveURL('/');
 		await expect(page.getByTestId('space-heading')).toHaveText('Nordic Clean');
@@ -180,17 +165,16 @@ test.describe('Baseline', () => {
 		await expect(page.getByText('No workflows in Nordic Clean yet.')).toBeVisible();
 	});
 
-	test('layout geometry: 7 progress bars, 2-line heading reservation, and sticky mobile actions', async ({
+	test('layout geometry: 5 named stages, 2-line heading reservation, and sticky mobile actions', async ({
 		page
 	}) => {
 		await open(page, '/welcome', 'fresh');
 		const bar = page.getByRole('progressbar', { name: 'Setup' });
 		await waitForRouteReady(page, bar);
-		await expect(bar).toHaveAttribute('aria-valuemax', '7');
-		await expect(bar.locator('span')).toHaveCount(7);
+		await expect(bar).toHaveAttribute('aria-valuemax', '5');
+		await expect(bar.getByTestId('setup-stage')).toHaveCount(5);
 
 		const measureContentY = async (expectedPage: number) => {
-			await expect(bar).toHaveAttribute('aria-valuenow', String(expectedPage));
 			await expect(page.getByTestId('setup-page')).toHaveAttribute(
 				'data-page',
 				String(expectedPage)
@@ -203,10 +187,6 @@ test.describe('Baseline', () => {
 		const y1 = await measureContentY(1);
 		await page.getByTestId('setup-primary').click();
 
-		const y2 = await measureContentY(2);
-		expect(Math.abs(y2 - y1)).toBeLessThanOrEqual(1.5);
-		await page.getByTestId('setup-primary').click();
-
 		const y3 = await measureContentY(3);
 		expect(Math.abs(y3 - y1)).toBeLessThanOrEqual(1.5);
 		await page.getByTestId('company-name').fill('Acme');
@@ -215,6 +195,7 @@ test.describe('Baseline', () => {
 		const y4 = await measureContentY(4);
 		expect(Math.abs(y4 - y1)).toBeLessThanOrEqual(1.5);
 		await page.getByTestId('structure-team').click();
+		await page.getByTestId('setup-primary').click();
 
 		const y5 = await measureContentY(5);
 		expect(Math.abs(y5 - y1)).toBeLessThanOrEqual(1.5);
@@ -251,11 +232,11 @@ test.describe('Baseline', () => {
 		await open(page, '/welcome', 'fresh');
 		await page.getByTestId('area-orders').click();
 		await page.getByTestId('setup-primary').click();
-		await page.getByTestId('setup-primary').click();
 		await page.getByTestId('company-name').fill('Velo GmbH');
 		await page.getByTestId('company-description').fill('B2B cycles.');
 		await page.getByTestId('setup-primary').click();
 		await page.getByTestId('structure-team_region').click();
+		await page.getByTestId('setup-primary').click();
 		await expect(page.getByTestId('suggestion-note')).toHaveText(
 			'You can look at Marketing in DACH, or all of DACH.'
 		);
@@ -272,8 +253,10 @@ test.describe('Baseline', () => {
 		await expect(page.getByTestId('setup-page')).toHaveAttribute('data-page', '6');
 		await expect(page.getByTestId('ready-to-send')).toContainText('ops@velo.example');
 
+		// Back on 5 once the spaces exist: they are shown, and only additions are made.
 		await page.getByTestId('setup-back').click();
 		await expect(page.getByTestId('setup-page')).toHaveAttribute('data-page', '5');
+		await expect(page.getByRole('heading', { name: 'Your spaces.' })).toBeVisible();
 
 		await page.getByTestId('setup-back').click();
 		await expect(page.getByTestId('setup-page')).toHaveAttribute('data-page', '4');
@@ -282,9 +265,6 @@ test.describe('Baseline', () => {
 		await expect(page.getByTestId('setup-page')).toHaveAttribute('data-page', '3');
 		await expect(page.getByTestId('company-name')).toHaveValue('Velo GmbH');
 		await expect(page.getByTestId('company-description')).toHaveValue('B2B cycles.');
-
-		await page.getByTestId('setup-back').click();
-		await expect(page.getByTestId('setup-page')).toHaveAttribute('data-page', '2');
 
 		await page.getByTestId('setup-back').click();
 		await expect(page.getByTestId('setup-page')).toHaveAttribute('data-page', '1');
@@ -298,6 +278,7 @@ test.describe('Baseline', () => {
 		await page.getByTestId('company-name').fill('Acme');
 		await page.getByTestId('setup-primary').click();
 		await page.getByTestId('structure-team').click();
+		await page.getByTestId('setup-primary').click();
 		await page.getByRole('button', { name: 'Looks right' }).click();
 		await expect(page.getByTestId('setup-page')).toHaveAttribute('data-page', '6');
 
@@ -306,7 +287,7 @@ test.describe('Baseline', () => {
 		await page.getByTestId('setup-invite-space').selectOption({ label: 'Operations' });
 		await expect(page.getByTestId('setup-invite-add')).toHaveText('Add 2');
 		await page.getByTestId('setup-invite-add').click();
-		await expect(page.getByTestId('ready-to-send')).toContainText('SENT · 2');
+		await expect(page.getByTestId('ready-to-send')).toContainText('INVITATIONS · 2');
 
 		await page.getByTestId('setup-invite-emails').fill('c@acme.example');
 		await page.getByTestId('setup-invite-role').selectOption('admin');
@@ -314,7 +295,7 @@ test.describe('Baseline', () => {
 		await expect(page.getByTestId('setup-invite-add')).toHaveText('Add');
 		await page.getByTestId('setup-invite-add').click();
 
-		await expect(page.getByTestId('ready-to-send')).toContainText('SENT · 3');
+		await expect(page.getByTestId('ready-to-send')).toContainText('INVITATIONS · 3');
 		await expect(page.getByTestId('setup-invite-row')).toHaveCount(3);
 		await expect(
 			page.getByTestId('setup-invite-row').filter({ hasText: 'a@acme.example' })
@@ -324,7 +305,7 @@ test.describe('Baseline', () => {
 		).toContainText('Admin · Whole company');
 
 		await page.getByRole('button', { name: 'Withdraw the invitation to b@acme.example' }).click();
-		await expect(page.getByTestId('ready-to-send')).toContainText('SENT · 2');
+		await expect(page.getByTestId('ready-to-send')).toContainText('INVITATIONS · 2');
 		await expect(page.getByTestId('setup-primary')).toHaveText('Next');
 	});
 
@@ -342,12 +323,13 @@ test.describe('Baseline', () => {
 		await page.getByTestId('company-name').fill('Nordic Gear');
 		await page.getByTestId('setup-primary').click();
 		await page.getByTestId('structure-team').click();
+		await page.getByTestId('setup-primary').click();
 		await page.getByRole('button', { name: 'Looks right' }).click();
 		await page.getByTestId('setup-invite-emails').fill('mia@nordic.example');
 		await page.getByTestId('setup-invite-space').selectOption({ label: 'Finance' });
 		await page.getByTestId('setup-invite-add').click();
 		await page.getByTestId('setup-primary').click();
-		await page.getByTestId('setup-later').click();
+		await page.getByTestId('setup-primary').click();
 		await expect(page).toHaveURL('/');
 
 		await page.goto('/settings/members');
@@ -390,13 +372,12 @@ test.describe('Baseline', () => {
 		await page.getByTestId('company-name').fill('Acme');
 		await page.getByTestId('setup-primary').click();
 		await page.getByTestId('structure-team').click();
+		await page.getByTestId('setup-primary').click();
 		await expect(page.getByTestId('setup-page')).toHaveAttribute('data-page', '5');
 
 		await page.getByTestId('add-function').fill('marketing');
 		await page.getByTestId('add-function').press('Enter');
-		await expect(page.getByRole('alert')).toHaveText(
-			'There is already a space called marketing here.'
-		);
+		await expect(page.getByRole('alert')).toHaveText('Marketing is already here.');
 
 		for (const label of ['Marketing', 'Sales', 'Operations', 'Finance', 'Support']) {
 			await page.getByRole('button', { name: `Remove ${label}` }).click();
@@ -412,6 +393,7 @@ test.describe('Baseline', () => {
 		await page.getByTestId('company-name').fill('Acme');
 		await page.getByTestId('setup-primary').click();
 		await page.getByTestId('structure-team').click();
+		await page.getByTestId('setup-primary').click();
 		await page.getByRole('button', { name: 'Looks right' }).click();
 		await expect(page.getByTestId('setup-page')).toHaveAttribute('data-page', '6');
 
@@ -421,7 +403,7 @@ test.describe('Baseline', () => {
 		await page.getByTestId('setup-invite-emails').fill('bad-addr, mia@acme.test, mia@acme.test');
 		await page.getByTestId('setup-invite-add').click();
 
-		await expect(page.getByTestId('ready-to-send')).toContainText('SENT · 1');
+		await expect(page.getByTestId('ready-to-send')).toContainText('INVITATIONS · 1');
 		await expect(page.getByTestId('setup-invite-row')).toContainText('mia@acme.test');
 		await expect(page.getByRole('alert')).toContainText('bad-addr is not an email address.');
 		// The same address twice in one batch is one invitation, not a "duplicate" refusal.
@@ -433,10 +415,10 @@ test.describe('Baseline', () => {
 
 		await page.getByTestId('setup-back').click();
 		await expect(page.getByTestId('setup-page')).toHaveAttribute('data-page', '6');
-		await expect(page.getByTestId('ready-to-send')).toContainText('SENT · 1');
+		await expect(page.getByTestId('ready-to-send')).toContainText('INVITATIONS · 1');
 	});
 
-	test('Page 7 with !enabled(mcp) hides Pick a tool, shows disabled copy, keeps Later & Back, and sends invites', async ({
+	test('Page 7 with !enabled(mcp) shows disabled copy, still finishes, and sends invites', async ({
 		page
 	}) => {
 		await interceptApiStatus(
@@ -456,6 +438,7 @@ test.describe('Baseline', () => {
 		await page.getByTestId('company-name').fill('Acme');
 		await page.getByTestId('setup-primary').click();
 		await page.getByTestId('structure-clean').click();
+		await page.getByTestId('setup-primary').click();
 
 		await page.getByTestId('setup-invite-emails').fill('teammate@acme.example');
 		await page.getByTestId('setup-invite-add').click();
@@ -465,11 +448,11 @@ test.describe('Baseline', () => {
 		await expect(page.getByTestId('mcp-disabled')).toHaveText(
 			'MCP is not enabled for this workspace.'
 		);
-		await expect(page.getByTestId('setup-primary')).toHaveCount(0);
-		await expect(page.getByTestId('setup-later')).toBeEnabled();
+		await expect(page.getByTestId('setup-primary')).toHaveText('Finish setup');
+		await expect(page.getByTestId('setup-primary')).toBeEnabled();
 		await expect(page.getByTestId('setup-back')).toBeEnabled();
 
-		await page.getByTestId('setup-later').click();
+		await page.getByTestId('setup-primary').click();
 		await expect(page).toHaveURL('/');
 		await expect(page.getByTestId('gs-invite')).toHaveAttribute('data-state', 'done');
 		await expect(page.getByTestId('gs-invite')).toContainText(
@@ -483,6 +466,7 @@ test.describe('Baseline', () => {
 		await page.getByTestId('company-name').fill('Acme');
 		await page.getByTestId('setup-primary').click();
 		await page.getByTestId('structure-clean').click();
+		await page.getByTestId('setup-primary').click();
 
 		await page
 			.getByTestId('setup-invite-emails')
@@ -490,7 +474,7 @@ test.describe('Baseline', () => {
 		await page.getByTestId('setup-invite-add').click();
 		await expect(page.getByRole('alert')).toContainText('lena.fischer@acme.example is already in.');
 		await page.getByTestId('setup-primary').click();
-		await page.getByTestId('setup-later').click();
+		await page.getByTestId('setup-primary').click();
 
 		await expect(page).toHaveURL('/');
 		await expect(page.getByTestId('gs-invite')).toHaveAttribute('data-state', 'done');
@@ -503,11 +487,11 @@ test.describe('Baseline', () => {
 		page
 	}) => {
 		await open(page, '/welcome?page=7&back=//evil.com', 'acme');
-		await page.getByTestId('setup-later').click();
+		await page.getByTestId('setup-primary').click();
 		await expect(page).toHaveURL('/');
 
 		await open(page, '/welcome?page=7&back=https://evil.com/phish', 'acme');
-		await page.getByTestId('setup-later').click();
+		await page.getByTestId('setup-primary').click();
 		await expect(page).toHaveURL('/');
 	});
 });

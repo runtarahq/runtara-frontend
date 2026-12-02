@@ -2,7 +2,7 @@
 	import RuntaraLogo from '#lib/ui/RuntaraLogo.svelte';
 	import { goto } from '$app/navigation';
 	import { tick } from 'svelte';
-	import { ApiRequestError, management, onboarding } from '#lib/api/client.js';
+	import { ApiRequestError, core, management, onboarding } from '#lib/api/client.js';
 	import type {
 		AiTool,
 		AiToolState,
@@ -21,7 +21,7 @@
 	import {
 		AREAS,
 		INVITE_ROLES,
-		PROMISES,
+		STAGES,
 		STRUCTURES,
 		TOOLS,
 		connectHow,
@@ -32,12 +32,13 @@
 	} from './copy.js';
 	import Tile from './Tile.svelte';
 
-	// Setup (04): 7 steps; pages 1–2 explain, 3–7 are decisions with an explicit path forward.
+	// Setup (04): goals, company, structure and spaces, team, AI tools. Page 2 (what every workflow
+	// gets) was dropped: a setup saved on it opens on the company page.
 	let { startPage, back }: { startPage: SetupPage | null; back: string | null } = $props();
 
 	const setup = app.setup!;
 	const initialPage = (() => startPage)();
-	let page = $state<SetupPage>(initialPage ?? setup.page);
+	let page = $state<SetupPage>(((p) => (p === 2 ? 3 : p))(initialPage ?? setup.page));
 	let areas = $state<HelpArea[]>([...setup.areas]);
 	let somethingElse = $state(setup.somethingElse);
 	let companyName = $state(setup.company?.name ?? '');
@@ -113,7 +114,7 @@
 				somethingElse: areas.includes('other') ? somethingElse : ''
 			});
 			app.setup = res.data;
-			go(2);
+			go(3);
 		} finally {
 			busy = false;
 		}
@@ -148,29 +149,38 @@
 	}
 
 	// ---------------------------------------------------------------- page 4
+	// Choosing a row only chooses it; Next makes it so. Once the workspace has dimensions its
+	// structure is set, and step 5 adds to the spaces it has.
+	const organised = $derived(hasTree() && spaceTree().dimensions.length > 0);
 	const activeStructureIndex = $derived(
 		Math.max(
 			0,
 			STRUCTURES.findIndex((s) => s.key === structure)
 		)
 	);
-	async function pick(s: Structure) {
+	function choose(s: Structure) {
+		if (organised || busy) return;
 		structure = s;
+		error = null;
+	}
+	async function next4() {
+		const s = structure;
+		if (!s || busy) return;
+		if (organised) {
+			go(5);
+			return;
+		}
 		error = null;
 		busy = true;
 		try {
 			await onboarding.patchSetup({ structure: s });
 			if (s === 'clean') {
-				try {
-					await onboarding.createOrganisation({ structure: 'clean', dimensions: [] });
-				} catch (e) {
-					if (!(e instanceof ApiRequestError && e.code === 'already_organised')) throw e;
-				}
+				await onboarding.createOrganisation({ structure: 'clean', dimensions: [] });
 				await reloadSpaces();
 				go(6);
 				return;
 			}
-			suggestion = (await onboarding.suggestion(s)).data;
+			if (suggestion?.structure !== s) suggestion = (await onboarding.suggestion(s)).data;
 			go(5);
 		} catch (e) {
 			error = e instanceof ApiRequestError ? e.message : 'The spaces could not be prepared.';
@@ -187,7 +197,7 @@
 		else if (e.key === 'End') next = STRUCTURES.length - 1;
 		if (next === null) return;
 		e.preventDefault();
-		structure = STRUCTURES[next].key;
+		choose(STRUCTURES[next].key);
 		structureButtons[next]?.focus();
 	}
 	function onKey(e: KeyboardEvent) {
@@ -195,12 +205,15 @@
 		const tag = (e.target as HTMLElement)?.tagName;
 		if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 		const i = Number(e.key);
-		if (i >= 1 && i <= STRUCTURES.length) void pick(STRUCTURES[i - 1].key);
+		if (i >= 1 && i <= STRUCTURES.length) {
+			choose(STRUCTURES[i - 1].key);
+			structureButtons[i - 1]?.focus();
+		}
 	}
 
 	// ---------------------------------------------------------------- page 5
 	$effect(() => {
-		if (page === 5 && !suggestion && structure && structure !== 'clean')
+		if (page === 5 && !organised && !suggestion && structure && structure !== 'clean')
 			void onboarding
 				.suggestion(structure)
 				.then((r) => {
@@ -221,13 +234,73 @@
 		if (!v) return;
 		const values = suggestion.dimensions[dim].values;
 		if (values.some((x) => x.toLowerCase() === v.toLowerCase())) {
-			error = `There is already a space called ${v} here.`;
+			error = `${values.find((x) => x.toLowerCase() === v.toLowerCase())} is already here.`;
 			return;
 		}
 		values.push(v);
 		adding[key] = '';
 		error = null;
 	}
+	// Once the spaces exist, step 5 shows them and creates only what is added here.
+	const existing = $derived(
+		organised
+			? spaceTree()
+					.dimensions.slice()
+					.sort((a, b) => a.position - b.position)
+					.map((d) => ({
+						id: d.id,
+						// Named as the first pass named them: "Teams", "Regions".
+						label: `${d.noun.charAt(0).toUpperCase()}${d.noun.slice(1)}s`,
+						values: spaceTree()
+							.spaces.filter((x) => x.dimensionId === d.id && x.parentId === spaceTree().top.id)
+							.map((x) => x.name)
+					}))
+			: []
+	);
+	let added = $state<Record<string, string[]>>({});
+	const addedCount = $derived(Object.values(added).reduce((n, v) => n + v.length, 0));
+	function addExisting(dimId: string) {
+		const v = (adding[dimId] ?? '').trim();
+		if (!v) return;
+		const d = existing.find((x) => x.id === dimId);
+		const all = [...(d?.values ?? []), ...(added[dimId] ?? [])];
+		const same = all.find((x) => x.toLowerCase() === v.toLowerCase());
+		if (same) {
+			error = `${same} is already here.`;
+			return;
+		}
+		added[dimId] = [...(added[dimId] ?? []), v];
+		adding[dimId] = '';
+		error = null;
+	}
+	function removeAdded(dimId: string, v: string) {
+		added[dimId] = (added[dimId] ?? []).filter((x) => x !== v);
+	}
+	async function saveAdded() {
+		if (busy) return;
+		if (addedCount === 0) {
+			go(6);
+			return;
+		}
+		busy = true;
+		error = null;
+		try {
+			for (const [dimensionId, names] of Object.entries(added)) {
+				for (const name of names) {
+					await core.createSpace({ name, parentId: spaceTree().top.id, dimensionId });
+					added[dimensionId] = (added[dimensionId] ?? []).filter((x) => x !== name);
+				}
+			}
+			await reloadSpaces();
+			go(6);
+		} catch (e) {
+			await reloadSpaces();
+			error = e instanceof ApiRequestError ? e.message : 'The spaces could not be added.';
+		} finally {
+			busy = false;
+		}
+	}
+
 	async function looksRight() {
 		if (!suggestion) return;
 		busy = true;
@@ -247,8 +320,9 @@
 			go(6);
 		} catch (e) {
 			if (e instanceof ApiRequestError && e.code === 'already_organised') {
+				// Set up meanwhile (another tab, another owner): show what exists, keep nothing quiet.
 				await reloadSpaces();
-				go(6);
+				error = 'These spaces were already set up. Add to them here.';
 			} else error = e instanceof ApiRequestError ? e.message : 'The spaces could not be created.';
 		} finally {
 			busy = false;
@@ -299,9 +373,33 @@
 		}
 	}
 
+	let copiedInvite = $state<string | null>(null);
 	async function copyInvite(invitation: Invitation) {
-		if (invitation.link) await navigator.clipboard?.writeText(invitation.link).catch(() => {});
+		if (!invitation.link) return;
+		await navigator.clipboard?.writeText(invitation.link).catch(() => {});
+		copiedInvite = invitation.id;
 	}
+	// A link is shown once. A new one withdraws the old and invites the same address again.
+	async function newInviteLink(invitation: Invitation) {
+		if (busy) return;
+		busy = true;
+		error = null;
+		try {
+			await management.revokeInvitation(invitation.id);
+			const r = await management.invite({
+				emails: [invitation.email],
+				role: invitation.role,
+				spaceId: invitation.spaceId ?? null
+			});
+			invitations = [...r.invitations, ...invitations.filter((i) => i.id !== invitation.id)];
+		} catch (e) {
+			error = e instanceof ApiRequestError ? e.message : 'A new link could not be made.';
+		} finally {
+			busy = false;
+		}
+	}
+	// Links that were made here and not emailed: the only copy is on this page.
+	const unsent = $derived(invitations.filter((i) => i.link && !i.emailed).length);
 
 	function later6() {
 		if (!busy) go(7);
@@ -381,7 +479,12 @@
 		}
 	}
 
-	const progress = $derived(page);
+	const stage = $derived(
+		Math.max(
+			0,
+			STAGES.findIndex((s) => s.pages.includes(page))
+		)
+	);
 </script>
 
 <svelte:window onkeydown={onKey} />
@@ -391,15 +494,29 @@
 		<RuntaraLogo size={22} />
 		<!-- Reopened for one step (from Settings or Getting started), setup is not "in progress". -->
 		{#if !back}<div
-				class="flex gap-1"
+				class="flex gap-1.5"
 				role="progressbar"
 				aria-label="Setup"
 				aria-valuemin={1}
-				aria-valuemax={7}
-				aria-valuenow={progress}
+				aria-valuemax={STAGES.length}
+				aria-valuenow={stage + 1}
+				aria-valuetext="{STAGES[stage].label}, {stage + 1} of {STAGES.length}"
 			>
-				{#each [1, 2, 3, 4, 5, 6, 7] as i (i)}
-					<span class="h-0.75 w-6 rounded-full {i <= progress ? 'bg-ink' : 'bg-row'}"></span>
+				{#each STAGES as s, i (s.label)}
+					<div
+						class="flex w-14 flex-col gap-1 sm:w-20"
+						aria-current={i === stage ? 'step' : undefined}
+						data-testid="setup-stage"
+					>
+						<span class="h-0.75 rounded-full {i <= stage ? 'bg-ink' : 'bg-row'}"></span>
+						<span
+							class="truncate text-micro {i === stage
+								? 'font-semibold text-ink'
+								: 'text-muted'} max-sm:sr-only"
+						>
+							{s.label}
+						</span>
+					</div>
 				{/each}
 			</div>{/if}
 		<span class="size-5.5"></span>
@@ -436,17 +553,6 @@
 				</label>
 			{/if}
 			{@render actions(() => void next1(), 'Next', false, busy)}
-		{:else if page === 2}
-			<h1 bind:this={headingEl} tabindex="-1" class="flex min-h-two-lines items-end page-heading">
-				What you can count on.
-			</h1>
-			<p class="mt-2.5 text-secondary">What every workflow gets, with no extra setup.</p>
-			<div class="mt-6 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-				{#each PROMISES as p (p.name)}
-					<Tile icon={p.icon} name={p.name} line={p.line} />
-				{/each}
-			</div>
-			{@render actions(() => go(3), 'Set up your workspace', true, false)}
 		{:else if page === 3}
 			<h1 bind:this={headingEl} tabindex="-1" class="flex min-h-two-lines items-end page-heading">
 				Tell us about your company.
@@ -496,7 +602,7 @@
 					>
 						{companyName.trim() ? 'Next' : 'Name your company'}
 					</Button>
-					<Button variant="text" onclick={() => go(2)} testid="setup-back">Back</Button>
+					<Button variant="text" onclick={() => go(1)} testid="setup-back">Back</Button>
 				</div>
 			</form>
 		{:else if page === 4}
@@ -504,7 +610,8 @@
 				How is your work organised?
 			</h1>
 			<p class="mt-2.5 text-secondary">
-				We'll set up spaces to match. Each team sees its own work; you see all of it.
+				We'll set up spaces to match. Everyone sees the whole company; spaces keep each team's work
+				together.
 			</p>
 			<div
 				class="mt-6 flex flex-col gap-2"
@@ -518,38 +625,102 @@
 						role="radio"
 						aria-checked={structure === s.key}
 						tabindex={i === activeStructureIndex ? 0 : -1}
-						disabled={busy}
-						class="flex w-full items-center gap-3 rounded-container border-tile px-4 py-3 text-left max-sm:flex-wrap {structure ===
+						disabled={busy || (organised && structure !== s.key)}
+						class="flex w-full items-start gap-3 rounded-container border-tile px-4 py-3 text-left disabled:opacity-50 {structure ===
 						s.key
 							? 'border-brand bg-selected'
 							: 'border-hairline hover:border-border-strong'}"
-						onclick={() => pick(s.key)}
+						onclick={() => choose(s.key)}
 						onkeydown={(e) => onStructureKeyDown(e, i)}
 						data-testid="structure-{s.key}"
 					>
-						<kbd
-							class="inline-flex size-6 items-center justify-center rounded-control border border-hairline mono text-micro text-muted"
+						<span
+							class="mt-0.5 inline-flex size-4 shrink-0 items-center justify-center rounded-full border-tile {structure ===
+							s.key
+								? 'border-brand'
+								: 'border-border-strong'}"
+							aria-hidden="true"
 						>
-							{i + 1}
-						</kbd>
-						<!-- One column for names, one for what they mean: every row lines up. -->
-						<span class="w-44 shrink-0 font-semibold whitespace-nowrap max-sm:w-auto">
-							{s.name}
+							{#if structure === s.key}<span class="size-2 rounded-full bg-brand"></span>{/if}
 						</span>
-						<span class="min-w-0 flex-1 text-support text-muted">{s.line}</span>
+						<!-- One column for names, one for examples; on a phone the example sits under its name. -->
+						<span class="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-row sm:gap-3">
+							<span class="font-semibold sm:w-44 sm:shrink-0">{s.name}</span>
+							<span class="min-w-0 flex-1 text-support text-muted sm:pt-px">{s.line}</span>
+						</span>
 					</button>
 				{/each}
 			</div>
+			{#if organised}<p class="mt-3 text-support text-secondary" data-testid="structure-set">
+					Your spaces are set up this way. Add more in the next step, or later from any space.
+				</p>{/if}
 			{#if error}<p class="mt-3 text-support text-failed-text" role="alert">{error}</p>{/if}
-			{@render actions(null, '', true, false)}
+			{@render actions(
+				() => void next4(),
+				structure ? 'Next' : 'Choose one',
+				true,
+				!structure || busy
+			)}
 		{:else if page === 5}
 			<h1 bind:this={headingEl} tabindex="-1" class="flex min-h-two-lines items-end page-heading">
-				Here's a starting point
+				{organised ? 'Your spaces.' : "Here's a starting point."}
 			</h1>
 			<p class="mt-2.5 text-secondary">
-				Rename, nest or remove anything later. Spaces can sit inside each other.
+				{organised
+					? 'These exist already. What you add here is created; rename or remove them later from any space.'
+					: 'Rename, nest or remove anything later. Spaces can sit inside each other.'}
 			</p>
-			{#if suggestion}
+			{#if organised}
+				<div class="mt-6 flex flex-col gap-5" data-testid="existing-spaces">
+					{#each existing as d (d.id)}
+						<div>
+							<div class="text-support font-medium text-secondary">{d.label}</div>
+							<div class="mt-2 flex flex-wrap gap-2">
+								{#each d.values as v (v)}
+									<span
+										class="inline-flex h-8 items-center rounded-full border border-hairline px-3 text-support"
+										data-testid="chip"
+									>
+										{v}
+									</span>
+								{/each}
+								{#each added[d.id] ?? [] as v (v)}
+									<span
+										class="inline-flex h-8 items-center gap-1 rounded-full border border-brand bg-selected pr-1.5 pl-3 text-support"
+										data-testid="chip-new"
+									>
+										{v}
+										<button
+											type="button"
+											class="inline-flex size-6 items-center justify-center rounded-full text-muted hover:text-ink"
+											aria-label="Remove {v}"
+											onclick={() => removeAdded(d.id, v)}
+										>
+											<span aria-hidden="true">×</span>
+										</button>
+									</span>
+								{/each}
+								<form
+									class="inline-flex"
+									onsubmit={(e) => {
+										e.preventDefault();
+										addExisting(d.id);
+									}}
+								>
+									<input
+										class="h-8 w-30 rounded-full border border-dashed border-border-strong px-3 text-support placeholder:text-secondary focus:border-border-focus"
+										placeholder="+ Add"
+										aria-label="Add to {d.label}"
+										bind:value={adding[d.id]}
+										data-testid="add-existing"
+									/>
+								</form>
+							</div>
+						</div>
+					{/each}
+				</div>
+				{#if error}<p class="mt-3 text-support text-failed-text" role="alert">{error}</p>{/if}
+			{:else if suggestion}
 				<div class="mt-6 flex flex-col gap-5">
 					{#each suggestion.dimensions as d, di (d.key)}
 						<div data-testid="dimension-{d.key}">
@@ -595,12 +766,21 @@
 					</p>{/if}
 				{#if error}<p class="mt-3 text-support text-failed-text" role="alert">{error}</p>{/if}
 			{/if}
-			{@render actions(
-				() => void looksRight(),
-				'Looks right',
-				true,
-				busy || !suggestion || suggestion.dimensions.every((d) => d.values.length === 0)
-			)}
+			{#if organised}
+				{@render actions(
+					() => void saveAdded(),
+					addedCount ? `Add ${addedCount} ${addedCount === 1 ? 'space' : 'spaces'}` : 'Next',
+					true,
+					busy
+				)}
+			{:else}
+				{@render actions(
+					() => void looksRight(),
+					'Looks right',
+					true,
+					busy || !suggestion || suggestion.dimensions.every((d) => d.values.length === 0)
+				)}
+			{/if}
 		{:else if page === 6}
 			<h1 bind:this={headingEl} tabindex="-1" class="flex min-h-two-lines items-end page-heading">
 				Invite your team.
@@ -672,7 +852,7 @@
 			{#if invitations.length > 0}
 				<div class="mt-6" data-testid="ready-to-send">
 					<h2 class="text-micro font-semibold tracking-eyebrow text-muted uppercase">
-						SENT · {invitations.length}
+						INVITATIONS · {invitations.length}
 					</h2>
 					<ul class="mt-2 rounded-container border border-hairline">
 						{#each invitations as inv (inv.id)}
@@ -688,10 +868,11 @@
 								</span>
 								<span class="flex min-w-0 flex-1 flex-col">
 									<span class="truncate font-medium" title={inv.email}>{inv.email}</span>
-									<span class="truncate text-meta text-muted">
+									<span class="text-meta text-muted" data-testid="setup-invite-status">
 										{structure === 'clean'
 											? roleName(inv.role)
 											: `${roleName(inv.role)} · ${inviteSpaceLabel(inv.spaceId ?? null)}`}
+										· {inv.link ? (inv.emailed ? 'Emailed' : 'Not emailed') : 'Waiting'}
 									</span>
 								</span>
 								{#if inv.link}<Button
@@ -699,7 +880,14 @@
 										onclick={() => void copyInvite(inv)}
 										testid="setup-copy-link"
 									>
-										{inv.emailed ? 'Emailed · copy link' : 'Copy link'}
+										{copiedInvite === inv.id ? 'Copied' : 'Copy link'}
+									</Button>{:else}<Button
+										variant="text"
+										disabled={busy}
+										onclick={() => void newInviteLink(inv)}
+										testid="setup-new-link"
+									>
+										New link
 									</Button>{/if}
 								<button
 									type="button"
@@ -712,6 +900,15 @@
 							</li>
 						{/each}
 					</ul>
+					{#if unsent}<p
+							class="mt-3 rounded-control border border-waiting-border bg-waiting-surface px-3 py-2 text-support text-waiting-text"
+							role="status"
+							data-testid="setup-unsent"
+						>
+							{unsent === 1 ? 'This invitation was' : `${unsent} invitations were`} not emailed: email
+							isn't set up for this workspace. Copy {unsent === 1 ? 'the link' : 'each link'} now and
+							send it yourself; it isn't shown again. You can make a new one from Your team.
+						</p>{/if}
 				</div>
 			{/if}
 
@@ -746,10 +943,10 @@
 			</div>
 		{:else}
 			<h1 bind:this={headingEl} tabindex="-1" class="flex min-h-two-lines items-end page-heading">
-				Connect your favourite AI tool.
+				Connect your AI tools.
 			</h1>
 			<p class="mt-2.5 text-secondary">
-				Runtara supports MCP. Build, run and check workflows by asking your assistant.
+				Optional. Runtara supports MCP: build, run and check workflows by asking your assistant.
 			</p>
 			{#if !enabled('mcp')}
 				<p class="mt-6 text-support text-secondary" data-testid="mcp-disabled">
@@ -792,39 +989,32 @@
 						<p class="mt-3 text-support text-muted">
 							It asks you to sign in to Runtara once. Your AI tool never sees your app keys.
 						</p>
-						<p
-							class="mt-4 flex items-center gap-2 text-support"
-							role="status"
-							data-testid="tool-status"
-						>
-							{#if tool.status === 'connected'}
-								<span class="size-1.75 rounded-full bg-ok" aria-hidden="true"></span>
-								<span class="text-ok-text">
-									{toolName(tool.tool)} is connected. Its first request just arrived.
-								</span>
-							{:else}
-								<span class="size-1.75 rounded-full bg-waiting" aria-hidden="true"></span>
-								<span class="text-waiting-text">
-									Waiting for the first request from {toolName(tool.tool)}…
-								</span>
-							{/if}
-						</p>
 					</div>
 				{/if}
 			{/if}
 			{#if error}<p class="mt-3 text-support text-failed-text" role="alert">{error}</p>{/if}
-			<div class="sticky bottom-0 -mx-6 mt-8 flex items-center gap-2 bg-white px-6 py-4">
-				{#if enabled('mcp')}
-					<Button
-						variant="primary"
-						disabled={!tool?.tool || tool.status !== 'connected' || busy}
-						onclick={finish}
-						testid="setup-primary"
+			<!-- Finishing never waits for the tool; whether it has called yet rides in the action bar. -->
+			<div
+				class="sticky bottom-0 -mx-6 mt-8 flex flex-wrap items-center gap-x-2 gap-y-3 border-t border-row bg-white px-6 py-4"
+			>
+				{#if enabled('mcp') && tool?.tool}
+					<p
+						class="flex w-full items-center gap-2 text-support sm:w-auto sm:flex-1"
+						role="status"
+						data-testid="tool-status"
 					>
-						{tool?.tool ? `I've connected ${toolName(tool.tool)}` : 'Pick a tool'}
-					</Button>
+						{#if tool.status === 'connected'}
+							<span class="size-1.75 shrink-0 rounded-full bg-ok" aria-hidden="true"></span>
+							<span class="text-ok-text">{toolName(tool.tool)} is connected.</span>
+						{:else}
+							<span class="size-1.75 shrink-0 rounded-full bg-waiting" aria-hidden="true"></span>
+							<span class="text-waiting-text">Waiting for {toolName(tool.tool)}…</span>
+						{/if}
+					</p>
 				{/if}
-				<Button variant="text" onclick={finish} disabled={busy} testid="setup-later">Later</Button>
+				<Button variant="primary" onclick={finish} disabled={busy} testid="setup-primary">
+					{back ? 'Done' : 'Finish setup'}
+				</Button>
 				{#if !back}
 					<Button variant="text" onclick={() => go(6)} testid="setup-back">Back</Button>
 				{:else}

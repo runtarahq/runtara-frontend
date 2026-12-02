@@ -177,14 +177,13 @@ test.describe('M1–M4 targets', () => {
 			await expect(page.getByTestId('studio-workspace')).toHaveCount(0);
 		});
 
-		test('390x844: 7-page /welcome P3, P6, and P7 fit without overflow', async ({ page }) => {
+		test('390x844: /welcome P3, P6, and P7 fit without overflow', async ({ page }) => {
 			await open(page, '/welcome', 'fresh');
 			await expect(page.getByRole('progressbar', { name: 'Setup' })).toHaveAttribute(
 				'aria-valuemax',
-				'7'
+				'5'
 			);
 			await page.getByTestId('setup-primary').click();
-			await page.getByRole('button', { name: 'Set up your workspace' }).click();
 			await expectNoHorizontalOverflow(
 				page,
 				page.getByRole('heading', { name: 'Tell us about your company.' })
@@ -194,6 +193,7 @@ test.describe('M1–M4 targets', () => {
 			await page.getByLabel('Company name').fill('Acme');
 			await page.getByTestId('setup-primary').click();
 			await page.getByTestId('structure-team_region').click();
+			await page.getByTestId('setup-primary').click();
 			await page.getByRole('button', { name: 'Looks right' }).click();
 			await expectNoHorizontalOverflow(
 				page,
@@ -204,9 +204,9 @@ test.describe('M1–M4 targets', () => {
 			await page.getByTestId('setup-later').click();
 			await expectNoHorizontalOverflow(
 				page,
-				page.getByRole('heading', { name: 'Connect your favourite AI tool.' })
+				page.getByRole('heading', { name: 'Connect your AI tools.' })
 			);
-			await expect(page.getByTestId('setup-later')).toBeInViewport();
+			await expect(page.getByTestId('setup-primary')).toBeInViewport();
 		});
 	});
 });

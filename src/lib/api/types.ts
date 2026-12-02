@@ -249,6 +249,8 @@ export interface Invitation {
 export interface AcceptedInvitation {
 	tenant: Id;
 	role: MemberRole;
+	/** The space the invitation said they work in: where they start. */
+	spaceId?: Id | null;
 }
 
 /** NEW: who is in the workspace and who is invited. */

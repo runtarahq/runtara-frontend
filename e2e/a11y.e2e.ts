@@ -71,19 +71,16 @@ test.describe('Baseline', () => {
 		await open(page, '/welcome', 'fresh');
 		await expect(page.getByRole('progressbar', { name: 'Setup' })).toHaveAttribute(
 			'aria-valuemax',
-			'7'
+			'5'
 		);
 		// Page 1: help areas + "Something else" input
 		await audit(page, page.getByTestId('area-other'));
 		await page.getByTestId('area-other').click();
 		await audit(page, page.getByTestId('something-else'));
 
-		// Page 2: promises
 		await page.getByTestId('setup-primary').click();
-		await audit(page, page.locator('[data-testid="setup-page"][data-page="2"]'));
 
 		// Page 3: company name & description
-		await page.getByRole('button', { name: 'Set up your workspace' }).click();
 		await expect(page.getByRole('heading', { name: 'Tell us about your company.' })).toBeVisible();
 		await audit(page, page.locator('[data-testid="setup-page"][data-page="3"]'));
 		await page.getByLabel('Company name').fill('Acme');
@@ -95,6 +92,7 @@ test.describe('Baseline', () => {
 
 		// Page 5: suggested spaces
 		await page.getByTestId('structure-team_region').click();
+		await page.getByTestId('setup-primary').click();
 		await audit(page, page.getByTestId('add-function'));
 
 		// Page 6: invite your team + ready-to-send list
@@ -112,9 +110,7 @@ test.describe('Baseline', () => {
 
 		// Page 7: connect AI tool
 		await page.getByTestId('setup-primary').click();
-		await expect(
-			page.getByRole('heading', { name: 'Connect your favourite AI tool.' })
-		).toBeVisible();
+		await expect(page.getByRole('heading', { name: 'Connect your AI tools.' })).toBeVisible();
 		await page.getByTestId('tool-claude').click();
 		await audit(page, page.getByTestId('connect-how'));
 	});

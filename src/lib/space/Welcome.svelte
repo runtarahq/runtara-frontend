@@ -2,6 +2,9 @@
 	import { app } from '#lib/app/app.svelte.js';
 	import { session } from '#lib/app/session.svelte.js';
 
+	// `startsIn`: the space the invitation said they work in, when this is it.
+	let { startsIn = null }: { startsIn?: string | null } = $props();
+
 	// A one-time welcome for someone who did not set the workspace up: who they are here and
 	// where things are. Hidden for good once closed (kept on this device).
 	const key = $derived(`runtara.welcomed.${session.tenant ?? ''}.${session.me?.user_id ?? ''}`);
@@ -44,7 +47,11 @@
 	>
 		<div class="flex items-start justify-between gap-4">
 			<div>
-				<h2 id="welcome-title" class="font-semibold">Welcome to {app.workspace?.name}.</h2>
+				<h2 id="welcome-title" class="font-semibold">
+					{startsIn
+						? `Welcome to ${app.workspace?.name}. You start in ${startsIn}.`
+						: `Welcome to ${app.workspace?.name}.`}
+				</h2>
 				<p class="mt-1 text-support text-secondary">
 					You're {ROLE[role] ?? 'a member'} here. {DOES[role] ?? DOES.member}
 				</p>

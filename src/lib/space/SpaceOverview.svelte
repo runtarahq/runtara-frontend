@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { can } from '#lib/app/session.svelte.js';
+	import { can, canManageWorkspace, session } from '#lib/app/session.svelte.js';
 	import { goto } from '$app/navigation';
 	import { core } from '#lib/api/client.js';
 	import type {
@@ -18,6 +18,7 @@
 		spaceTree
 	} from '#lib/app/app.svelte.js';
 	import { notify } from '#lib/app/notices.svelte.js';
+	import Welcome from './Welcome.svelte';
 	import { withSpace } from '#lib/domain/spaces.js';
 	import { num } from '#lib/domain/format.js';
 	import { capSection } from '#lib/domain/sections.js';
@@ -233,6 +234,11 @@
 			{/if}
 		</div>
 	</div>
+
+	<!-- Someone who was invited to work here starts here, and is welcomed here. -->
+	{#if session.startSpaceId === spaceId && !canManageWorkspace()}
+		<Welcome startsIn={space.name} />
+	{/if}
 
 	{#if overview.error && !overview.data}
 		<LoadError what="This space" onretry={() => void overview.refresh()} />

@@ -123,6 +123,32 @@
 		};
 	}
 
+	// A waiting invitation's link is shown only once: a new link withdraws the old one and
+	// invites the same address again, with the same role and space.
+	let renewing = $state<string | null>(null);
+	// New links made from the list: copied from their row, not repeated above it.
+	let renewed = $state<Invitation[]>([]);
+	async function newLink(i: Invitation) {
+		if (renewing) return;
+		renewing = i.id;
+		error = null;
+		result = null;
+		try {
+			await management.revokeInvitation(i.id);
+			const r = await management.invite({
+				emails: [i.email],
+				role: i.role,
+				spaceId: i.spaceId ?? null
+			});
+			renewed = [...r.invitations.filter((x) => x.link), ...renewed];
+			load();
+		} catch (err) {
+			error = err instanceof ApiRequestError ? err.message : 'A new link could not be made.';
+		} finally {
+			renewing = null;
+		}
+	}
+
 	async function copy(i: Invitation) {
 		if (!i.link) return;
 		await navigator.clipboard?.writeText(i.link).catch(() => {});
@@ -323,6 +349,7 @@
 				<ul class="mt-2 rounded-container border border-hairline">
 					{#each people.invitations as i (i.id)}
 						{@const spaceLabel = inviteSpaceName(i.spaceId)}
+						{@const fresh = [...renewed, ...links].find((l) => l.email === i.email && l.link)}
 						<li
 							class="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-row px-4 py-2.5 text-support first:border-t-0"
 							data-testid="invitation"
@@ -334,7 +361,20 @@
 							<span class="w-full text-muted sm:w-60">
 								invited {ago(i.invitedAt)}{i.invitedByName ? ` by ${i.invitedByName}` : ''}
 							</span>
-							{#if admin}<Button
+							{#if admin && fresh}<Button
+									variant="text"
+									onclick={() => copy(fresh)}
+									testid="copy-new-link"
+								>
+									{copied === fresh.id ? 'Copied' : 'Copy link'}
+								</Button>{:else if admin}<Button
+									variant="text"
+									disabled={renewing !== null}
+									onclick={() => void newLink(i)}
+									testid="new-invite-link"
+								>
+									New link
+								</Button>{/if}{#if admin}<Button
 									variant="text"
 									onclick={() => revoke(i)}
 									testid="revoke-invitation"
