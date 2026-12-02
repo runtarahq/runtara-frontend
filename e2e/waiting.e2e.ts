@@ -343,7 +343,7 @@ test.describe('Baseline', () => {
 
 	test('P1-14 empty Me and empty My teams states on fresh fixture', async ({ page }) => {
 		await open(page, '/welcome?page=7', 'fresh');
-		await page.getByTestId('setup-later').click();
+		await page.getByTestId('setup-primary').click();
 		await expect(page).toHaveURL('/');
 		await page.goto('/waiting');
 		await expect(page.getByTestId('inbox-empty')).toHaveText('Nothing is waiting on you.');

@@ -558,7 +558,7 @@ test.describe('Baseline', () => {
 		page
 	}) => {
 		await open(page, '/welcome?page=7', 'fresh');
-		await page.getByTestId('setup-later').click();
+		await page.getByTestId('setup-primary').click();
 		await expect(page).toHaveURL('/');
 		await page.goto('/waiting/questions');
 		await expect(page.getByTestId('questions-empty')).toHaveText('Nothing is waiting on you.');

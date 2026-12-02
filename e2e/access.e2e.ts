@@ -134,7 +134,7 @@ test.describe('Baseline', () => {
 		await open(page, '/welcome?back=https://evil.com');
 		const expectedOrigin = new URL(page.url()).origin;
 		await expect(page.locator('a[href*="evil.com"]')).toHaveCount(0);
-		await page.getByTestId('setup-later').click();
+		await page.getByTestId('setup-primary').click();
 		await expect(page).toHaveURL(/\/$/);
 		const landed = new URL(page.url());
 		expect(landed.origin).toBe(expectedOrigin);
@@ -190,7 +190,7 @@ test.describe('M1–M4 targets', () => {
 		await open(page, '/welcome?back=//evil.com');
 		const expectedOrigin = new URL(page.url()).origin;
 		await expect(page.locator('a[href*="evil.com"]')).toHaveCount(0);
-		await page.getByTestId('setup-later').click();
+		await page.getByTestId('setup-primary').click();
 		await expect(page).toHaveURL(/\/$/);
 		const landed = new URL(page.url());
 		expect(landed.origin).toBe(expectedOrigin);

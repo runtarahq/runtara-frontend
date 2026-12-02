@@ -3,16 +3,10 @@ import type { Component } from 'svelte';
 import type { AiTool, HelpArea, MemberRole, Structure } from '#lib/api/types.js';
 import ArrowLeftRight from '@lucide/svelte/icons/arrow-left-right';
 import BadgeCheck from '@lucide/svelte/icons/badge-check';
-import Eye from '@lucide/svelte/icons/eye';
 import FileText from '@lucide/svelte/icons/file-text';
 import Inbox from '@lucide/svelte/icons/inbox';
-import Layers from '@lucide/svelte/icons/layers';
-import LockKeyhole from '@lucide/svelte/icons/lock-keyhole';
 import MessageSquarePlus from '@lucide/svelte/icons/message-square-plus';
 import Package from '@lucide/svelte/icons/package';
-import RotateCw from '@lucide/svelte/icons/rotate-cw';
-import Sparkles from '@lucide/svelte/icons/sparkles';
-import UserCheck from '@lucide/svelte/icons/user-check';
 import { siClaude, siGooglegemini, siMistralai, siModelcontextprotocol } from 'simple-icons';
 import { OPENAI_BLOSSOM, SPACEXSI_SYMBOL, type BrandMark } from './brand-marks';
 
@@ -38,45 +32,22 @@ export const AREAS: { key: HelpArea; name: string; line: string; icon: TileIcon 
 	{ key: 'other', name: 'Something else', line: 'Tell us in a sentence.', icon: MessageSquarePlus }
 ];
 
-export const PROMISES: { name: string; line: string; icon: TileIcon }[] = [
-	{
-		name: 'Keys stay sealed',
-		line: 'Workflows use your credentials but can never see them.',
-		icon: LockKeyhole
-	},
-	{ name: 'Failures are handled', line: 'Failed steps retry on their own.', icon: RotateCw },
-	{ name: 'You see everything', line: 'Every run, every step, every answer, kept.', icon: Eye },
-	{
-		name: 'Workflows are reusable',
-		line: 'Build once, call it from other workflows.',
-		icon: Layers
-	},
-	{
-		name: 'AI and autonomy',
-		line: 'Workflows can think with AI and act on their own.',
-		icon: Sparkles
-	},
-	{
-		name: 'People stay in charge',
-		line: 'Workflows ask a person when a decision is needed.',
-		icon: UserCheck
-	}
+// Every row says the same kind of thing: examples of the spaces it makes.
+export const STRUCTURES: { key: Structure; name: string; line: string }[] = [
+	{ key: 'team', name: 'By team', line: 'Sales, Operations, Finance…' },
+	{ key: 'region', name: 'By region or country', line: 'DACH, Nordics, UK, Americas…' },
+	{ key: 'team_region', name: 'By team and region', line: 'Sales in DACH, all of the Nordics…' },
+	{ key: 'client', name: 'By client or brand', line: 'Acme Corp, Globex, your own brands…' },
+	{ key: 'clean', name: 'Start clean', line: 'One space; add structure later.' }
 ];
 
-export const STRUCTURES: { key: Structure; name: string; line: string }[] = [
-	{ key: 'team', name: 'By team', line: 'Marketing, Sales, Operations, Finance…' },
-	{ key: 'region', name: 'By region or country', line: 'DACH, Nordics, UK, Americas…' },
-	{
-		key: 'team_region',
-		name: 'By team and region',
-		line: 'For companies working across several countries.'
-	},
-	{ key: 'client', name: 'By client or brand', line: 'Agencies, multi-brand companies.' },
-	{
-		key: 'clean',
-		name: 'Start clean',
-		line: 'One space for everything; add structure whenever you want.'
-	}
+/** Setup's stages, named in its progress bar, and the pages each covers. */
+export const STAGES: { label: string; pages: number[] }[] = [
+	{ label: 'Goals', pages: [1] },
+	{ label: 'Company', pages: [3] },
+	{ label: 'Spaces', pages: [4, 5] },
+	{ label: 'Team', pages: [6] },
+	{ label: 'Your AI tools', pages: [7] }
 ];
 
 const mark = (i: { path: string; hex: string; title: string }): BrandMark => ({

@@ -66,16 +66,12 @@ async function completeFreshOnboarding(
 	await expect(page).toHaveURL(/\/welcome/);
 	await expect(page.getByRole('progressbar', { name: 'Setup' })).toHaveAttribute(
 		'aria-valuemax',
-		'7'
+		'5'
 	);
 
 	// Page 1: areas
 	await page.getByTestId('area-documents').click();
 	await page.getByTestId('setup-primary').click();
-
-	// Page 2: promises
-	await expect(page.getByRole('heading', { name: 'What you can count on.' })).toBeVisible();
-	await page.getByRole('button', { name: 'Set up your workspace' }).click();
 
 	// Page 3: company name & description
 	await expect(page.getByRole('heading', { name: 'Tell us about your company.' })).toBeVisible();
@@ -86,8 +82,9 @@ async function completeFreshOnboarding(
 	// Page 4 -> Page 5: organisation structure & spaces
 	await expect(page.getByRole('heading', { name: 'How is your work organised?' })).toBeVisible();
 	await page.getByTestId(`structure-${opts.structure}`).click();
+	await page.getByTestId('setup-primary').click();
 	if (opts.structure !== 'clean') {
-		await expect(page.getByRole('heading', { name: "Here's a starting point" })).toBeVisible();
+		await expect(page.getByRole('heading', { name: "Here's a starting point." })).toBeVisible();
 		await page.getByRole('button', { name: 'Looks right' }).click();
 	}
 
@@ -102,9 +99,7 @@ async function completeFreshOnboarding(
 	await page.getByTestId('setup-primary').click();
 
 	// Page 7: connect AI tool or skip
-	await expect(
-		page.getByRole('heading', { name: 'Connect your favourite AI tool.' })
-	).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Connect your AI tools.' })).toBeVisible();
 	if (opts.connectClaude) {
 		await page.getByTestId('tool-claude').click();
 		await expect.poll(() => topicsHeld(page)).toContain('onboarding:ai-tool');
@@ -112,7 +107,7 @@ async function completeFreshOnboarding(
 		await expect(page.getByTestId('setup-primary')).toBeEnabled();
 		await page.getByTestId('setup-primary').click();
 	} else {
-		await page.getByTestId('setup-later').click();
+		await page.getByTestId('setup-primary').click();
 	}
 	await expect(page).toHaveURL('/');
 }

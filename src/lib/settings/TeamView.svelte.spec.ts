@@ -299,6 +299,40 @@ describe('TeamView (M3.2)', () => {
 		await expect.element(screen.getByTestId('copy-invite-link')).toHaveTextContent('Copied');
 	});
 
+	it('a waiting invitation gets a new link: the old one is withdrawn, the same person invited again', async () => {
+		const waiting = {
+			id: 'inv_old',
+			email: 'mia@acme.example',
+			role: 'viewer' as const,
+			spaceId: 'sp_ops',
+			invitedAt: '2026-11-27T00:00:00Z',
+			invitedBy: 'u1',
+			expiresAt: '2026-12-04T00:00:00Z'
+		};
+		vi.spyOn(management, 'people').mockResolvedValue({ members: [], invitations: [waiting] });
+		const revoke = vi.spyOn(management, 'revokeInvitation').mockResolvedValue(undefined);
+		const invite = vi.spyOn(management, 'invite').mockResolvedValue({
+			invitations: [
+				{ ...waiting, id: 'inv_new', link: 'https://app.example/accept?token=n', emailed: false }
+			],
+			skipped: []
+		});
+		const writeText = vi.fn().mockResolvedValue(undefined);
+		Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+
+		const screen = await render(TeamView);
+		await screen.getByTestId('new-invite-link').click();
+		expect(revoke).toHaveBeenCalledWith('inv_old');
+		expect(invite).toHaveBeenCalledWith({
+			emails: ['mia@acme.example'],
+			role: 'viewer',
+			spaceId: 'sp_ops'
+		});
+		await screen.getByTestId('copy-new-link').click();
+		expect(writeText).toHaveBeenCalledWith('https://app.example/accept?token=n');
+		await screen.unmount();
+	});
+
 	it("an admin is not offered the owner: no Owner role to give, the owner's row read-only", async () => {
 		session.me = { ...session.me!, role: 'admin' };
 		vi.spyOn(management, 'people').mockResolvedValue({

@@ -40,6 +40,8 @@ export const session = $state<{
 	serverVersion: string | null;
 	/** Why an invitation could not be accepted. */
 	invitationError: string | null;
+	/** Where someone who just accepted an invitation starts: the space it said they work in. */
+	startSpaceId: string | null;
 }>({
 	phase: 'starting',
 	me: null,
@@ -47,7 +49,8 @@ export const session = $state<{
 	tenants: [],
 	tenant: null,
 	serverVersion: null,
-	invitationError: null
+	invitationError: null,
+	startSpaceId: null
 });
 
 let auth = $state.raw<Auth | null>(null);
@@ -199,7 +202,8 @@ export async function resolveWorkspace(): Promise<void> {
 	const invitation = a.mode === 'oidc' ? invitationIn(location.href) : null;
 	if (invitation) {
 		try {
-			await management.acceptInvitation(invitation.tenant, invitation.token);
+			const accepted = await management.acceptInvitation(invitation.tenant, invitation.token);
+			session.startSpaceId = accepted.spaceId ?? null;
 			localStorage.setItem(REMEMBER, invitation.tenant);
 			history.replaceState(null, '', '/');
 		} catch (err) {

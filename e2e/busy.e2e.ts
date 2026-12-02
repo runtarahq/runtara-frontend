@@ -13,23 +13,20 @@ async function finishFreshSetup(page: Page, structure: 'team' | 'clean') {
 	await open(page, '/welcome', 'fresh');
 	await waitForRouteReady(page, page.getByTestId('area-documents'));
 	await page.getByTestId('setup-primary').click();
-	await expect(page.getByRole('heading', { name: 'What you can count on.' })).toBeVisible();
-	await page.getByRole('button', { name: 'Set up your workspace' }).click();
 	await expect(page.getByRole('heading', { name: 'Tell us about your company.' })).toBeVisible();
 	await page.getByTestId('company-name').fill('Acme');
 	await page.getByTestId('setup-primary').click();
 	await expect(page.getByRole('heading', { name: 'How is your work organised?' })).toBeVisible();
 	await page.getByTestId(`structure-${structure}`).click();
+	await page.getByTestId('setup-primary').click();
 	if (structure === 'team') {
-		await expect(page.getByRole('heading', { name: "Here's a starting point" })).toBeVisible();
+		await expect(page.getByRole('heading', { name: "Here's a starting point." })).toBeVisible();
 		await page.getByRole('button', { name: 'Looks right' }).click();
 	}
 	await expect(page.getByRole('heading', { name: 'Invite your team.' })).toBeVisible();
 	await page.getByTestId('setup-later').click();
-	await expect(
-		page.getByRole('heading', { name: 'Connect your favourite AI tool.' })
-	).toBeVisible();
-	await page.getByTestId('setup-later').click();
+	await expect(page.getByRole('heading', { name: 'Connect your AI tools.' })).toBeVisible();
+	await page.getByTestId('setup-primary').click();
 	await expect(page).toHaveURL('/');
 	await waitForRouteReady(page, page.getByTestId('space-heading'));
 }
