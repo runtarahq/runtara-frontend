@@ -53,6 +53,9 @@
 	--radius-container: 11px;
 	--radius-panel: 14px;
 
+	--text-display: 36px;
+	--text-intro: 17px;
+	--text-comfort: 16px;
 	--text-page: 28px;
 	--text-workspace: 32px;
 	--text-figure: 24px;
@@ -114,6 +117,17 @@
 	font-weight: 600;
 	letter-spacing: -0.02em;
 	line-height: 1.2;
+}
+
+/* Setup's own scale: a first run reads at a calmer, larger size than the working console. */
+@utility setup-heading {
+	font-size: var(--text-display);
+	font-weight: 600;
+	letter-spacing: -0.025em;
+	line-height: 1.12;
+	@media (width < 40rem) {
+		font-size: 30px;
+	}
 }
 
 @utility workspace-heading {
