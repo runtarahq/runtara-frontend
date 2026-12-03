@@ -153,6 +153,63 @@ test('a viewer sees the starts and versions but cannot remove, make live or dele
 	await waitForRouteReady(page, page.getByTestId('workflow-page'));
 	await expect(page.getByTestId('start-row')).toHaveCount(1);
 	await expect(page.getByTestId('remove-start')).toHaveCount(0);
+	await expect(page.getByTestId('edit-start')).toHaveCount(0);
+	await expect(page.getByTestId('toggle-start')).toHaveCount(0);
+	await expect(page.getByTestId('add-start')).toHaveCount(0);
 	await expect(page.getByTestId('make-live')).toHaveCount(0);
 	await expect(page.getByTestId('delete-workflow')).toHaveCount(0);
+});
+
+test('a start is edited, paused and resumed; another is added, and its address replaced', async ({
+	page
+}) => {
+	await open(page, '/');
+	const id = await sim(page, 'workflowId', 'Re-order stock below threshold');
+	await page.goto(`/workflows/${id}`);
+	await waitForRouteReady(page, page.getByTestId('workflow-page'));
+	const starts = page.getByTestId('workflow-starts');
+	const schedule = starts.getByTestId('start-row').first();
+
+	// The header's start links down to it.
+	await page.getByTestId('item-fact-link').click();
+	await expect(page).toHaveURL(/#starts$/);
+
+	// A schedule is edited with a preset; the cron follows.
+	await schedule.getByTestId('edit-start').click();
+	await page.getByRole('radio', { name: 'Every day' }).click();
+	await page.getByTestId('schedule-time').fill('07:30');
+	await expect(page.getByTestId('schedule-cron')).toHaveValue('30 7 * * *');
+	await expect(page.getByTestId('schedule-next')).toBeVisible();
+	await page.getByTestId('save-start').click();
+	await expect(schedule.getByTestId('start-value')).toContainText('30 7 * * *');
+	await expect(schedule.getByTestId('start-line')).toContainText('Next run');
+
+	// Paused in one click; the notice puts it back.
+	await schedule.getByTestId('toggle-start').click();
+	await expect(schedule.getByTestId('start-state')).toHaveText('Paused');
+	await page.getByTestId('notice-action').click();
+	await expect(schedule.getByTestId('start-state')).toHaveText('On');
+
+	// A request start is added and its address shown at once.
+	await starts.getByTestId('add-start').click();
+	await page.getByTestId('add-source-request').click();
+	const address = page.getByTestId('added-address');
+	await expect(address).toContainText(/\/api\/runtime\/[^/]+\/events\/http\/[^/]+\/run$/);
+	const first = await address.textContent();
+	await page.getByTestId('added-done').click();
+	await expect(starts.getByTestId('start-row')).toHaveCount(2);
+	const request = starts.getByTestId('start-row').nth(1);
+	await expect(request.getByTestId('start-value')).toHaveText(first!.trim());
+	// A long address stays inside its row, cut short, with Copy beside it.
+	await page.setViewportSize({ width: 1100, height: 900 });
+	const row = (await request.boundingBox())!;
+	const copy = (await request.getByTestId('copy-start-value').boundingBox())!;
+	expect(copy.x + copy.width).toBeLessThanOrEqual(row.x + row.width);
+
+	// Its address is replaced after asking; the old one is gone.
+	await request.getByTestId('edit-start').click();
+	await page.getByTestId('new-address').click();
+	await page.getByTestId('confirm-new-address').click();
+	await expect(request.getByTestId('start-value')).not.toHaveText(first!.trim());
+	await expect(request.getByTestId('start-value')).toContainText('/events/http/');
 });

@@ -1,0 +1,224 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { render } from 'vitest-browser-svelte';
+import '../../routes/layout.css';
+import { core } from '#lib/api/client.js';
+import type { InvocationTrigger, WorkflowSummary } from '#lib/api/types.js';
+import { notices } from '#lib/app/notices.svelte.js';
+import { session } from '#lib/app/session.svelte.js';
+import WorkflowSettings from './WorkflowSettings.svelte';
+
+const WF: WorkflowSummary = {
+	id: 'wf_1',
+	name: 'Collect approvals',
+	spaceId: 'sp_top',
+	spacePath: 'Acme',
+	tags: [],
+	shares: [],
+	owner: null,
+	start: null,
+	stepCount: 2,
+	needsConnection: null,
+	samplesReceived: 0,
+	lastRun: null,
+	latestFailedRunId: null,
+	status: { tone: 'ok', text: 'Healthy' },
+	needsAttention: false,
+	runsToday: 0,
+	updated: '2026-12-01T00:00:00Z'
+};
+
+const ADDR = 'https://acme.example/api/runtime/acme/events/http/st_req/run';
+const REQUEST: InvocationTrigger = {
+	id: 'st_req',
+	active: true,
+	trigger_type: 'HTTP',
+	workflow_id: 'wf_1',
+	name: 'Orders',
+	configuration: null,
+	single_instance: false,
+	last_run: null,
+	created_at: '2026-12-01T00:00:00Z',
+	updated_at: '2026-12-01T00:00:00Z',
+	address: ADDR
+};
+const SCHEDULE: InvocationTrigger = {
+	...REQUEST,
+	id: 'st_cron',
+	trigger_type: 'CRON',
+	name: null,
+	address: undefined,
+	configuration: { expression: '0 6 * * *', timezone: 'UTC' }
+};
+
+const ok = <T>(data: T) => ({ data, cursor: '1' });
+
+describe('Workflow starts (08)', () => {
+	beforeEach(() => {
+		vi.restoreAllMocks();
+		notices.splice(0);
+		session.me = {
+			org_id: 'org_acme',
+			user_id: 'u1',
+			email: 'ada@acme.example',
+			name: 'Ada',
+			role: 'owner',
+			scope: 'all',
+			permissions: {}
+		};
+		vi.spyOn(core, 'workflowVersions').mockResolvedValue(ok([]));
+	});
+
+	it('shows each start with what it listens on, and the address copies whole', async () => {
+		vi.spyOn(core, 'workflowStarts').mockResolvedValue(
+			ok([REQUEST, { ...SCHEDULE, active: false }])
+		);
+		const screen = await render(WorkflowSettings, { workflow: WF });
+		const rows = screen.getByTestId('start-row');
+		await expect.poll(() => rows.elements().length).toBe(2);
+		await expect.element(rows.nth(0).getByTestId('start-value')).toHaveTextContent(ADDR);
+		await expect.element(rows.nth(0).getByTestId('start-state')).toHaveTextContent('Listening');
+		await expect
+			.element(rows.nth(0).getByTestId('start-line'))
+			.toHaveTextContent('No requests yet · answers right away');
+		await expect
+			.element(rows.nth(1).getByTestId('start-value'))
+			.toHaveTextContent('0 6 * * * · UTC');
+		await expect.element(rows.nth(1).getByTestId('start-state')).toHaveTextContent('Paused');
+		await expect.element(rows.nth(1).getByTestId('toggle-start')).toHaveTextContent('Resume');
+
+		const write = vi.fn().mockResolvedValue(undefined);
+		Object.defineProperty(navigator, 'clipboard', {
+			value: { writeText: write },
+			configurable: true
+		});
+		await rows.nth(0).getByTestId('copy-start-value').click();
+		expect(write).toHaveBeenCalledWith(ADDR);
+		await expect.element(rows.nth(0).getByTestId('copy-start-value')).toHaveTextContent('Copied');
+		await screen.unmount();
+	});
+
+	it('pauses in one click, and the notice puts it back', async () => {
+		vi.spyOn(core, 'workflowStarts').mockResolvedValue(ok([REQUEST]));
+		const update = vi
+			.spyOn(core, 'updateStart')
+			.mockImplementation((_id, req) =>
+				Promise.resolve(ok({ ...REQUEST, active: Boolean(req.active) }))
+			);
+		const screen = await render(WorkflowSettings, { workflow: WF });
+		await screen.getByTestId('toggle-start').click();
+		await expect.poll(() => update.mock.calls[0]?.[1]).toEqual({ active: false });
+		await expect.element(screen.getByTestId('start-state')).toHaveTextContent('Paused');
+		await expect.poll(() => notices[0]?.title).toBe('Start paused');
+		notices[0].action!.run();
+		await expect.poll(() => update.mock.calls[1]?.[1]).toEqual({ active: true });
+		await expect.element(screen.getByTestId('start-state')).toHaveTextContent('Listening');
+		await screen.unmount();
+	});
+
+	it('edits a request start: only what changed is sent', async () => {
+		vi.spyOn(core, 'workflowStarts').mockResolvedValue(ok([REQUEST]));
+		const update = vi
+			.spyOn(core, 'updateStart')
+			.mockResolvedValue(
+				ok({ ...REQUEST, name: 'Shop orders', configuration: { synchronous: true } })
+			);
+		const screen = await render(WorkflowSettings, { workflow: WF });
+		await screen.getByTestId('edit-start').click();
+		await expect.element(screen.getByTestId('dialog-address')).toHaveTextContent(ADDR);
+		await screen.getByTestId('start-name').fill('Shop orders');
+		await screen.getByRole('radio', { name: 'With the run’s result' }).click();
+		await screen.getByTestId('save-start').click();
+		await expect
+			.poll(() => update.mock.calls[0]?.[1])
+			.toEqual({
+				name: 'Shop orders',
+				configuration: { synchronous: true }
+			});
+		await expect.element(screen.getByTestId('start-title')).toHaveTextContent('Shop orders');
+		await expect
+			.poll(() => screen.getByTestId('start-line').element().textContent)
+			.toContain('answers with the run’s result');
+		await screen.unmount();
+	});
+
+	it('edits a schedule: a preset writes the cron, a bad cron is not saved', async () => {
+		vi.spyOn(core, 'workflowStarts').mockResolvedValue(ok([SCHEDULE]));
+		const update = vi
+			.spyOn(core, 'updateStart')
+			.mockImplementation((_id, req) => Promise.resolve(ok({ ...SCHEDULE, ...req }) as never));
+		const screen = await render(WorkflowSettings, { workflow: WF });
+		await screen.getByTestId('edit-start').click();
+		await expect.element(screen.getByTestId('schedule-next')).toBeVisible();
+		await screen.getByRole('radio', { name: 'Weekdays' }).click();
+		await expect.element(screen.getByTestId('schedule-cron')).toHaveValue('0 6 * * 1-5');
+
+		await screen.getByTestId('schedule-cron').fill('nonsense');
+		await screen.getByTestId('save-start').click();
+		await expect
+			.poll(() => screen.getByRole('alert').element().textContent)
+			.toContain('5-part cron');
+		expect(update).not.toHaveBeenCalled();
+
+		await screen.getByTestId('schedule-cron').fill('30 7 * * 1');
+		await expect
+			.element(screen.getByRole('radio', { name: 'Every week' }))
+			.toHaveAttribute('aria-checked', 'true');
+		await screen.getByTestId('save-start').click();
+		await expect
+			.poll(() => update.mock.calls[0]?.[1])
+			.toEqual({
+				configuration: { expression: '30 7 * * 1', timezone: 'UTC' }
+			});
+		await screen.unmount();
+	});
+
+	it('gives a request start a new address after asking', async () => {
+		vi.spyOn(core, 'workflowStarts').mockResolvedValue(ok([REQUEST]));
+		const fresh = ADDR.replace('st_req', 'st_new');
+		const rotate = vi
+			.spyOn(core, 'newStartAddress')
+			.mockResolvedValue(ok({ ...REQUEST, id: 'st_new', address: fresh }));
+		const screen = await render(WorkflowSettings, { workflow: WF });
+		await screen.getByTestId('edit-start').click();
+		await screen.getByTestId('new-address').click();
+		expect(rotate).not.toHaveBeenCalled();
+		await screen.getByTestId('confirm-new-address').click();
+		await expect.poll(() => rotate.mock.calls[0]?.[0]).toBe('st_req');
+		await expect.element(screen.getByTestId('start-value')).toHaveTextContent(fresh);
+		await screen.unmount();
+	});
+
+	it('adds a request start and shows its address at once', async () => {
+		vi.spyOn(core, 'workflowStarts').mockResolvedValue(ok([]));
+		const add = vi.spyOn(core, 'addStart').mockResolvedValue(ok(REQUEST));
+		const screen = await render(WorkflowSettings, { workflow: WF });
+		await expect
+			.element(screen.getByText('Nothing starts it on its own.', { exact: false }))
+			.toBeVisible();
+		await screen.getByTestId('add-start').click();
+		await screen.getByTestId('add-source-request').click();
+		await expect
+			.poll(() => add.mock.calls[0]?.[0])
+			.toMatchObject({
+				workflow_id: 'wf_1',
+				trigger_type: 'HTTP'
+			});
+		await expect.element(screen.getByTestId('added-address')).toHaveTextContent(ADDR);
+		await expect.poll(() => screen.getByTestId('added-curl').element().textContent).toContain(ADDR);
+		await screen.getByTestId('added-done').click();
+		await expect.poll(() => screen.getByTestId('start-row').elements().length).toBe(1);
+		await screen.unmount();
+	});
+
+	it('a viewer sees the starts but cannot change or add them', async () => {
+		session.me = { ...session.me!, role: 'viewer', permissions: { 'trigger:read': 'allow' } };
+		vi.spyOn(core, 'workflowStarts').mockResolvedValue(ok([REQUEST]));
+		const screen = await render(WorkflowSettings, { workflow: WF });
+		await expect.element(screen.getByTestId('start-value')).toHaveTextContent(ADDR);
+		await expect.element(screen.getByTestId('edit-start')).not.toBeInTheDocument();
+		await expect.element(screen.getByTestId('toggle-start')).not.toBeInTheDocument();
+		await expect.element(screen.getByTestId('remove-start')).not.toBeInTheDocument();
+		await expect.element(screen.getByTestId('add-start')).not.toBeInTheDocument();
+		await screen.unmount();
+	});
+});

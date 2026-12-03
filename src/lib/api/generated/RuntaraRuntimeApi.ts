@@ -408,6 +408,8 @@ export interface AcceptInvitationRequest {
 
 export interface AcceptedInvitation {
   role: MemberRole;
+  /** The space the invitation said they work in: where they start. */
+  spaceId?: string | null;
   tenant: string;
 }
 
@@ -996,6 +998,8 @@ export interface ApiResponseDecisionDto {
     questionKey: string;
     requestId: string;
     runId: string;
+    /** The run's label, which with the correlation facts says which record this is about. */
+    runLabel?: string | null;
     spaceId: string;
     spacePath: string;
     status: string;
@@ -1061,6 +1065,12 @@ export interface ApiResponseInvocationTrigger {
      * @example true
      */
     active: boolean;
+    /**
+     * Where a request start is sent (HTTP triggers only): an absolute URL on
+     * the API's public origin. Derived when the trigger is answered, never
+     * stored.
+     */
+    address?: string | null;
     app?: string | null;
     /** Trigger-specific configuration in JSON format */
     configuration?: object | null;
@@ -1514,6 +1524,12 @@ export interface ApiResponseVecInvocationTrigger {
      * @example true
      */
     active: boolean;
+    /**
+     * Where a request start is sent (HTTP triggers only): an absolute URL on
+     * the API's public origin. Derived when the trigger is answered, never
+     * stored.
+     */
+    address?: string | null;
     app?: string | null;
     /** Trigger-specific configuration in JSON format */
     configuration?: object | null;
@@ -1991,7 +2007,10 @@ export type AttentionItem =
       decisionId: string;
       kind: "decision";
       question: string;
+      runId?: string;
       spacePath: string;
+      workflowId?: string;
+      workflowName?: string;
     };
 
 export interface BatchCreateSpaceItem {
@@ -3033,6 +3052,11 @@ export interface CreateInvocationTriggerRequest {
   /** Trigger-specific configuration in JSON format */
   configuration?: object | null;
   /**
+   * What people call the start (shown on the runs it starts)
+   * @example "Orders from the shop"
+   */
+  name?: string | null;
+  /**
    * Remote tenant identifier for external system triggers
    * @example "remote-tenant-789"
    */
@@ -3100,6 +3124,13 @@ export interface CreateWorkflowFromTriggerRequest {
 
 export interface CreateWorkflowRequest {
   description?: string;
+  /** Canvas layout sidecar for `lispSource`. */
+  layoutSidecar?: any;
+  /**
+   * Lisp source for the first version, validated as an update's is. Without it the first
+   * version is empty.
+   */
+  lispSource?: string | null;
   /**
    * Linear memory a run may use, in MiB (default 256).
    * @format int32
@@ -3253,6 +3284,8 @@ export interface DecisionDto {
   questionKey: string;
   requestId: string;
   runId: string;
+  /** The run's label, which with the correlation facts says which record this is about. */
+  runLabel?: string | null;
   spaceId: string;
   spacePath: string;
   status: string;
@@ -4400,6 +4433,11 @@ export interface ImportPreviewResponse {
 }
 
 export interface InboxCountsDto {
+  /**
+   * Every open decision in the workspace.
+   * @format int64
+   */
+  all?: number;
   /** @format int64 */
   me: number;
   /** @format int64 */
@@ -4462,6 +4500,8 @@ export interface Invitation {
   id: string;
   invitedAt: string;
   invitedBy?: string | null;
+  /** Who invited, by the name (or else the email) their member record holds. */
+  invitedByName?: string | null;
   link?: string | null;
   role: MemberRole;
   spaceId?: string | null;
@@ -4485,6 +4525,12 @@ export interface InvocationTrigger {
    * @example true
    */
   active: boolean;
+  /**
+   * Where a request start is sent (HTTP triggers only): an absolute URL on
+   * the API's public origin. Derived when the trigger is answered, never
+   * stored.
+   */
+  address?: string | null;
   app?: string | null;
   /** Trigger-specific configuration in JSON format */
   configuration?: object | null;
@@ -7206,6 +7252,15 @@ export interface UpdateSpaceRequest {
 export interface UpdateTrackEventsRequest {
   /** Enable or disable step-event tracking for this workflow version */
   trackEvents: boolean;
+}
+
+/**
+ * Request to change where a workflow sits: its space, and its tags (spaces of the other
+ * dimensions). An absent field is left as it is; `tags` replaces the whole set.
+ */
+export interface UpdateWorkflowPlacementRequest {
+  spaceId?: string | null;
+  tags?: string[] | null;
 }
 
 export interface UpdateWorkflowRequest {
@@ -10722,6 +10777,22 @@ export class Api<
      * No description
      *
      * @tags people-controller
+     * @name LeaveWorkspace
+     * @request POST:/api/runtime/people/leave
+     * @secure
+     */
+    leaveWorkspace: (params: RequestParams = {}) =>
+      this.request<void, PlainErrorResponse>({
+        path: `/api/runtime/people/leave`,
+        method: "POST",
+        secure: true,
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags people-controller
      * @name RemoveMember
      * @request DELETE:/api/runtime/people/{userId}
      * @secure
@@ -11313,6 +11384,22 @@ export class Api<
       this.request<void, void>({
         path: `/api/runtime/triggers/${id}`,
         method: "DELETE",
+        ...params,
+      }),
+
+    /**
+     * @description The address is the trigger's id, so the start gets a new id; the old address stops working at once. Its settings, workflow and webhook check stay as they were. Runs it started before keep naming the old id.
+     *
+     * @tags Invocation Triggers
+     * @name ReplaceTriggerAddress
+     * @summary Give a request start a new address (`POST /api/runtime/triggers/{id}/address`).
+     * @request POST:/api/runtime/triggers/{id}/address
+     */
+    replaceTriggerAddress: (id: string, params: RequestParams = {}) =>
+      this.request<ApiResponseInvocationTrigger, void>({
+        path: `/api/runtime/triggers/${id}/address`,
+        method: "POST",
+        format: "json",
         ...params,
       }),
 
@@ -12020,6 +12107,28 @@ export class Api<
       this.request<ApiResponseWorkflowOverviewData, any>({
         path: `/api/runtime/workflows/${id}/overview`,
         method: "GET",
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * @description Authorization: gated by `workflow:update`, as moving a workflow between folders is (see `move_workflow_handler` on why no ownership check applies).
+     *
+     * @tags workflow-controller
+     * @name UpdateWorkflowPlacementHandler
+     * @summary Change a workflow's space and/or tags, validated as creating one validates them. Answers the workflow's summary, and publishes `workflow.changed` to the spaces it left and joined.
+     * @request PATCH:/api/runtime/workflows/{id}/placement
+     */
+    updateWorkflowPlacementHandler: (
+      id: string,
+      data: UpdateWorkflowPlacementRequest,
+      params: RequestParams = {},
+    ) =>
+      this.request<any, any>({
+        path: `/api/runtime/workflows/${id}/placement`,
+        method: "PATCH",
+        body: data,
+        type: "application/json",
         format: "json",
         ...params,
       }),

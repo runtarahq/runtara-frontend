@@ -111,7 +111,7 @@
 	const facts = $derived(
 		w && d
 			? [
-					w.start?.label ?? 'No start yet',
+					w.start ? { text: w.start.label, href: '#starts' } : 'No start yet',
 					plural(d.steps.length, 'step'),
 					`version ${d.version}`,
 					`${w.runsToday} ${w.runsToday === 1 ? 'run' : 'runs'} today`

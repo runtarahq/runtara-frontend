@@ -565,16 +565,31 @@ export function handlers(engine: Engine) {
 					engine,
 					engine.updateTrigger(
 						params.id,
-						await body<{ configuration?: object | null; active?: boolean | null }>(request)
+						await body<{
+							configuration?: object | null;
+							active?: boolean | null;
+							name?: string | null;
+							single_instance?: boolean | null;
+						}>(request)
 					)
 				)
 			)
 		),
 		http.post(
 			`${RT}/triggers`,
-			safe(async ({ request }) =>
-				ok(engine, engine.issueStart(await body<IssueStartRequest>(request)), 201)
-			)
+			safe(async ({ request }) => {
+				const req = await body<IssueStartRequest & Parameters<typeof engine.addTrigger>[0]>(
+					request
+				);
+				// With a workflow it is another start for that workflow; without, a pending start.
+				return 'workflow_id' in req && req.workflow_id
+					? ok(engine, engine.addTrigger(req), 201)
+					: ok(engine, engine.issueStart(req), 201);
+			})
+		),
+		http.post<{ id: string }>(
+			`${RT}/triggers/:id/address`,
+			safe(({ params }) => ok(engine, engine.newStartAddress(params.id)))
 		),
 		http.get<{ id: string }>(
 			`${RT}/triggers/:id`,

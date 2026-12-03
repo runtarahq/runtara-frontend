@@ -623,7 +623,7 @@ function startFor(name: string, app: string, id: Id, db: Db): Start {
 			id: sId,
 			type: 'request',
 			label: 'Request · /' + name.split(' ')[0].toLowerCase(),
-			address: `${host}/api/events/${tenant}/http/${sId}/${name.split(' ')[0].toLowerCase()}`
+			address: `${host}/api/runtime/${tenant}/events/http/${sId}/run`
 		};
 	const events: Record<string, string> = {
 		Shopify: 'order created',

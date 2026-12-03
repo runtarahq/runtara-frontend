@@ -5,13 +5,17 @@
 	import { notify } from '#lib/app/notices.svelte.js';
 	import { can, canOn } from '#lib/app/session.svelte.js';
 	import { ago } from '#lib/domain/format.js';
-	import { cronWords } from '#lib/domain/schedule.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Dialog from '#lib/ui/Dialog.svelte';
+	import AddStartDialog from './AddStartDialog.svelte';
 	import SectionHead from './SectionHead.svelte';
+	import StartDialog from './StartDialog.svelte';
+	import StartRow from './StartRow.svelte';
+	import { startTitle } from './starts.js';
 
-	// What starts a workflow and which version runs (08): each start can be removed, and an
-	// earlier version made live again. Changes go through the server's own rules.
+	// What starts a workflow and which version runs (08): each start shows what it listens on
+	// and can be edited, paused or removed, and another added; an earlier version can be made
+	// live again. Changes go through the server's own rules.
 	let { workflow, onchange }: { workflow: WorkflowSummary; onchange?: () => void } = $props();
 
 	let starts = $state<InvocationTrigger[] | null>(null);
@@ -32,24 +36,49 @@
 
 	const tz = $derived(app.workspace?.timeZone ?? 'UTC');
 	const owner = $derived(workflow.owner?.kind === 'person' ? workflow.owner.id : null);
+	const canChange = $derived(canOn('trigger:update', owner));
+	const canRemove = $derived(canOn('trigger:delete', owner));
+	const canAdd = $derived(can('trigger:create'));
 
-	function startWords(t: InvocationTrigger): { what: string; detail: string | null } {
-		const cfg = (t.configuration ?? {}) as Record<string, unknown>;
-		switch (t.trigger_type) {
-			case 'CRON': {
-				const expr = typeof cfg.expression === 'string' ? cfg.expression : null;
-				const zone = typeof cfg.timezone === 'string' ? cfg.timezone : tz;
-				return {
-					what: (expr && cronWords(expr, zone)) || 'A schedule',
-					detail: expr
-				};
+	function replace(old: string, t: InvocationTrigger) {
+		starts = (starts ?? []).map((x) => (x.id === old ? t : x));
+		onchange?.();
+	}
+
+	let editing = $state<InvocationTrigger | null>(null);
+	let editOpen = $state(false);
+	function saved(t: InvocationTrigger, note?: string) {
+		if (editing) replace(editing.id, t);
+		editing = t;
+		notify({ tone: 'plain', title: 'Start saved', text: note ?? null });
+	}
+	let adding = $state(false);
+
+	// Pausing is one click; the notice offers it back.
+	let toggling = $state<string | null>(null);
+	async function setActive(t: InvocationTrigger, active: boolean, undo = true) {
+		if (toggling) return;
+		toggling = t.id;
+		error = null;
+		try {
+			const r = await core.updateStart(t.id, { active });
+			replace(t.id, r.data);
+			if (undo) {
+				const title = startTitle(r.data, tz);
+				notify({
+					tone: 'plain',
+					key: `start-active-${t.id}-${active}`,
+					title: active ? 'Start resumed' : 'Start paused',
+					text: active
+						? `${title} starts ${workflow.name} again.`
+						: `${title} no longer starts ${workflow.name} until you resume it. Runs already going carry on.`,
+					action: { label: 'Undo', run: () => void setActive(r.data, !active, false) }
+				});
 			}
-			case 'EMAIL':
-				return { what: 'An email', detail: t.name ?? null };
-			case 'APPLICATION':
-				return { what: t.app ? `An event from ${t.app}` : 'An event from an app', detail: null };
-			default:
-				return { what: 'A request', detail: t.name ?? null };
+		} catch (e) {
+			error = e instanceof ApiRequestError ? e.message : 'The start could not be changed.';
+		} finally {
+			toggling = null;
 		}
 	}
 
@@ -66,7 +95,7 @@
 			notify({
 				tone: 'plain',
 				title: 'Start removed',
-				text: `${startWords(t).what} no longer starts ${workflow.name}.`
+				text: `${startTitle(t, tz)} no longer starts ${workflow.name}.`
 			});
 			removing = null;
 			onchange?.();
@@ -107,29 +136,33 @@
 	}
 </script>
 
-<section aria-label="Starts" data-testid="workflow-starts">
-	<SectionHead title="STARTS · {starts?.length ?? '…'}" />
+<section aria-label="Starts" data-testid="workflow-starts" id="starts" class="scroll-mt-20">
+	<div class="flex min-h-7 items-center justify-between">
+		<h2 class="text-micro font-semibold tracking-eyebrow text-muted">
+			STARTS · {starts?.length ?? '…'}
+		</h2>
+		{#if canAdd}
+			<Button variant="text" onclick={() => (adding = true)} testid="add-start">
+				+ Add a start
+			</Button>
+		{/if}
+	</div>
 	{#if starts && starts.length}
 		<ul class="mt-2 rounded-container border border-hairline">
 			{#each starts as t (t.id)}
-				{@const words = startWords(t)}
-				<li
-					class="flex items-center gap-3 border-t border-row px-4 py-2 text-support first:border-t-0"
-					data-testid="start-row"
-				>
-					<div class="min-w-0 flex-1">
-						<div class="truncate font-medium">{words.what}</div>
-						{#if words.detail}<div class="truncate mono text-meta text-muted">
-								{words.detail}
-							</div>{/if}
-					</div>
-					{#if !t.active}<span class="text-meta text-muted">Paused</span>{/if}
-					{#if canOn('trigger:delete', owner)}
-						<Button variant="text" onclick={() => (removing = t)} testid="remove-start">
-							Remove
-						</Button>
-					{/if}
-				</li>
+				<StartRow
+					trigger={t}
+					zone={tz}
+					{canChange}
+					{canRemove}
+					busy={toggling === t.id}
+					onedit={() => {
+						editing = t;
+						editOpen = true;
+					}}
+					ontoggle={() => void setActive(t, !t.active)}
+					onremove={() => (removing = t)}
+				/>
 			{/each}
 		</ul>
 	{:else if starts}
@@ -174,8 +207,10 @@
 {#if removing}
 	<Dialog open={true} title="Remove this start?" onclose={() => (removing = null)}>
 		<p class="mt-4 text-support text-secondary">
-			{startWords(removing).what} will no longer start {workflow.name}. Runs already going carry on,
-			and the workflow can still be run by hand.
+			{startTitle(removing, tz)} will no longer start {workflow.name}.{removing.trigger_type ===
+			'HTTP'
+				? ' Its address stops working.'
+				: ''} Runs already going carry on, and the workflow can still be run by hand.
 		</p>
 		{#if error}<p class="mt-2 text-support text-failed-text" role="alert">{error}</p>{/if}
 		<div class="mt-5 flex justify-end gap-2">
@@ -191,3 +226,24 @@
 		</div>
 	</Dialog>
 {/if}
+
+{#if editing}
+	<StartDialog
+		bind:open={editOpen}
+		trigger={editing}
+		workflowName={workflow.name}
+		zone={tz}
+		onsaved={saved}
+	/>
+{/if}
+
+<AddStartDialog
+	bind:open={adding}
+	workflowId={workflow.id}
+	workflowName={workflow.name}
+	zone={tz}
+	onadded={(t) => {
+		starts = [...(starts ?? []), t];
+		onchange?.();
+	}}
+/>
