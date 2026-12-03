@@ -844,7 +844,7 @@ describe('RunOverlayController (Chromium browser)', () => {
             [http :as http]))
 
 (defn run [data]
-  (let [a (wf/try
+  (let [a (try
             (fn [] (http/http-request {:url "https://a"}))
             (fn [err] (wf/log :warning "c" {:id "catch-log"}) {:fb true}))
         b (map-indexed (fn [idx item] (wf/log :info (str item) {:id "in-split"})) (:items data))]

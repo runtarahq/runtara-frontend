@@ -1,5 +1,6 @@
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiRequestError, core } from '#lib/api/client.js';
+import { evaluateOnMockEngine } from '../../../mocks/evaluate-spy';
 import type { ReplEvalRequest, ReplEvalResponse, RunDetail, RunStep } from '#lib/api/types.js';
 import { LispStudioState } from '../studio.svelte';
 import {
@@ -39,6 +40,10 @@ describe('ReplSessionState (Chromium browser)', () => {
 	beforeAll(async () => {
 		await ensureWasmLoaded();
 		await setAgentCatalog([]);
+	});
+
+	beforeEach(() => {
+		evaluateOnMockEngine();
 	});
 
 	afterEach(() => {
@@ -388,7 +393,7 @@ describe('ReplSessionState (Chromium browser)', () => {
             [runtara.string :as str]))
 (def config {:name "Eff Pure" :durable true})
 (defn run [data]
-  (let [st (wf/get-state {:id "get-s"})
+  (let [st (wf/get-state {} {:id "get-s"})
         stage-upper (str/upper-case (:stage st))
         _ (wf/log :info stage-upper {:id "log-stage"})]
     {:stage stage-upper}))
@@ -415,7 +420,7 @@ describe('ReplSessionState (Chromium browser)', () => {
 (def config {:name "Branch Leak" :durable true :inputs {:flag {:type :boolean}}})
 (defn run [data]
   (if (:flag data)
-    (let [branch-val (wf/get-state {:id "get-then"})]
+    (let [branch-val (wf/get-state {} {:id "get-then"})]
       (wf/log :info "then" {:id "log-then"}))
     (let [_ (wf/log :info "else" {:id "log-else"})]
       {:ok true})))
@@ -440,7 +445,7 @@ describe('ReplSessionState (Chromium browser)', () => {
   (:require [runtara.core :as wf]))
 (def config {:name "Shadow Eff" :durable true})
 (defn run [data]
-  (let [x (wf/get-state {:id "s1"})
+  (let [x (wf/get-state {} {:id "s1"})
         x 42
         _ (wf/log :info (str x) {:id "log-x"})]
     {:x x}))
@@ -465,8 +470,8 @@ describe('ReplSessionState (Chromium browser)', () => {
   (:require [runtara.core :as wf]))
 (def config {:name "Eff Destr" :durable true})
 (defn run [data]
-  (let [{:keys [stage]} (wf/get-state {:id "get-s"})
-        [first-item second-item] (wf/get-state {:id "get-v"})
+  (let [{:keys [stage]} (wf/get-state {} {:id "get-s"})
+        [first-item second-item] (wf/get-state {} {:id "get-v"})
         _ (wf/log :info (str stage first-item second-item) {:id "log-destr"})]
     {:stage stage :first first-item :second second-item}))
 `;

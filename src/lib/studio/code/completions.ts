@@ -24,7 +24,7 @@ const WF_STDLIB_COMPLETIONS: Completion[] = [
 		label: 'wf/get-state',
 		type: 'function',
 		detail: 'stdlib',
-		info: 'Read current workflow state: (wf/get-state {:id "get-state"})'
+		info: 'Read current workflow state: (wf/get-state {} {:id "get-state"})'
 	},
 	{
 		label: 'wf/wait-for-signal',
@@ -87,16 +87,16 @@ const WF_STDLIB_COMPLETIONS: Completion[] = [
 		info: "Start the loop's next round with new values"
 	},
 	{
-		label: 'wf/try',
+		label: 'try',
 		type: 'function',
 		detail: 'control',
-		info: 'Catch transient or permanent workflow errors'
+		info: 'Catch a failed step: (try (fn [] ...) (fn [err] ...))'
 	},
 	{
-		label: 'wf/fail',
+		label: 'fail',
 		type: 'function',
-		detail: 'stdlib',
-		info: 'Fail the workflow with a structured transient or permanent error'
+		detail: 'control',
+		info: 'Fail the workflow with a structured error: (fail {:code ... :message ...})'
 	}
 ];
 

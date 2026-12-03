@@ -3713,6 +3713,44 @@ export interface ErrorStep {
   severity?: null | ErrorSeverity;
 }
 
+/**
+ * Request payload for `POST /api/runtime/expressions/evaluate`: one pure
+ * expression, compiled and run on the engine with no effects.
+ */
+export interface EvaluateExpressionRequest {
+  /** Names bound from outside, which the expression reads as locals. */
+  bindings?: Partial<Record<string, any>>;
+  /** What `data` reads. */
+  data?: any;
+  /**
+   * A form's values: the expression is a schema field's `:visible-when`
+   * or `:required-when`, and a free name is one of the form's fields
+   * (`form` is the whole form). `data`, `variables`, `run` and
+   * `bindings` are not read.
+   */
+  form?: any;
+  /** What `run` reads. */
+  run?: any;
+  /** A pure Runtara Lisp expression. */
+  source: string;
+  /** What `variables` reads. */
+  variables?: any;
+}
+
+/** Response payload for `POST /api/runtime/expressions/evaluate`. */
+export interface EvaluateExpressionResponse {
+  /** The parser's diagnostic, when the source is not an expression. */
+  diagnostic?: object | null;
+  /** Why there is no value. */
+  error?: string | null;
+  /** @format double */
+  evalMs: number;
+  /** `limit` when the expression ran past what it may use. */
+  reason?: string | null;
+  success: boolean;
+  value?: any;
+}
+
 export interface ExecuteWorkflowRequest {
   /**
    * When true, enables debug mode: execution pauses at steps with breakpoints.
@@ -5795,7 +5833,6 @@ export interface ReplEvalResponse {
   execMs: number;
   helperAdded?: string | null;
   state?: Partial<Record<string, any>> | null;
-  stdlibMode: string;
   success: boolean;
   trace?: ReplTraceEvent[];
   value?: any;
@@ -9742,6 +9779,27 @@ export class Api<
     ) =>
       this.request<ExecutionSummaryResponse, any>({
         path: `/api/runtime/executions/summary`,
+        method: "POST",
+        body: data,
+        type: "application/json",
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags workflows-controller
+     * @name EvaluateExpressionHandler
+     * @summary Evaluate one pure Runtara Lisp expression on the engine: compiled with no effects and run in a sandbox with limits on its fuel and memory. With `form`, the expression is a schema field's `:visible-when` or `:required-when` and reads the form's values. An expression that does not parse, fails or runs past its limits answers 200 with `success: false`.
+     * @request POST:/api/runtime/expressions/evaluate
+     */
+    evaluateExpressionHandler: (
+      data: EvaluateExpressionRequest,
+      params: RequestParams = {},
+    ) =>
+      this.request<EvaluateExpressionResponse, void>({
+        path: `/api/runtime/expressions/evaluate`,
         method: "POST",
         body: data,
         type: "application/json",

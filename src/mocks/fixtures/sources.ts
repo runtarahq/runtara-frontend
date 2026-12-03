@@ -412,9 +412,7 @@ const HAND_WRITTEN: Record<string, Author> = {
   (let [shipment (tables/query-rows {:table "Shipments" :where {:order_id (:order_id data)}}
                                     {:id "step_1" :name "Read open shipment"})
         answer (wf/wait-for-signal
-                 {:id "step_ask_split"
-                  :name "Ask a person"
-                  :timeout-ms ${21 * HOUR}
+                 {:timeout-ms ${21 * HOUR}
                   :action {:key "ask_split"
                            :context {:order (:order_id data)
                                      :customer (:customer data)
@@ -424,7 +422,9 @@ const HAND_WRITTEN: Record<string, Author> = {
                   :response-schema {:decision {:type :string
                                                :required true
                                                :label "Ship order in two parts?"
-                                               :enum ["split" "wait"]}}
+                                               :enum ["split" "wait"]}}}
+                 {:id "step_ask_split"
+                  :name "Ask a person"
                   :on-wait (fn [signal]
                              (slack/post-message {:channel "#fulfilment"
                                                   :text "Waiting on split decision"}
@@ -495,9 +495,7 @@ const HAND_WRITTEN: Record<string, Author> = {
   (let [matched (tables/query-rows {:table "Vendor bills" :where {:bill (:bill data)}}
                                    {:id "step_1" :name "Match bill to purchase order"})
         answer (wf/wait-for-signal
-                 {:id "step_ask_pay_bill"
-                  :name "Ask a person"
-                  :timeout-ms ${48 * HOUR}
+                 {:timeout-ms ${48 * HOUR}
                   :action {:key "ask_pay_bill"
                            :context {:supplier (:supplier data)
                                      :bill (:bill data)
@@ -507,7 +505,9 @@ const HAND_WRITTEN: Record<string, Author> = {
                   :response-schema {:decision {:type :string
                                                :required true
                                                :label "Pay the bill?"
-                                               :enum ["pay" "hold" "reject"]}}})
+                                               :enum ["pay" "hold" "reject"]}}}
+                 {:id "step_ask_pay_bill"
+                  :name "Ask a person"})
         _ (wf/log :info (str "Bill " (:bill data) ": " (:decision answer))
                   {:id "step_route" :name "Log the answer"})
         route-by-answer
@@ -526,11 +526,11 @@ const HAND_WRITTEN: Record<string, Author> = {
                                    {:id "step_email_hold"
                                     :name "Ask vendor for PO number"
                                     :connection "c_gmail"})
-          "reject" (wf/fail {:category :permanent
-                             :code "BUDGET_REJECTED"
-                             :message "Bill was rejected during approval."
-                             :id "step_err_reject"
-                             :name "Reject unapproved bill"})
+          "reject" (fail {:category :permanent
+                          :code "BUDGET_REJECTED"
+                          :message "Bill was rejected during approval."
+                          :id "step_err_reject"
+                          :name "Reject unapproved bill"})
           nil)]
     {:bill (:bill data) :matched (count (:rows matched)) :result route-by-answer}))
 `;
@@ -578,9 +578,7 @@ const HAND_WRITTEN: Record<string, Author> = {
   (let [returned (tables/query-rows {:table "Returns" :where {:order_id (:order_id data)}}
                                     {:id "step_1" :name "Look up return"})
         answer (wf/wait-for-signal
-                 {:id "step_ask_refund"
-                  :name "Ask a person"
-                  :timeout-ms ${20 * HOUR}
+                 {:timeout-ms ${20 * HOUR}
                   :action {:key "ask_refund"
                            :context {:order (:order_id data)
                                      :customer (:customer data)
@@ -589,7 +587,9 @@ const HAND_WRITTEN: Record<string, Author> = {
                   :response-schema {:decision {:type :string
                                                :required true
                                                :label "Refund or replace?"
-                                               :enum ["refund" "replace"]}}})
+                                               :enum ["refund" "replace"]}}}
+                 {:id "step_ask_refund"
+                  :name "Ask a person"})
         _ (wf/log :info (str "Return " (:order_id data) ": " (:decision answer))
                   {:id "step_route" :name "Log the answer"})
         route-by-answer
@@ -634,9 +634,7 @@ const HAND_WRITTEN: Record<string, Author> = {
                                               (:deal_id data))}
                                    {:id "step_1" :name "Fetch partner renewal" :connection "c_salesforce"})
         answer (wf/wait-for-signal
-                 {:id "step_ask_discount"
-                  :name "Ask a person"
-                  :timeout-ms ${40 * HOUR}
+                 {:timeout-ms ${40 * HOUR}
                   :action {:key "ask_discount"
                            :context {:partner (:AccountName (:body renewal))
                                      :renewal (:Amount (:body renewal))
@@ -645,7 +643,9 @@ const HAND_WRITTEN: Record<string, Author> = {
                   :response-schema {:decision {:type :string
                                                :required true
                                                :label "Discount"
-                                               :enum ["fifteen" "ten"]}}})
+                                               :enum ["fifteen" "ten"]}}}
+                 {:id "step_ask_discount"
+                  :name "Ask a person"})
         discount (if (= (:decision answer) "fifteen") 15 (:usualDiscount variables))
         quote (http/http-request {:method "PATCH"
                                   :url (str "https://acme.my.salesforce.com/services/data/v61.0/sobjects/Quote/"
@@ -683,9 +683,7 @@ const HAND_WRITTEN: Record<string, Author> = {
                                   :url (str "${ads}/keywordSpend?keyword=" (:keyword data))}
                                  {:id "step_1" :name "Read campaign spend" :connection "c_gads"})
         answer (wf/wait-for-signal
-                 {:id "step_ask_pause_ads"
-                  :name "Ask a person"
-                  :timeout-ms ${8 * HOUR}
+                 {:timeout-ms ${8 * HOUR}
                   :action {:key "ask_pause_ads"
                            :context {:keyword (:keyword data)
                                      :spent (:spent (:body spend))
@@ -693,7 +691,9 @@ const HAND_WRITTEN: Record<string, Author> = {
                   :response-schema {:decision {:type :string
                                                :required true
                                                :label "Pause or raise?"
-                                               :enum ["pause" "raise"]}}})
+                                               :enum ["pause" "raise"]}}}
+                 {:id "step_ask_pause_ads"
+                  :name "Ask a person"})
         _ (wf/log :info (str "Keyword " (:keyword data) ": " (:decision answer))
                   {:id "step_route" :name "Log the answer"})
         route-by-answer
@@ -745,9 +745,7 @@ const HAND_WRITTEN: Record<string, Author> = {
                                    {:id "step_1" :name "Read return request"})
         row (first (:rows request))
         answer (wf/wait-for-signal
-                 {:id "step_ask_return"
-                  :name "Ask a person"
-                  :timeout-ms ${72 * HOUR}
+                 {:timeout-ms ${72 * HOUR}
                   :action {:key "ask_return"
                            :context {:return-reason (:reason row)
                                      :refund-amount (:amount row)
@@ -755,7 +753,9 @@ const HAND_WRITTEN: Record<string, Author> = {
                   :response-schema {:decision {:type :string
                                                :required true
                                                :label "Accept the return?"
-                                               :enum ["approve" "reject"]}}})
+                                               :enum ["approve" "reject"]}}}
+                 {:id "step_ask_return"
+                  :name "Ask a person"})
         _ (tables/update-rows {:table "Returns"
                                :where {:order_id (:order_id data)}
                                :set {:status (:decision answer)}}
@@ -803,7 +803,7 @@ const HAND_WRITTEN: Record<string, Author> = {
         (if (> (:total data) 0)
           (let [update-systems-at-once
                 (let [crm (future
-                            (wf/try
+                            (try
                               (fn []
                                 (http/http-request {:method "PATCH"
                                                     :url (str "https://acme.my.salesforce.com/services/data/v61.0/sobjects/Opportunity/"
@@ -876,9 +876,7 @@ const HAND_WRITTEN: Record<string, Author> = {
                    (pmap
                      (fn [article]
                        (wf/ai-agent
-                         {:id "step_ai_translate"
-                          :name "Translate to German"
-                          :model "claude-sonnet-4-5"
+                         {:model "claude-sonnet-4-5"
                           :system "Translate the article clearly for DACH readers. Keep product names in English."
                           :user (str "Translate " (:title article) "\\n\\n" (:body article))
                           :tools {:glossary {:tool-type :agent
@@ -886,7 +884,9 @@ const HAND_WRITTEN: Record<string, Author> = {
                                              :agent-id "tables"
                                              :capability-id "query-rows"}}
                           :output-schema {:title_de {:type :string :label "German title" :required true}
-                                          :body_de {:type :string :label "German body" :required true}}}))
+                                          :body_de {:type :string :label "German body" :required true}}}
+                         {:id "step_ai_translate"
+                          :name "Translate to German"}))
                      (:rows articles))
         _ (slack/post-message {:channel "#content"
                                :text (str "Translated " (count translated) " articles for DACH")}
@@ -1005,7 +1005,7 @@ const HAND_WRITTEN: Record<string, Author> = {
         stock (tables/query-rows {:table "Inventory" :where {:warehouse warehouse}}
                                  {:id "step_read_stock" :name "Read stock levels"})
         active (filter (fn [row] (:active row)) (:rows stock))
-        counts (wf/try
+        counts (try
                  (fn []
                    (wf/wait-for-instances (:scanner_runs data)
                                           {:id "step_wait_children"
@@ -1013,11 +1013,12 @@ const HAND_WRITTEN: Record<string, Author> = {
                                            :mode :all
                                            :deadline-ms ${2 * HOUR}}))
                  (fn [err]
-                   (wf/fail {:category :transient
-                             :code "STOCK_SYNC_ERROR"
-                             :message "Warehouse scanner did not report in time."
-                             :id "step_stock_error"
-                             :name "Stock sync failed"})))
+                   (let [reason (or (:message err) "no report")]
+                     (fail {:category :transient
+                            :code "STOCK_SYNC_ERROR"
+                            :message (str "Warehouse scanner did not report in time: " reason)
+                            :id "step_stock_error"
+                            :name "Stock sync failed"}))))
         _ (tables/update-rows {:table "Inventory"
                                :where {:warehouse warehouse :sku (mapv :sku active)}
                                :set {:counts counts}}

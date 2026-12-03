@@ -5,7 +5,8 @@ import type {
 	ReplTraceEvent
 } from '#lib/api/types.js';
 import type { DiagnosticView } from '#lib/studio/types.js';
-import { evaluateLispExpression, validateLispWorkflow } from '#lib/studio/wasm.js';
+import { validateLispWorkflow } from '#lib/studio/wasm.js';
+import { evaluateMockExpression } from './expressions';
 
 export const AGENT_CATALOG_MOCK: AgentInfo[] = [
 	{
@@ -573,6 +574,19 @@ function containsParkingCall(src: string): boolean {
 	return /\(\s*(?:wf\/)?(?:wait-for-signal|wait-for-instances)\b/.test(stripped);
 }
 
+/** The mock engine's answer for one pure expression, in the shape the REPL reads. */
+function evaluateExpression(
+	source: string,
+	ctx: ReturnType<typeof buildContext>
+):
+	| { success: true; value: unknown }
+	| { success: false; error: string; diagnostic?: DiagnosticView } {
+	const res = evaluateMockExpression({ source, ...ctx });
+	return res.success
+		? { success: true, value: res.value ?? null }
+		: { success: false, error: res.error ?? 'No value.' };
+}
+
 function buildContext(req: ReplEvalRequest) {
 	return {
 		data: req.data ?? {},
@@ -595,8 +609,7 @@ export async function evaluateMockRepl(req: ReplEvalRequest): Promise<ReplEvalRe
 			diagnostics: [],
 			error: 'Empty REPL expression.',
 			compileMs: 0,
-			execMs: 0,
-			stdlibMode: 'linked'
+			execMs: 0
 		};
 	}
 
@@ -608,8 +621,7 @@ export async function evaluateMockRepl(req: ReplEvalRequest): Promise<ReplEvalRe
 			error:
 				'Cannot evaluate durable parking primitives (wf/wait-for-signal / wf/wait-for-instances) in stateless REPL.',
 			compileMs: 1,
-			execMs: 0,
-			stdlibMode: 'linked'
+			execMs: 0
 		};
 	}
 
@@ -627,8 +639,7 @@ export async function evaluateMockRepl(req: ReplEvalRequest): Promise<ReplEvalRe
 				diagnostics: valRes.diagnostics,
 				error: valRes.errors[0] ?? 'Workflow validation failed.',
 				compileMs: elapsed,
-				execMs: 0,
-				stdlibMode: 'linked'
+				execMs: 0
 			};
 		}
 		return {
@@ -638,8 +649,7 @@ export async function evaluateMockRepl(req: ReplEvalRequest): Promise<ReplEvalRe
 			trace: req.trace ? trace : undefined,
 			diagnostics: valRes.diagnostics,
 			compileMs: elapsed,
-			execMs: 1,
-			stdlibMode: 'linked'
+			execMs: 1
 		};
 	}
 
@@ -654,8 +664,7 @@ export async function evaluateMockRepl(req: ReplEvalRequest): Promise<ReplEvalRe
 				diagnostics: [],
 				error: 'Invalid (defn- name [params] body) definition.',
 				compileMs: 1,
-				execMs: 0,
-				stdlibMode: 'linked'
+				execMs: 0
 			};
 		}
 		const helperName = forms[1];
@@ -669,8 +678,7 @@ export async function evaluateMockRepl(req: ReplEvalRequest): Promise<ReplEvalRe
 				diagnostics: valRes.diagnostics,
 				error: valRes.errors[0] ?? 'Invalid helper definition.',
 				compileMs: elapsed,
-				execMs: 0,
-				stdlibMode: 'linked'
+				execMs: 0
 			};
 		}
 		return {
@@ -681,8 +689,7 @@ export async function evaluateMockRepl(req: ReplEvalRequest): Promise<ReplEvalRe
 			trace: req.trace ? trace : undefined,
 			diagnostics: [],
 			compileMs: elapsed,
-			execMs: 1,
-			stdlibMode: 'linked'
+			execMs: 1
 		};
 	}
 
@@ -695,8 +702,7 @@ export async function evaluateMockRepl(req: ReplEvalRequest): Promise<ReplEvalRe
 				diagnostics: [],
 				error: 'Expected (def name expr).',
 				compileMs: 1,
-				execMs: 0,
-				stdlibMode: 'linked'
+				execMs: 0
 			};
 		}
 		const bindingName = forms[1];
@@ -712,12 +718,11 @@ export async function evaluateMockRepl(req: ReplEvalRequest): Promise<ReplEvalRe
 				diagnostics: valRes.diagnostics,
 				error: valRes.errors[0] ?? errs[0]?.message ?? 'Invalid expression.',
 				compileMs,
-				execMs: 0,
-				stdlibMode: 'linked'
+				execMs: 0
 			};
 		}
 		const expanded = expandHelperCalls(exprSrc, helpersMap);
-		const evalRes = await evaluateLispExpression(expanded, ctx);
+		const evalRes = evaluateExpression(expanded, ctx);
 		const execMs = Math.max(1, Math.round(performance.now() - started) - compileMs);
 		if (!evalRes.success) {
 			return {
@@ -726,8 +731,7 @@ export async function evaluateMockRepl(req: ReplEvalRequest): Promise<ReplEvalRe
 				diagnostics: evalRes.diagnostic ? [evalRes.diagnostic] : [],
 				error: evalRes.error,
 				compileMs,
-				execMs,
-				stdlibMode: 'linked'
+				execMs
 			};
 		}
 		if (req.trace) {
@@ -746,8 +750,7 @@ export async function evaluateMockRepl(req: ReplEvalRequest): Promise<ReplEvalRe
 			trace: req.trace ? trace : undefined,
 			diagnostics: [],
 			compileMs,
-			execMs,
-			stdlibMode: 'linked'
+			execMs
 		};
 	}
 
@@ -770,8 +773,7 @@ export async function evaluateMockRepl(req: ReplEvalRequest): Promise<ReplEvalRe
 			trace: req.trace ? trace : undefined,
 			diagnostics: [],
 			compileMs: elapsed,
-			execMs: 1,
-			stdlibMode: 'linked'
+			execMs: 1
 		};
 	}
 
@@ -779,7 +781,7 @@ export async function evaluateMockRepl(req: ReplEvalRequest): Promise<ReplEvalRe
 	if (forms && forms[0] === 'wf/set-state') {
 		const mapExpr = forms[1] ?? '{}';
 		const expanded = expandHelperCalls(mapExpr, helpersMap);
-		const evalRes = await evaluateLispExpression(expanded, ctx);
+		const evalRes = evaluateExpression(expanded, ctx);
 		const elapsed = Math.max(1, Math.round(performance.now() - started));
 		if (!evalRes.success) {
 			return {
@@ -788,8 +790,7 @@ export async function evaluateMockRepl(req: ReplEvalRequest): Promise<ReplEvalRe
 				diagnostics: evalRes.diagnostic ? [evalRes.diagnostic] : [],
 				error: evalRes.error,
 				compileMs: elapsed,
-				execMs: 0,
-				stdlibMode: 'linked'
+				execMs: 0
 			};
 		}
 		const patch =
@@ -813,8 +814,7 @@ export async function evaluateMockRepl(req: ReplEvalRequest): Promise<ReplEvalRe
 			trace: req.trace ? trace : undefined,
 			diagnostics: [],
 			compileMs: elapsed,
-			execMs: 1,
-			stdlibMode: 'linked'
+			execMs: 1
 		};
 	}
 
@@ -823,7 +823,7 @@ export async function evaluateMockRepl(req: ReplEvalRequest): Promise<ReplEvalRe
 		const level = forms[1] ?? ':info';
 		const msgExpr = forms[2] ?? '""';
 		const expanded = expandHelperCalls(msgExpr, helpersMap);
-		const evalRes = await evaluateLispExpression(expanded, ctx);
+		const evalRes = evaluateExpression(expanded, ctx);
 		const elapsed = Math.max(1, Math.round(performance.now() - started));
 		if (!evalRes.success) {
 			return {
@@ -832,8 +832,7 @@ export async function evaluateMockRepl(req: ReplEvalRequest): Promise<ReplEvalRe
 				diagnostics: evalRes.diagnostic ? [evalRes.diagnostic] : [],
 				error: evalRes.error,
 				compileMs: elapsed,
-				execMs: 0,
-				stdlibMode: 'linked'
+				execMs: 0
 			};
 		}
 		if (req.trace) {
@@ -853,8 +852,7 @@ export async function evaluateMockRepl(req: ReplEvalRequest): Promise<ReplEvalRe
 			trace: req.trace ? trace : undefined,
 			diagnostics: [],
 			compileMs: elapsed,
-			execMs: 1,
-			stdlibMode: 'linked'
+			execMs: 1
 		};
 	}
 
@@ -877,8 +875,7 @@ export async function evaluateMockRepl(req: ReplEvalRequest): Promise<ReplEvalRe
 			trace: req.trace ? trace : undefined,
 			diagnostics: [],
 			compileMs: elapsed,
-			execMs: 1,
-			stdlibMode: 'linked'
+			execMs: 1
 		};
 	}
 
@@ -894,13 +891,12 @@ export async function evaluateMockRepl(req: ReplEvalRequest): Promise<ReplEvalRe
 			diagnostics: valRes.diagnostics,
 			error: valRes.errors[0] ?? errs[0]?.message ?? 'Invalid expression.',
 			compileMs,
-			execMs: 0,
-			stdlibMode: 'linked'
+			execMs: 0
 		};
 	}
 
 	const expanded = expandHelperCalls(source, helpersMap);
-	const evalRes = await evaluateLispExpression(expanded, ctx);
+	const evalRes = evaluateExpression(expanded, ctx);
 	const execMs = Math.max(1, Math.round(performance.now() - started) - compileMs);
 	if (!evalRes.success) {
 		return {
@@ -909,8 +905,7 @@ export async function evaluateMockRepl(req: ReplEvalRequest): Promise<ReplEvalRe
 			diagnostics: evalRes.diagnostic ? [evalRes.diagnostic] : [],
 			error: evalRes.error,
 			compileMs,
-			execMs,
-			stdlibMode: 'linked'
+			execMs
 		};
 	}
 
@@ -931,7 +926,6 @@ export async function evaluateMockRepl(req: ReplEvalRequest): Promise<ReplEvalRe
 		trace: req.trace ? trace : undefined,
 		diagnostics: valRes.diagnostics.filter((d: DiagnosticView) => d.severity !== 'error'),
 		compileMs,
-		execMs,
-		stdlibMode: 'linked'
+		execMs
 	};
 }

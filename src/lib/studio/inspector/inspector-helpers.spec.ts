@@ -1,4 +1,5 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { evaluateOnMockEngine } from '../../../mocks/evaluate-spy';
 import { projectLispFlowGraph } from '../wasm';
 import { ensureWasmLoaded } from '../wasm';
 import {
@@ -11,6 +12,9 @@ import {
 describe('inspector-helpers', () => {
 	beforeAll(async () => {
 		await ensureWasmLoaded();
+	});
+	beforeEach(() => {
+		evaluateOnMockEngine();
 	});
 
 	it('toPatchNumber handles string | number | null | undefined safely', () => {
@@ -254,20 +258,20 @@ describe('inspector-helpers', () => {
   (let [outerModel "gpt-4.1"
         parRes (let [a (future (let [parAModel "gpt-4o"
                              _ (wf/log :info parAModel {:id "log-par-a"})]
-                         parAModel)) b (future (wf/ai-agent {:id "ai-par-b"
-                                     :model "gpt-4o-mini"
+                         parAModel)) b (future (wf/ai-agent {:model "gpt-4o-mini"
                                      :system "Assist"
-                                     :user "Parallel B"}))] {:a @a :b @b})
+                                     :user "Parallel B"}
+                                                            {:id "ai-par-b"}))] {:a @a :b @b})
         condRes (cond
                   (:first data)
                   (let [condArmModel "gpt-4o"
                         _ (wf/log :info condArmModel {:id "log-cond-0"})]
                     condArmModel)
                   :else
-                  (wf/ai-agent {:id "ai-cond-else"
-                                :model "gpt-4o-mini"
+                  (wf/ai-agent {:model "gpt-4o-mini"
                                 :system "Assist"
-                                :user "Cond Else"}))]
+                                :user "Cond Else"}
+                               {:id "ai-cond-else"}))]
     condRes))
 `;
 		const projected = await projectLispFlowGraph(multiBranchSource, undefined, {
@@ -307,11 +311,11 @@ describe('inspector-helpers', () => {
 
 (defn run [data]
   (let [spRes ^{:id "split-items"} (map-indexed (fn [idx item] (do (wf/log :info (str item ":" idx) {:id "log-split"}) item)) (:items data))
-        whRes ^{:id "poll-loop"} (loop [prev nil idx 0] (if (and (< idx 3) (< idx 2)) (recur (wf/ai-agent {:id "ai-in-while"
-                                  :model "gpt-4o-mini"
+        whRes ^{:id "poll-loop"} (loop [prev nil idx 0] (if (and (< idx 3) (< idx 2)) (recur (wf/ai-agent {:model "gpt-4o-mini"
                                   :system "Assist"
-                                  :user "Loop"}) (inc idx)) prev))
-        tryRes (wf/try
+                                  :user "Loop"}
+                                                                                                          {:id "ai-in-while"}) (inc idx)) prev))
+        tryRes (try
                  (fn []
                    (wf/log :info "try body" {:id "log-try"})
                    {:ok true})
@@ -324,14 +328,14 @@ describe('inspector-helpers', () => {
                      :else
                      {:recovered false})))
         sigRes (wf/wait-for-signal
+                 {:timeout-ms 5000}
                  {:id "wait-sig"
-                  :timeout-ms 5000
                   :on-wait (fn [sig]
                              (wf/log :info (str sig) {:id "log-on-wait"}))})
-        aiRes (wf/ai-agent {:id "ai-after-all"
-                            :model "gpt-4o-mini"
+        aiRes (wf/ai-agent {:model "gpt-4o-mini"
                             :system "Assist"
-                            :user "After containers"})]
+                            :user "After containers"}
+                           {:id "ai-after-all"})]
     aiRes))
 `;
 		for (const includePureBindings of [true, false]) {
@@ -378,10 +382,10 @@ describe('inspector-helpers', () => {
 
 (defn run [data]
   (let [item (map-indexed (fn [idx item] (do (wf/log :info (str item ":" idx) {:id "log-split"}) item)) (:items data))
-        aiRes (wf/ai-agent {:id "ai-after-same"
-                            :model "gpt-4o-mini"
+        aiRes (wf/ai-agent {:model "gpt-4o-mini"
                             :system "Assist"
-                            :user "After split"})]
+                            :user "After split"}
+                           {:id "ai-after-same"})]
     aiRes))
 `;
 		const sharedProj = await projectLispFlowGraph(sharedNameSource, undefined, {

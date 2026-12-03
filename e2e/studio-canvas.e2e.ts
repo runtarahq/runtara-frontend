@@ -70,8 +70,12 @@ function canvasNodes(page: Page): Locator {
 	return page.getByTestId('studio-canvas').locator('[data-node-id]');
 }
 
+/** A canvas node by its id, or by the step id the source gave it (a `fail` step's node is `fail:N`). */
 function canvasNodeById(page: Page, nodeId: string): Locator {
-	return page.getByTestId('studio-canvas').locator(`[data-node-id="${nodeId}"]`).first();
+	return page
+		.getByTestId('studio-canvas')
+		.locator(`[data-node-id="${nodeId}"], [data-runtime-step-id="${nodeId}"]`)
+		.first();
 }
 
 async function requireNodeId(locator: Locator): Promise<string> {
@@ -1762,7 +1766,9 @@ test.describe('F05 · Data-Flow Visibility Overlay — Tier 2', () => {
 		}
 	});
 
-	test('T2-F05-02: wf/set-state to wf/get-state renders state data-flow edge', async ({ page }) => {
+	test('T2-F05-02: wf/get-state renders a data-flow edge to what reads its value', async ({
+		page
+	}) => {
 		const { errors, dispose } = attachErrorListeners(page);
 		let workflowId = '';
 		try {
@@ -1782,12 +1788,12 @@ test.describe('F05 · Data-Flow Visibility Overlay — Tier 2', () => {
 			const getStateId = await requireNodeId(getStateNode);
 			await selectCanvasNode(page, getStateId);
 
-			const stateArc = page
+			// Since runtara 14.0.1 the projection has no state arcs (`wf/set-state` -> `wf/get-state`):
+			// the state read is a step whose value flows to what reads it.
+			const readArc = page
 				.getByTestId('studio-canvas')
-				.locator(
-					`[data-testid="studio-edge-dataflow"][data-from-node="mark-processed"][data-to-node="${getStateId}"]`
-				);
-			await expect(stateArc.first()).toBeVisible();
+				.locator(`[data-testid="studio-edge-dataflow"][data-from-node="${getStateId}"]`);
+			await expect(readArc.first()).toBeVisible();
 
 			expect(errors).toEqual([]);
 		} finally {

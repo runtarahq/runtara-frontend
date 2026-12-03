@@ -19,6 +19,7 @@ import type {
 	SaveSourceRequest
 } from '#lib/api/types.js';
 import { ApiFailure, EntitlementFailure, type Engine, type ListParams } from './engine';
+import { evaluateMockExpression, type MockEvaluateRequest } from './expressions';
 
 const RT = '*/api/runtime';
 const OB = '*/api/onboarding';
@@ -535,6 +536,13 @@ export function handlers(engine: Engine) {
 					engine,
 					engine.executeWorkflow(String(params.id), await body<ExecuteWorkflowPayload>(request))
 				)
+			)
+		),
+		http.post(`${RT}/expressions/evaluate`, async ({ request }) =>
+			plainSafe(async () =>
+				HttpResponse.json(evaluateMockExpression(await body<MockEvaluateRequest>(request)), {
+					status: 200
+				})
 			)
 		),
 		http.post(`${RT}/repl/eval`, async ({ request }) =>

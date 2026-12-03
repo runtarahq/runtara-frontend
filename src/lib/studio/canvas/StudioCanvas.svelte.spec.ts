@@ -74,7 +74,7 @@ const CONTAINERS_SOURCE = `(ns spec.canvas-containers
   (let [par (let [branchA (future (do (wf/log :info "A" {:id "par-log-a"}) {:a 1})) branchB (future (do (wf/delay 100 {:id "par-delay-b"}) {:b 2}))] {:branchA @branchA :branchB @branchB})
         sp ^{:id "split-items"} (map-indexed (fn [idx item] (do (wf/log :info (str "Item " idx) {:id "split-log"}) {:item item})) (:items data))
         wh ^{:id "poll-loop"} (loop [prev nil idx 0] (if (and (< idx 3) (< idx 2)) (recur (do (wf/delay 50 {:id "while-delay"}) {:iter idx}) (inc idx)) prev))
-        tr (wf/try
+        tr (try
              (fn []
                (wf/log :info "Try" {:id "try-log"})
                {:ok true})
@@ -83,8 +83,9 @@ const CONTAINERS_SOURCE = `(ns spec.canvas-containers
                  (= (:category err) "transient")
                  (wf/log :warning "Recover" {:id "catch-transient"})
                  :else
-                 (wf/fail {:category :permanent :code "FATAL" :message "Fatal" :id "catch-fatal"}))))
+                 (fail {:category :permanent :code "FATAL" :message "Fatal" :id "catch-fatal"}))))
         sig (wf/wait-for-signal
+              {}
               {:id "approval-gate"
                :on-wait (fn [signal]
                           (wf/log :info (str "Wait " signal) {:id "on-wait-log"}))})]
@@ -118,7 +119,7 @@ const PURE_SELF_EDGE_SOURCE = `(ns spec.canvas-pure-self-edges
   (let [par (let [pureA (future (let [a1 1
                               a2 (+ a1 2)]
                           {:a a2})) emptyB (future {:b 1}) stepC (future (do (wf/log :info "C" {:id "par-step-c"}) {:c 2}))] {:pureA @pureA :emptyB @emptyB :stepC @stepC})
-        tr (wf/try
+        tr (try
              (fn []
                (let [t1 42]
                  {:t t1}))
@@ -131,6 +132,7 @@ const PURE_SELF_EDGE_SOURCE = `(ns spec.canvas-pure-self-edges
                  (let [r2 "fallback"]
                    {:r r2}))))
         sig (wf/wait-for-signal
+              {}
               {:id "pure-wait"
                :on-wait (fn [signal]
                           (let [msg (str "waiting " signal)]
@@ -156,7 +158,7 @@ const POPULATED_CONTAINER_BINDINGS_SOURCE = `(ns spec.canvas-populated-container
         wh ^{:id "pb-while"} (loop [prev nil idx 0] (if (and (< idx 2) (< idx 1)) (recur (let [ms (+ (* idx 10) 25)
                      _ (wf/delay ms {:id "pb-while-delay"})]
                  {:ms ms}) (inc idx)) prev))
-        tr (wf/try
+        tr (try
              (fn []
                (wf/log :info "try" {:id "pb-try-log"}))
              (fn [err]
@@ -164,6 +166,7 @@ const POPULATED_CONTAINER_BINDINGS_SOURCE = `(ns spec.canvas-populated-container
                      _ (wf/log :error (str "err-" code) {:id "pb-catch-log"})]
                  {:err code})))
         sig (wf/wait-for-signal
+              {}
               {:id "pb-wait"
                :on-wait (fn [signal]
                           (let [note (str "sig-" signal)
@@ -502,14 +505,15 @@ describe('StudioCanvas (@xyflow/svelte v2)', () => {
 			onInsertAt
 		});
 
+		// A `try` with no step in it is plain code since runtara 14.0.1: no container, no slots.
 		await expect
 			.poll(() => document.querySelectorAll('[data-testid="studio-collapsed-bindings"]').length, {
 				timeout: 5000
 			})
-			.toBeGreaterThanOrEqual(5);
+			.toBeGreaterThanOrEqual(3);
 
-		// Pure-binding self-edge slots across Parallel, Try, WaitForSignal:on-wait must NOT render + Add step
-		// (a split or loop over pure values is a plain value, not a container, so has no slot);
+		// Pure-binding self-edge slots across Parallel and WaitForSignal :on-wait must NOT render + Add step
+		// (a split, loop or try over pure values is a plain value, not a container, so has no slot);
 		// only truly empty slots without a self-edge (Parallel :emptyB) render + Add step.
 		const addStepBtns = [
 			...document.querySelectorAll('[data-testid="studio-node-container"] button')
@@ -1202,9 +1206,9 @@ const WORDS_SOURCE = `(ns workflow.main
   (let [order-total (* (:qty data) 2)
         _ (wf/log :info (str "SKU " (:sku data) " total=" order-total) {:id "log-stock-check"})
         _ (if (< (:qty data) 5)
-            (wf/wait-for-signal {:id "inventory-approval"
-                                 :timeout-ms 60000
-                                 :response-schema {:approved {:type :boolean :required true}}})
+            (wf/wait-for-signal {:timeout-ms 60000
+                                 :response-schema {:approved {:type :boolean :required true}}}
+                                {:id "inventory-approval"})
             (wf/log :info "In stock" {:id "log-ok"}))]
     {:sku (:sku data) :status "ok" :total order-total}))
 `;

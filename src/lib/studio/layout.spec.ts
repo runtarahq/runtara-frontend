@@ -55,7 +55,7 @@ const CONTAINERS_SOURCE = `(ns spec.containers
         par (let [branchA (future (do (wf/log :info "Parallel A" {:id "par-log-a"}) {:a 1})) branchB (future (do (wf/delay 100 {:id "par-delay-b"}) {:b 2}))] {:branchA @branchA :branchB @branchB})
         split-res ^{:id "split-items"} (map-indexed (fn [idx item] (do (wf/log :info (str "Split " idx) {:id "split-log"}) {:item item :idx idx})) (:items data))
         while-res ^{:id "poll-loop"} (loop [prev nil idx 0] (if (and (< idx 3) (< idx 2)) (recur (do (wf/delay 50 {:id "while-delay"}) {:iter idx}) (inc idx)) prev))
-        try-res (wf/try
+        try-res (try
                   (fn []
                     (wf/log :info "Inside try" {:id "try-log"})
                     {:ok true})
@@ -66,20 +66,20 @@ const CONTAINERS_SOURCE = `(ns spec.containers
                         (wf/log :warning "Transient" {:id "catch-transient"})
                         {:ok false})
                       :else
-                      (wf/fail {:category :permanent
+                      (fail {:category :permanent
                                 :code "FATAL"
                                 :message "Fatal"
                                 :id "catch-fatal"}))))
         sig (wf/wait-for-signal
+              {:timeout-ms 60000}
               {:id "approval-gate"
-               :timeout-ms 60000
                :on-wait (fn [signal]
                           (wf/log :info (str "Wait " signal) {:id "on-wait-log"}))})]
     (case (:mode data)
       "fast" (if (= tier "enterprise")
                {:mode "fast" :tier tier :par par :split split-res :while while-res :try try-res :sig sig}
                {:mode "fast-std"})
-      "abort" (wf/fail {:category :permanent :code "ABORT" :message "Abort" :id "abort-fail"})
+      "abort" (fail {:category :permanent :code "ABORT" :message "Abort" :id "abort-fail"})
       {:mode "default"})))
 `;
 
@@ -102,7 +102,7 @@ const PURE_SELF_EDGE_SOURCE = `(ns spec.pure-self-edges
         wh ^{:id "pure-while"} (loop [prev nil idx 0] (if (and (< idx 2) (< idx 1)) (recur (let [next-v (+ idx 10)
                  _ (wf/delay 10 {:id "while-step"})]
                  {:v next-v}) (inc idx)) prev))
-        tr (wf/try
+        tr (try
              (fn []
                (let [t1 42]
                  {:t t1}))
@@ -115,6 +115,7 @@ const PURE_SELF_EDGE_SOURCE = `(ns spec.pure-self-edges
                  (let [r2 "fallback"]
                    {:r r2}))))
         sig (wf/wait-for-signal
+              {}
               {:id "pure-wait"
                :on-wait (fn [signal]
                           (let [msg (str "waiting " signal)]
@@ -131,7 +132,7 @@ const DEEP_NESTING_SOURCE = `(ns spec.deep-nesting
    :inputs {:flag {:type :boolean} :items {:type :array}}})
 
 (defn run [data]
-  (wf/try
+  (try
     (fn []
       ^{:id "outer-split"} (map-indexed (fn [idx item] (if (:flag data)
             (wf/log :info "True branch" {:id "deep-true-log"})
@@ -146,7 +147,7 @@ const TERMINAL_FAIL_SOURCE = `(ns spec.terminal-fail
 (def config {:name "Terminal Fail"})
 
 (defn run [data]
-  (wf/fail {:category :permanent :code "BOOM" :message "Stopped" :id "stop-fail"}))
+  (fail {:category :permanent :code "BOOM" :message "Stopped" :id "stop-fail"}))
 `;
 
 function projectMustSucceed(
@@ -573,7 +574,12 @@ describe('layoutFlowGraph (deterministic bottom-up tree-box layout)', () => {
 		const selfEdges = res.edges.filter(
 			(e) => e.data?.kind === 'control' && e.data.isSelfEdge === true
 		);
-		expect(selfEdges.length).toBeGreaterThanOrEqual(4);
+		// A `try` with no step in it is plain code since runtara 14.0.1, so it draws no slots:
+		// the self-edges are the pure branch of the futures and the wait's `:on-wait`.
+		expect(selfEdges.map((e) => `${e.source} ${e.sourceHandle}`).sort()).toEqual([
+			'par slot-out:branch:pureA',
+			'pure-wait slot-out:on-wait'
+		]);
 
 		for (const edge of selfEdges) {
 			expect(edge.source).toBe(edge.target);
@@ -606,14 +612,19 @@ describe('layoutFlowGraph (deterministic bottom-up tree-box layout)', () => {
 		expect(collapsedRes.edges.some((e) => e.source === 'par' && e.target === 'par')).toBe(false);
 	});
 
-	it('lays out terminal wf/fail workflow cleanly even when Finish has zero incoming edges', () => {
+	it('lays out terminal fail workflow cleanly even when Finish has zero incoming edges', () => {
 		const view = projectMustSucceed(TERMINAL_FAIL_SOURCE, { includePureBindings: true });
 		const res = layoutFlowGraph(view);
 		assertLayoutInvariants(view, res);
 
 		expect(res.nodes.some((n) => n.id === 'start')).toBe(true);
 		expect(res.nodes.some((n) => n.id === 'finish')).toBe(true);
-		expect(res.nodes.some((n) => n.id === 'stop-fail')).toBe(true);
+		// A `fail` step's node is `fail:N`; the `:id` it was given is the step the run records.
+		expect(
+			res.nodes.some(
+				(n) => n.data.flowNode?.kind === 'Error' && n.data.flowNode.runtimeStepId === 'stop-fail'
+			)
+		).toBe(true);
 	});
 
 	it('terminates cleanly on cyclic parentId graphs without hanging', () => {

@@ -177,9 +177,9 @@ const ORDER_REORDER_LISP_SOURCE = `(ns e2e.order-reorder
         _ (wf/log :info (str "SKU " (:sku data) " total=" order-total) {:id "log-stock-check"})]
     (if low-stock
       (let [approval (wf/wait-for-signal
-                       {:id "inventory-approval"
-                        :timeout-ms 60000
-                        :response-schema {:approved {:type :boolean :required true}}})]
+                       {:timeout-ms 60000
+                        :response-schema {:approved {:type :boolean :required true}}}
+                       {:id "inventory-approval"})]
         {:sku (:sku data) :status "reorder-pending" :approved (:approved approval)})
       {:sku (:sku data) :status "ok" :total order-total})))
 `;
@@ -216,14 +216,14 @@ const DACH_TRANSLATION_LISP_SOURCE = `(ns e2e.dach-translation
    :inputs {:articles {:type :array :required true}}})
 
 (defn run [data]
-  (let [translated ^{:id "split-articles" :parallelism 2 :batch-size 1} (map-indexed (fn [idx article] (let [ai-res (wf/ai-agent
-                                      {:id "translate-dach"
-                                       :name "Translate DACH Copy"
-                                       :system "Translate retail product descriptions into DACH German."
+  (let [translated ^{:id "split-articles" :parallelism 2} (map-indexed (fn [idx article] (let [ai-res (wf/ai-agent
+                                      {:system "Translate retail product descriptions into DACH German."
                                        :user (str "Article #" idx ": " (:title article))
                                        :model "gpt-4o-mini"
                                        :temperature 0.2
-                                       :max-tokens 512})]
+                                       :max-tokens 512}
+                                      {:id "translate-dach"
+                                       :name "Translate DACH Copy"})]
                          {:idx idx :translated ai-res})) (:articles data))]
     {:count (count translated) :results translated}))
 `;
@@ -239,7 +239,7 @@ const PAYMENT_ESCALATION_LISP_SOURCE = `(ns e2e.payment-escalation
             :amount {:type :number :required true}}})
 
 (defn run [data]
-  (let [attempt (wf/try
+  (let [attempt (try
                   (fn []
                     (wf/log :info (str "Charging payment " (:paymentId data)) {:id "charge-payment"})
                     {:charged true})
@@ -250,14 +250,14 @@ const PAYMENT_ESCALATION_LISP_SOURCE = `(ns e2e.payment-escalation
                         (wf/delay 500 {:id "retry-backoff"})
                         {:charged false :retryable true})
                       :else
-                      (wf/fail {:category :permanent
+                      (fail {:category :permanent
                                 :code "PAYMENT_DECLINED"
                                 :message (str "Declined: " (:message err))
                                 :id "fail-payment"}))))
         decision (wf/wait-for-signal
+                   {:timeout-ms 60000
+                    :response-schema {:action {:type :string :required true}}}
                    {:id "escalate-payment"
-                    :timeout-ms 60000
-                    :response-schema {:action {:type :string :required true}}
                     :on-wait (fn [sig]
                                (wf/log :info (str "Escalation waiting: " sig) {:id "on-wait-escalate"}))})]
     {:paymentId (:paymentId data) :attempt attempt :decision decision}))
@@ -284,7 +284,7 @@ const NIGHTLY_STOCK_STATE_LISP_SOURCE = `(ns e2e.nightly-stock-state
         _ (wf/set-state {:remaining (:initialStock data)
                          :status (if (> needed 0) "reorder" "healthy")}
                         {:id "persist-stock-state"})
-        snapshot (wf/get-state {:id "read-stock-state"})]
+        snapshot (wf/get-state {} {:id "read-stock-state"})]
     {:needed needed :loop loop-res :snapshot snapshot}))
 `;
 
@@ -372,7 +372,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Combinations', () => {
 		expect(errors).toEqual([]);
 	});
 
-	test('T3-S03: BindingInspectorForm live pure-eval preview + Test step in REPL -> consistent stdlibMode linked result', async ({
+	test('T3-S03: BindingInspectorForm live pure-eval preview + Test step in REPL -> consistent result', async ({
 		page
 	}) => {
 		// BUG (mock REPL): src/mocks/repl.ts buildValidationWrapper() wraps the expression in a
@@ -407,10 +407,9 @@ test.describe('Tier 3 — Cross-Feature Pairwise Combinations', () => {
 			const evalRes = await evalResPromise;
 			expect(evalRes.ok()).toBe(true);
 			const evalPayload = extractReplPayload(await evalRes.json());
-			expect(evalPayload.stdlibMode).toBe('linked');
+			expect(evalPayload.success).toBe(true);
 
 			await expect(page.getByTestId('studio-repl-drawer')).toBeVisible();
-			await expect(page.getByTestId('repl-stdlib-badge')).toContainText(/linked/i);
 			await expect(page.getByTestId('repl-result')).toBeVisible();
 			await expect(page.getByTestId('repl-error')).toBeHidden();
 
@@ -652,10 +651,9 @@ test.describe('Tier 3 — Cross-Feature Pairwise Combinations', () => {
 			const evalRes = await evalPromise;
 			expect(evalRes.ok()).toBe(true);
 			const evalPayload = extractReplPayload(await evalRes.json());
-			expect(evalPayload.stdlibMode).toBe('linked');
+			expect(evalPayload.success).toBe(true);
 
 			await expect(page.getByTestId('studio-repl-drawer')).toBeVisible();
-			await expect(page.getByTestId('repl-stdlib-badge')).toContainText(/linked/i);
 			await expect(page.getByTestId('repl-result')).toContainText('90');
 			await expect(page.getByTestId('repl-error')).toBeHidden();
 		} finally {
@@ -739,8 +737,10 @@ test.describe('Tier 3 — Cross-Feature Pairwise Combinations', () => {
 
 			await setViewMode(page, 'Flow');
 			await expect(page.getByTestId('studio-canvas')).toBeVisible();
-			await expect(page.getByTestId('studio-edge-dataflow').first()).toBeVisible();
 			await expect(page.getByTestId('inspector-heading')).toContainText('Mark processed');
+			// Writing a constant to state reads nothing; a step that reads values still draws them.
+			await selectCanvasNode(page, 'log-total');
+			await expect(page.getByTestId('studio-edge-dataflow').first()).toBeVisible();
 		} finally {
 			dispose();
 			await deleteWorkflowViaApi(page, wf.id);
@@ -847,7 +847,6 @@ test.describe('Tier 3 — Cross-Feature Pairwise Combinations', () => {
 			await expect(replayBtn).toBeVisible();
 			await replayBtn.click();
 			await expect(page.getByTestId('studio-repl-drawer')).toBeVisible();
-			await expect(page.getByTestId('repl-stdlib-badge')).toContainText(/linked/i);
 			await expect(page.getByTestId('repl-result')).toBeVisible();
 		} finally {
 			dispose();
@@ -903,7 +902,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Combinations', () => {
 		expect(errors).toEqual([]);
 	});
 
-	test('T3-S13: wf/set-state insertion + wf/get-state consumer -> state DataFlowEdge + REPL state round-trip', async ({
+	test('T3-S13: wf/get-state consumer -> its DataFlowEdge + REPL state round-trip', async ({
 		page
 	}) => {
 		const { errors, dispose } = attachErrorListeners(page);
@@ -915,12 +914,11 @@ test.describe('Tier 3 — Cross-Feature Pairwise Combinations', () => {
 
 		try {
 			await openStudio(page, `/workflows/${wf.id}/edit`);
-			await selectCanvasNode(page, 'mark-processed');
+			// No state arcs since runtara 14.0.1: the state read's value flows to what reads it.
+			await selectCanvasNode(page, 'st');
 
-			const stateEdges = page.locator(
-				'[data-testid="studio-edge-dataflow"][data-from-node="mark-processed"]'
-			);
-			await expect(stateEdges.first()).toBeVisible();
+			const readEdges = page.locator('[data-testid="studio-edge-dataflow"][data-from-node="st"]');
+			await expect(readEdges.first()).toBeVisible();
 
 			await page
 				.getByTestId('studio-canvas')
@@ -929,7 +927,6 @@ test.describe('Tier 3 — Cross-Feature Pairwise Combinations', () => {
 				.click();
 			await tryThisStep(page);
 			await expect(page.getByTestId('studio-repl-drawer')).toBeVisible();
-			await expect(page.getByTestId('repl-stdlib-badge')).toContainText(/linked/i);
 
 			await fillReplInput(page, '(wf/set-state {:stage "ready"})');
 			const setStateResPromise = page.waitForResponse(
@@ -1313,7 +1310,7 @@ test.describe('Tier 4 — Real-World Application Scenarios', () => {
 		expect(errors).toEqual([]);
 	});
 
-	test('T4-S05: Nightly Stock State Machine -> loop, wf/set-state->wf/get-state, defn- helper, pure-eval preview & CM6 sync', async ({
+	test('T4-S05: Nightly Stock State Machine -> loop, wf/set-state inputs, defn- helper, pure-eval preview & CM6 sync', async ({
 		page
 	}) => {
 		const { errors, dispose } = attachErrorListeners(page);
@@ -1338,7 +1335,7 @@ test.describe('Tier 4 — Real-World Application Scenarios', () => {
 			await expect(
 				page
 					.getByTestId('studio-canvas')
-					.locator('[data-testid="studio-edge-dataflow"][data-from-node="persist-stock-state"]')
+					.locator('[data-testid="studio-edge-dataflow"][data-to-node="persist-stock-state"]')
 					.first()
 			).toBeVisible();
 			await assertNoNodeOverlap(canvasNodes(page));
@@ -1360,7 +1357,7 @@ test.describe('Tier 4 — Real-World Application Scenarios', () => {
 		expect(errors).toEqual([]);
 	});
 
-	test('T4-S06: Live Server End-to-End Authoring & Linked REPL Verification -> stdlibMode linked & zero persisted instances', async ({
+	test('T4-S06: Live Server End-to-End Authoring & Linked REPL Verification -> zero persisted instances', async ({
 		page
 	}) => {
 		const { errors, dispose } = attachErrorListeners(page);
@@ -1402,10 +1399,8 @@ test.describe('Tier 4 — Real-World Application Scenarios', () => {
 			const evalPayload = extractReplPayload(await evalRes.json());
 			expect(evalPayload.success).toBe(true);
 			expect(evalPayload.value).toBe(11);
-			expect(evalPayload.stdlibMode).toBe('linked');
 
 			await expect(page.getByTestId('studio-repl-drawer')).toBeVisible();
-			await expect(page.getByTestId('repl-stdlib-badge')).toContainText(/linked/i);
 			await expect(page.getByTestId('repl-result')).toBeVisible();
 			await expect(page.getByTestId('repl-result')).toContainText('11');
 			await expect(page.getByTestId('repl-error')).toBeHidden();
@@ -1447,7 +1442,6 @@ test.describe('Tier 4 — Real-World Application Scenarios', () => {
 			await selectCanvasNode(page, 'log-total');
 			await page.getByTestId('studio-inspector').getByTestId('inspector-replay-step').click();
 			await expect(page.getByTestId('studio-repl-drawer')).toBeVisible();
-			await expect(page.getByTestId('repl-stdlib-badge')).toContainText(/linked/i);
 
 			await setViewMode(page, 'Split');
 			const fixedSource = SMOKE_LISP_SOURCE.replace(
