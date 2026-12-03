@@ -628,7 +628,7 @@
 						aria-checked={structure === s.key}
 						tabindex={i === activeStructureIndex ? 0 : -1}
 						disabled={busy || (organised && structure !== s.key)}
-						class="flex w-full items-start gap-3.5 rounded-container border-tile px-5 py-4 text-left sm:items-center disabled:opacity-50 {structure ===
+						class="flex w-full items-start gap-3.5 rounded-container border-tile px-5 py-4 text-left disabled:opacity-50 sm:items-center {structure ===
 						s.key
 							? 'border-brand bg-selected'
 							: 'border-hairline hover:border-border-strong'}"
