@@ -2,7 +2,6 @@ import initWasm, {
 	agentCatalogLoaded,
 	applyLispUiEditJson,
 	buildReplStepContextJson,
-	evaluateLispExpressionJson,
 	extractLispWorkflowMetadataJson,
 	findLispNodeAtOffsetJson,
 	formatLispWorkflowJson,
@@ -20,6 +19,7 @@ import wasmUrl from 'runtara-validation-wasm/runtara_validation_bg.wasm?url';
 import { core } from '#lib/api/client.js';
 import type {
 	ApplyLispUiEditResult,
+	DiagnosticView,
 	BuildReplStepContextResult,
 	EvalExpressionContext,
 	EvaluateLispExpressionResult,
@@ -341,14 +341,37 @@ export async function buildReplStepContext(
 	return parseJson<BuildReplStepContextResult>(buildReplStepContextJson(source, nodeId));
 }
 
+/**
+ * Evaluates one pure expression on the engine (`POST /api/runtime/expressions/evaluate`): since
+ * runtara 14.0.1 the browser's validator reads and checks a workflow but no longer runs any of
+ * it. With `form`, the expression is a schema field's `:visible-when` or `:required-when`.
+ */
 export async function evaluateLispExpression(
 	exprSource: string,
 	context: EvalExpressionContext
 ): Promise<EvaluateLispExpressionResult> {
-	await ensureWasmLoaded();
-	return parseJson<EvaluateLispExpressionResult>(
-		evaluateLispExpressionJson(exprSource, JSON.stringify(context))
-	);
+	try {
+		const res = await core.evaluateExpression(
+			'form' in context
+				? { source: exprSource, form: context.form }
+				: {
+						source: exprSource,
+						data: context.data ?? {},
+						variables: context.variables ?? {},
+						run: context.run ?? {},
+						bindings: context.bindings ?? {}
+					}
+		);
+		if (res.success) return { success: true, value: res.value ?? null };
+		return {
+			success: false,
+			error:
+				res.error ?? (res.reason === 'limit' ? 'The expression ran past its limits.' : 'No value.'),
+			...(res.diagnostic ? { diagnostic: res.diagnostic as DiagnosticView } : {})
+		};
+	} catch (e) {
+		return { success: false, error: e instanceof Error ? e.message : String(e) };
+	}
 }
 
 export async function pruneLispLayoutSidecar(

@@ -1124,9 +1124,9 @@ export const CONTAINERS_LISP_SOURCE = `(ns e2e.containers-showcase
                (>= (:amount data) 100) "pro"
                :else "starter")
         par (let [branchA (future (do (wf/log :info "Parallel A" {:id "par-log-a"}) {:a 1})) branchB (future (do (wf/delay 100 {:id "par-delay-b"}) {:b 2}))] {:branchA @branchA :branchB @branchB})
-        split-res ^{:id "split-items" :parallelism 2 :batch-size 1} (map-indexed (fn [idx item] (do (wf/log :info (str "Split item " idx) {:id "split-log"}) {:item item :idx idx})) (:items data))
+        split-res ^{:id "split-items" :parallelism 2} (map-indexed (fn [idx item] (do (wf/log :info (str "Split item " idx) {:id "split-log"}) {:item item :idx idx})) (:items data))
         while-res ^{:id "poll-loop" :timeout-ms 10000} (loop [prev nil idx 0] (if (and (< idx 3) (< idx 2)) (recur (do (wf/delay 50 {:id "while-delay"}) {:iter idx}) (inc idx)) prev))
-        try-res (wf/try
+        try-res (try
                   (fn []
                     (wf/log :info "Inside try" {:id "try-log"})
                     {:ok true})
@@ -1137,22 +1137,22 @@ export const CONTAINERS_LISP_SOURCE = `(ns e2e.containers-showcase
                         (wf/log :warning (str "Transient: " (:message err)) {:id "catch-transient"})
                         {:ok false :recovered true})
                       :else
-                      (wf/fail {:category :permanent
+                      (fail {:category :permanent
                                 :code "CONTAINER_FATAL"
                                 :message (str "Fatal: " (:message err))
                                 :severity :error
                                 :id "catch-fatal"}))))
         sig (wf/wait-for-signal
+              {:timeout-ms 60000
+               :response-schema {:approved {:type :boolean :required true}}}
               {:id "approval-gate"
-               :timeout-ms 60000
-               :response-schema {:approved {:type :boolean :required true}}
                :on-wait (fn [signal]
                           (wf/log :info (str "Waiting signal " signal) {:id "on-wait-log"}))})]
     (case (:mode data)
       "fast" (if (= tier "enterprise")
                {:mode "fast" :tier tier :par par :split split-res :while while-res :try try-res :sig sig}
                {:mode "fast-std" :tier tier :sig sig})
-      "abort" (wf/fail {:category :permanent
+      "abort" (fail {:category :permanent
                         :code "ABORTED"
                         :message "Workflow aborted"
                         :id "abort-fail"})
@@ -1188,9 +1188,9 @@ export const CONTAINERS_EXECUTION_LISP_SOURCE = `(ns e2e.containers-execution
         par (let [branchA (future (do (wf/set-state {:branchA "done"} {:id "par-state-a"}) {:a 1})) branchB (future (do (wf/set-state {:branchB "done"} {:id "par-state-b"}) {:b 2}))] {:branchA @branchA :branchB @branchB})
         split-res ^{:id "split-items" :parallelism 2} (map-indexed (fn [idx item] (do (wf/set-state {:lastItem item} {:id "split-state"}) {:item item :idx idx})) (:items data))
         while-res ^{:id "poll-loop" :timeout-ms 10000} (loop [prev nil idx 0] (if (and (< idx 3) (< idx 2)) (recur (do (wf/set-state {:loopIter idx} {:id "while-state"}) {:iter idx}) (inc idx)) prev))
-        try-res (wf/try
+        try-res (try
                   (fn []
-                    (wf/get-state {:id "try-get"}))
+                    (wf/get-state {} {:id "try-get"}))
                   (fn [err]
                     (cond
                       (= (:category err) "transient")
@@ -1198,14 +1198,14 @@ export const CONTAINERS_EXECUTION_LISP_SOURCE = `(ns e2e.containers-execution
                         (wf/log :warning (str "Transient: " (:message err)) {:id "catch-transient"})
                         {:ok false :recovered true})
                       :else
-                      (wf/fail {:category :permanent
+                      (fail {:category :permanent
                                 :code "CONTAINER_FATAL"
                                 :message (str "Fatal: " (:message err))
                                 :severity :error
                                 :id "catch-fatal"}))))]
     (case (:mode data)
       "fast" {:mode "fast" :tier tier :par par :split split-res :while while-res :try try-res}
-      "abort" (wf/fail {:category :permanent
+      "abort" (fail {:category :permanent
                         :code "ABORTED"
                         :message "Workflow aborted"
                         :id "abort-fail"})

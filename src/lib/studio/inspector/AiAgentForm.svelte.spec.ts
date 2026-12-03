@@ -43,14 +43,14 @@ const SPLIT_THEN_AI_SOURCE = `(ns spec.ai-split-fallback
 
 (defn run [data]
   (let [spRes ^{:id "sp"} (map-indexed (fn [idx item] (do (wf/log :info (str item ":" idx) {:id "log-split"}) item)) (:items data))
-        ai1 (wf/ai-agent {:id "ai-after-split"
-                          :model "gpt-4o-mini"
+        ai1 (wf/ai-agent {:model "gpt-4o-mini"
                           :system "Assist"
-                          :user "First"})
-        ai2 (wf/ai-agent {:id "ai-second"
-                          :model "gpt-4o-mini"
+                          :user "First"}
+                         {:id "ai-after-split"})
+        ai2 (wf/ai-agent {:model "gpt-4o-mini"
                           :system "Assist"
-                          :user "Second"})]
+                          :user "Second"}
+                         {:id "ai-second"})]
     ai2))
 `;
 

@@ -736,7 +736,39 @@ describe('mock engine DSL 4.0 Studio, Agent catalog, and ephemeral REPL parity',
 		}
 	});
 
-	it('evaluates POST /api/runtime/repl/eval with linked stdlib and creates ZERO persisted runs, steps, or decisions', async () => {
+	it('evaluates one pure expression at POST /api/runtime/expressions/evaluate', async () => {
+		const e = createEngine('acme');
+		const server = setupServer(...handlers(e));
+		server.listen();
+		const prevBase = apiBase();
+		setApiBase('https://api.test.invalid');
+		configureRequests({ tenant: 'org_acme', strip: true, token: () => Promise.resolve(null) });
+		try {
+			const runsBefore = e.db.runs.length;
+			const tax = await core.evaluateExpression({
+				source: '(* (:amount data) (:taxRate variables))',
+				data: { amount: 100 },
+				variables: { taxRate: 0.1 }
+			});
+			expect(tax).toMatchObject({ success: true, value: 10 });
+
+			const visible = await core.evaluateExpression({
+				source: '(= (:role form) "admin")',
+				form: { role: 'admin' }
+			});
+			expect(visible).toMatchObject({ success: true, value: true });
+
+			const unresolved = await core.evaluateExpression({ source: '(+ nope 1)' });
+			expect(unresolved.success).toBe(false);
+			expect(unresolved.error).toContain('nope');
+			expect(e.db.runs.length).toBe(runsBefore);
+		} finally {
+			setApiBase(prevBase);
+			server.close();
+		}
+	});
+
+	it('evaluates POST /api/runtime/repl/eval and creates ZERO persisted runs, steps, or decisions', async () => {
 		const e = createEngine('acme');
 		const server = setupServer(...handlers(e));
 		server.listen();
@@ -751,7 +783,6 @@ describe('mock engine DSL 4.0 Studio, Agent catalog, and ephemeral REPL parity',
 			const addRes = await core.replEval({ source: '(+ 10 32)' });
 			expect(addRes.success).toBe(true);
 			expect(addRes.value).toBe(42);
-			expect(addRes.stdlibMode).toBe('linked');
 
 			const defRes = await core.replEval({ source: '(def x 7)' });
 			expect(defRes.success).toBe(true);
@@ -790,7 +821,6 @@ describe('mock engine DSL 4.0 Studio, Agent catalog, and ephemeral REPL parity',
 				source: '(wf/wait-for-signal {:id "g" :timeout-ms 1000})'
 			});
 			expect(parkRes.success).toBe(false);
-			expect(parkRes.stdlibMode).toBe('linked');
 			expect(parkRes.error).toContain('wait-for-signal');
 
 			const synErr = await core.replEval({ source: '(+ 1' });
@@ -799,7 +829,6 @@ describe('mock engine DSL 4.0 Studio, Agent catalog, and ephemeral REPL parity',
 
 			const undefErr = await core.replEval({ source: '(+ undefined-repl-symbol 1)' });
 			expect(undefErr.success).toBe(false);
-			expect(undefErr.stdlibMode).toBe('linked');
 
 			expect(e.db.runs).toHaveLength(runsBefore);
 			expect(Object.keys(e.db.steps)).toHaveLength(stepsKeysBefore);
@@ -813,17 +842,14 @@ describe('mock engine DSL 4.0 Studio, Agent catalog, and ephemeral REPL parity',
 	it('handles multi-form inputs, stray closing delimiters, and trailing ; comments in evaluateMockRepl without hanging or misparsing', async () => {
 		const multiForm = await evaluateMockRepl({ source: '(+ 1 2) (+ 3 4)' });
 		expect(multiForm.success).toBe(false);
-		expect(multiForm.stdlibMode).toBe('linked');
 		expect(multiForm.error).toBeTruthy();
 
 		const multiFormComment = await evaluateMockRepl({ source: '(+ 1 2) ; c\n(+ 3 4)' });
 		expect(multiFormComment.success).toBe(false);
-		expect(multiFormComment.stdlibMode).toBe('linked');
 		expect(multiFormComment.error).toBeTruthy();
 
 		const strayParen = await evaluateMockRepl({ source: ')' });
 		expect(strayParen.success).toBe(false);
-		expect(strayParen.stdlibMode).toBe('linked');
 		expect(strayParen.error).toBeTruthy();
 
 		const multiVecWithHelper = await evaluateMockRepl({

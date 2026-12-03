@@ -16,13 +16,13 @@ const SOURCE = `(ns spec.panel-words
 
 (defn run [data]
   (let [_ (wf/log :info "Checking stock" {:id "log-stock-check"})
-        approval (wf/wait-for-signal {:id "inventory-approval"
-                                      :timeout-ms 60000
-                                      :response-schema {:approved {:type :boolean :required true}}})
-        summary (wf/ai-agent {:id "summarize"
-                              :model "gpt-4o-mini"
+        approval (wf/wait-for-signal {:timeout-ms 60000
+                                      :response-schema {:approved {:type :boolean :required true}}}
+                                     {:id "inventory-approval"})
+        summary (wf/ai-agent {:model "gpt-4o-mini"
                               :system "You summarize orders."
-                              :user "Summarize the order"})]
+                              :user "Summarize the order"}
+                             {:id "summarize"})]
     {:approved (:approved approval) :summary summary}))
 `;
 

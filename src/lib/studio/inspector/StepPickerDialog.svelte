@@ -523,7 +523,7 @@
 				};
 			case 'error':
 				return {
-					exprSource: `(wf/fail {:category :permanent :code "ERR" :message ${JSON.stringify(messageDraft.trim())}})`,
+					exprSource: `(fail {:category :permanent :code "ERR" :message ${JSON.stringify(messageDraft.trim())}})`,
 					ensureRequires: wfReq
 				};
 			case 'embedWorkflow': {
@@ -571,7 +571,7 @@
 			case 'try':
 				return {
 					bindingName,
-					exprSource: `(wf/try (fn [] (wf/log :info "try")) (fn [err] (wf/log :warning (str err))))`,
+					exprSource: `(try (fn [] (wf/log :info "try")) (fn [err] (wf/log :warning (str err))))`,
 					ensureRequires: wfReq
 				};
 			case 'agentCap': {

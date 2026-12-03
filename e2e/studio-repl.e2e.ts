@@ -240,14 +240,12 @@ test.describe('F12: Ephemeral Linked-WASM REPL Drawer & Test step in REPL', () =
 
 			expect(exchange.status).toBe(200);
 			expect(exchange.responseBody.success).toBe(true);
-			expect(exchange.responseBody.stdlibMode).toBe('linked');
 			expect(exchange.responseBody.value).toBe(42);
 			expect(typeof exchange.responseBody.compileMs).toBe('number');
 			expect(typeof exchange.responseBody.execMs).toBe('number');
 
 			const drawer = page.getByTestId('studio-repl-drawer');
 			await expect(drawer).toBeVisible();
-			await expect(page.getByTestId('repl-stdlib-badge')).toContainText(/linked/i);
 			await expect(page.getByTestId('repl-result')).toContainText('42');
 			await expect(page.getByTestId('repl-timing')).toBeVisible();
 			await expect(page.getByTestId('repl-timing')).toContainText(/\d+/);
@@ -288,7 +286,6 @@ test.describe('F12: Ephemeral Linked-WASM REPL Drawer & Test step in REPL', () =
 			const exchange = await triggerButtonAndCaptureReplEval(page, testInReplBtn);
 			expect(exchange.status).toBe(200);
 			expect(exchange.responseBody.success).toBe(true);
-			expect(exchange.responseBody.stdlibMode).toBe('linked');
 
 			// Context pre-seeded via buildReplStepContextJson (requires, helpers, locals/variables)
 			expect(Array.isArray(exchange.requestBody.requires)).toBe(true);
@@ -297,7 +294,6 @@ test.describe('F12: Ephemeral Linked-WASM REPL Drawer & Test step in REPL', () =
 			expect(helpersList.some((h) => h.includes('format-tag'))).toBe(true);
 			expect(isRecord(exchange.requestBody.locals)).toBe(true);
 
-			await expect(page.getByTestId('repl-stdlib-badge')).toContainText(/linked/i);
 			await expect(page.getByTestId('repl-result')).toBeVisible();
 			expect(listener.errors).toEqual([]);
 		} finally {
@@ -325,7 +321,6 @@ test.describe('F12: Ephemeral Linked-WASM REPL Drawer & Test step in REPL', () =
 			const mulRes = await evalInRepl(page, '(* x 6)');
 			expect(mulRes.status).toBe(200);
 			expect(mulRes.responseBody.success).toBe(true);
-			expect(mulRes.responseBody.stdlibMode).toBe('linked');
 			expect(mulRes.responseBody.value).toBe(42);
 			expect(isRecord(mulRes.requestBody.locals)).toBe(true);
 			expect((mulRes.requestBody.locals as Record<string, unknown>).x).toBe(7);
@@ -338,7 +333,6 @@ test.describe('F12: Ephemeral Linked-WASM REPL Drawer & Test step in REPL', () =
 			const callRes = await evalInRepl(page, '(dbl 21)');
 			expect(callRes.status).toBe(200);
 			expect(callRes.responseBody.success).toBe(true);
-			expect(callRes.responseBody.stdlibMode).toBe('linked');
 			expect(callRes.responseBody.value).toBe(42);
 			const helpers = Array.isArray(callRes.requestBody.helpers)
 				? callRes.requestBody.helpers.map((h) => String(h))
@@ -383,12 +377,10 @@ test.describe('F12: Ephemeral Linked-WASM REPL Drawer & Test step in REPL', () =
 			const setRes = await evalInRepl(page, '(wf/set-state {:stage "processed"})');
 			expect(setRes.status).toBe(200);
 			expect(setRes.responseBody.success).toBe(true);
-			expect(setRes.responseBody.stdlibMode).toBe('linked');
 
 			const getRes = await evalInRepl(page, '(wf/get-state)');
 			expect(getRes.status).toBe(200);
 			expect(getRes.responseBody.success).toBe(true);
-			expect(getRes.responseBody.stdlibMode).toBe('linked');
 			expect(isRecord(getRes.requestBody.state)).toBe(true);
 			expect((getRes.requestBody.state as Record<string, unknown>).stage).toBe('processed');
 			expect(JSON.stringify(getRes.responseBody.value)).toContain('processed');
@@ -427,7 +419,6 @@ test.describe('F12: Ephemeral Linked-WASM REPL Drawer & Test step in REPL', () =
 			await expect(testInReplBtn).toBeVisible();
 			const stepEval = await triggerButtonAndCaptureReplEval(page, testInReplBtn);
 			expect(stepEval.status).toBe(200);
-			expect(stepEval.responseBody.stdlibMode).toBe('linked');
 
 			await evalInRepl(page, '(def a 10)');
 			const sumEval = await evalInRepl(page, '(+ a 32)');
@@ -640,7 +631,6 @@ test.describe('F12: Ephemeral Linked-WASM REPL Drawer & Test step in REPL', () =
 			const recoveredEval = await evalInRepl(page, '(+ 20 22)');
 			expect(recoveredEval.status).toBe(200);
 			expect(recoveredEval.responseBody.success).toBe(true);
-			expect(recoveredEval.responseBody.stdlibMode).toBe('linked');
 			expect(recoveredEval.responseBody.value).toBe(42);
 			await expect(page.getByTestId('repl-result')).toContainText('42');
 			await expect(page.getByTestId('repl-error')).toHaveCount(0);
@@ -751,7 +741,7 @@ test.describe('F13: Live SSE & Historical Run Step Overlay (runtimeStepId) + Rep
 		}
 	});
 
-	test('T1-F13-03: clicking "Replay from here in REPL" on an executed node pre-seeds run state/locals and executes with stdlibMode linked', async ({
+	test('T1-F13-03: clicking "Replay from here in REPL" on an executed node pre-seeds run state/locals and executes', async ({
 		page
 	}) => {
 		test.setTimeout(60_000);
@@ -780,7 +770,6 @@ test.describe('F13: Live SSE & Historical Run Step Overlay (runtimeStepId) + Rep
 			const exchange = await triggerButtonAndCaptureReplEval(page, replayBtn);
 			expect(exchange.status).toBe(200);
 			expect(exchange.responseBody.success).toBe(true);
-			expect(exchange.responseBody.stdlibMode).toBe('linked');
 
 			const hasSeededContext =
 				isRecord(exchange.requestBody.locals) ||
@@ -789,7 +778,6 @@ test.describe('F13: Live SSE & Historical Run Step Overlay (runtimeStepId) + Rep
 			expect(hasSeededContext).toBe(true);
 
 			await expect(page.getByTestId('studio-repl-drawer')).toBeVisible();
-			await expect(page.getByTestId('repl-stdlib-badge')).toContainText(/linked/i);
 			await expect(page.getByTestId('repl-result')).toBeVisible();
 			expect(listener.errors).toEqual([]);
 		} finally {
@@ -1079,7 +1067,6 @@ test.describe('F13: Live SSE & Historical Run Step Overlay (runtimeStepId) + Rep
 
 			const replayEval = await triggerButtonAndCaptureReplEval(page, replayBtn);
 			expect(replayEval.status).toBe(200);
-			expect(replayEval.responseBody.stdlibMode).toBe('linked');
 
 			await evalInRepl(page, '(+ 10 32)');
 			await evalInRepl(page, '(wf/get-state)');

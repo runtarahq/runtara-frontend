@@ -1349,8 +1349,15 @@ export interface ReplEvalResponse {
 	error?: string | null;
 	compileMs: number;
 	execMs: number;
-	stdlibMode: string;
+	/** Sent by engines before runtara 14.0.1; newer ones leave it out. */
+	stdlibMode?: string;
 }
+
+/** One pure expression for the engine to evaluate: `POST /api/runtime/expressions/evaluate`. */
+export type {
+	EvaluateExpressionRequest,
+	EvaluateExpressionResponse
+} from './generated/RuntaraRuntimeApi';
 
 // ---------------------------------------------------------------- starts and versions of a workflow
 

@@ -646,7 +646,7 @@ test.describe('F08 · Context-Menu Refactors & Reorder — Tier 1', () => {
 		});
 	});
 
-	test('T1-F08-02: context menu Wrap in try wraps step in wf/try container', async ({ page }) => {
+	test('T1-F08-02: context menu Wrap in try wraps step in a try container', async ({ page }) => {
 		await withLispWorkflow(page, 'T1-F08-02', SMOKE_LISP_SOURCE, async () => {
 			await setViewMode(page, 'Split');
 			await openNodeContextMenu(page, 'mark-processed');
@@ -659,7 +659,7 @@ test.describe('F08 · Context-Menu Refactors & Reorder — Tier 1', () => {
 				page.getByTestId('studio-canvas').getByTestId('studio-node-container')
 			).toHaveCount(1);
 			const source = await getCodeMirrorText(page);
-			expect(source).toMatch(/\(wf\/try[\s\S]*mark-processed/);
+			expect(source).toMatch(/\(try[\s\S]*mark-processed/);
 		});
 	});
 

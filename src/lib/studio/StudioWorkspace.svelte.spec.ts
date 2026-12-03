@@ -3,6 +3,7 @@ import { EditorView } from '@codemirror/view';
 import { page, userEvent } from 'vitest/browser';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
+import { evaluateOnMockEngine } from '../../mocks/evaluate-spy';
 import { ApiRequestError, core } from '#lib/api/client.js';
 import type { Page, ReplEvalRequest, RunDetail, RunStep, RunSummary } from '#lib/api/types.js';
 import HelpersDrawer from './inspector/HelpersDrawer.svelte';
@@ -233,6 +234,8 @@ describe('StudioWorkspace.svelte (Chromium browser)', () => {
 		);
 		// The run picker lists this workflow's runs; none unless a test says otherwise.
 		vi.spyOn(core, 'runs').mockResolvedValue({ data: runsPage([]), cursor: '1' });
+		// Previews and REPL locals are evaluated on the engine: answer as the mock engine does.
+		evaluateOnMockEngine();
 	});
 
 	afterEach(async () => {
@@ -689,7 +692,7 @@ describe('StudioWorkspace.svelte (Chromium browser)', () => {
 		// 1. Run another workflow
 		await addStep('Run another workflow', 'Workflow to run', 'child-workflow');
 		expect(store.lispSource).toContain('[workflow.child-workflow :as child-workflow]');
-		expect(store.lispSource).toContain('(child-workflow/run)');
+		expect(store.lispSource).toContain('(child-workflow/run {})');
 		expect(store.hasErrorDiagnostics).toBe(false);
 
 		// 2. Wait for a while (auto-generates :id "delay-1")
@@ -710,8 +713,7 @@ describe('StudioWorkspace.svelte (Chromium browser)', () => {
 (def config {:name "AI Undo"})
 
 (defn run [data]
-  (let [ai-res (wf/ai-agent {:id "ai-1"
-                             :model "gpt-4o-mini"
+  (let [ai-res (wf/ai-agent {:model "gpt-4o-mini"
                              :system "Assist"
                              :user "Analyze"
                              :temperature 0.2
@@ -719,7 +721,8 @@ describe('StudioWorkspace.svelte (Chromium browser)', () => {
                              :tools {:lookup {:tool-type :agent
                                               :agent-id "http"
                                               :capability-id "http-request"}}
-                             :output-schema {:summary {:type :string :required true}}})]
+                             :output-schema {:summary {:type :string :required true}}}
+                            {:id "ai-1"})]
     ai-res))
 `;
 		const { store } = await mountWorkspace(aiSource);
@@ -827,10 +830,10 @@ describe('StudioWorkspace.svelte (Chromium browser)', () => {
 
 (defn run [data]
   (let [modelName "gpt-4o"
-        ai-res (wf/ai-agent {:id "ai-1"
-                             :model "gpt-4o-mini"
+        ai-res (wf/ai-agent {:model "gpt-4o-mini"
                              :system "Assist"
-                             :user "Analyze"})]
+                             :user "Analyze"}
+                            {:id "ai-1"})]
     ai-res))
 `;
 		const { store } = await mountWorkspace(aiCollapsedSource);
@@ -868,10 +871,10 @@ describe('StudioWorkspace.svelte (Chromium browser)', () => {
               (let [thenModel "gpt-4o"
                     _ (wf/log :info thenModel {:id "log-then"})]
                 thenModel)
-              (wf/ai-agent {:id "ai-else"
-                            :model "gpt-4o-mini"
+              (wf/ai-agent {:model "gpt-4o-mini"
                             :system "Assist"
-                            :user "Analyze"}))]
+                            :user "Analyze"}
+                           {:id "ai-else"}))]
     res))
 `;
 		const { store } = await mountWorkspace(branchSource);
