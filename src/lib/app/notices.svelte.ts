@@ -7,6 +7,8 @@ export interface Notice {
 	title: string;
 	text: string | null;
 	sticky: boolean;
+	/** One action offered on the notice (Undo); taking it dismisses the notice. */
+	action?: { label: string; run: () => void };
 }
 
 export const notices = $state<Notice[]>([]);

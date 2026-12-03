@@ -1355,6 +1355,7 @@ export interface ReplEvalResponse {
 // ---------------------------------------------------------------- starts and versions of a workflow
 
 export type {
+	CreateInvocationTriggerRequest,
 	InvocationTrigger,
 	UpdateInvocationTriggerRequest,
 	WorkflowVersionInfoDto as WorkflowVersionInfo

@@ -25,6 +25,20 @@
 			<div class="min-w-0 flex-1">
 				<p class="font-semibold">{n.title}</p>
 				{#if n.text}<p class="mt-0.5 text-secondary">{n.text}</p>{/if}
+				{#if n.action}
+					{@const action = n.action}
+					<button
+						type="button"
+						class="mt-1.5 inline-flex min-h-7 items-center font-medium link"
+						data-testid="notice-action"
+						onclick={() => {
+							dismiss(n.id);
+							action.run();
+						}}
+					>
+						{action.label}
+					</button>
+				{/if}
 			</div>
 			<button
 				type="button"

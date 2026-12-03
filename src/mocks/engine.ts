@@ -2193,7 +2193,7 @@ export class Engine {
 		const bySource: Record<StartSource, Omit<PendingStart, keyof typeof base>> = {
 			request: {
 				heading: 'Here is its address.',
-				value: `${ws.host}/api/events/${ws.tenantId}/http/${id}/orders`,
+				value: `${ws.host}/api/runtime/${ws.tenantId}/events/http/${id}/run`,
 				valueAction: 'copy',
 				waitingLine: 'Listening for the first request',
 				secondaryAction: 'Send a sample instead'
@@ -2726,33 +2726,67 @@ export class Engine {
 		return this.workflowSummary(w);
 	}
 
+	/** Where a request start is sent: the server's own shape. */
+	private startAddress(id: Id): string {
+		const ws = this.db.workspace;
+		return `${ws.host}/api/runtime/${ws.tenantId}/events/http/${id}/run`;
+	}
+
+	/** One start in the server's trigger shape, with what was saved for it. */
+	private triggerOf(
+		id: Id,
+		type: InvocationTrigger['trigger_type'],
+		workflowId: Id | null,
+		name: string | null,
+		config: Record<string, unknown> | null,
+		created: string,
+		updated: string,
+		lastRun: string | null = null
+	): InvocationTrigger {
+		const meta = (this.db.startMeta ?? {})[id] ?? {};
+		return {
+			id,
+			active: meta.active ?? true,
+			trigger_type: type,
+			workflow_id: workflowId,
+			name: meta.name ?? name,
+			configuration: (this.db.startConfig ?? {})[id] ?? config,
+			single_instance: meta.single_instance ?? false,
+			last_run: lastRun,
+			created_at: created,
+			updated_at: updated,
+			...(type === 'HTTP' ? { address: this.startAddress(id) } : {})
+		};
+	}
+
 	/** GET /triggers: every start, pending or a workflow's, in the server's trigger shape. */
 	listTriggers(): InvocationTrigger[] {
 		this.requirePerm('trigger:read');
 		const typeOf = (t: string): InvocationTrigger['trigger_type'] =>
 			t === 'schedule' ? 'CRON' : t === 'email' ? 'EMAIL' : t === 'app' ? 'APPLICATION' : 'HTTP';
 		const now = new Date().toISOString();
+		const lastRunOf = (wfId: Id) =>
+			this.db.runs.find((r) => r.workflowId === wfId)?.startedAt ?? null;
 		const own = this.db.workflows
 			.filter((w) => w.start && w.start.type !== 'workflow')
 			.map((w): InvocationTrigger => {
 				const st = w.start!;
-				const cfg = (this.db.startConfig ?? {})[st.id] ?? null;
-				return {
-					id: st.id,
-					active: true,
-					trigger_type: typeOf(st.type),
-					workflow_id: w.id,
-					name: st.label,
-					configuration:
-						cfg ??
-						(st.type === 'schedule'
-							? { expression: st.address ?? '0 6 * * *', timezone: this.db.workspace.timeZone }
-							: null),
-					single_instance: false,
-					created_at: w.created,
-					updated_at: w.updated
-				};
+				return this.triggerOf(
+					st.id,
+					typeOf(st.type),
+					w.id,
+					st.label,
+					st.type === 'schedule'
+						? { expression: st.address ?? '0 6 * * *', timezone: this.db.workspace.timeZone }
+						: null,
+					w.created,
+					w.updated,
+					lastRunOf(w.id)
+				);
 			});
+		const added = (this.db.addedStarts ?? []).map((a) =>
+			this.triggerOf(a.id, a.type, a.workflowId, null, null, a.created, a.created)
+		);
 		const pending = Object.values(this.db.starts).map((s): InvocationTrigger => ({
 			id: s.id,
 			active: true,
@@ -2764,24 +2798,140 @@ export class Engine {
 			created_at: now,
 			updated_at: now
 		}));
-		return [...own, ...pending];
+		return [...own, ...added, ...pending];
 	}
 
-	/** PUT /triggers/{id}: a start's settings (a schedule's expression). */
-	updateTrigger(id: Id, req: { configuration?: object | null; active?: boolean | null }) {
-		this.requirePerm('trigger:update');
-		const known = this.db.starts[id] || this.db.workflows.some((w) => w.start?.id === id);
-		if (!known) throw new ApiFailure(404, 'not_found', 'No such start.');
-		if (req.configuration) {
-			this.db.startConfig ??= {};
-			this.db.startConfig[id] = req.configuration as Record<string, unknown>;
+	private knownStart(id: Id): boolean {
+		return Boolean(
+			this.db.starts[id] ||
+			this.db.workflows.some((w) => w.start?.id === id) ||
+			(this.db.addedStarts ?? []).some((a) => a.id === id)
+		);
+	}
+
+	/** PUT /triggers/{id}: a start's settings, name, and whether it is on. */
+	updateTrigger(
+		id: Id,
+		req: {
+			configuration?: object | null;
+			active?: boolean | null;
+			name?: string | null;
+			single_instance?: boolean | null;
 		}
+	) {
+		this.requirePerm('trigger:update');
+		if (!this.knownStart(id)) throw new ApiFailure(404, 'not_found', 'No such start.');
+		if (req.configuration) {
+			const cfg = req.configuration as Record<string, unknown>;
+			const expr = cfg.expression;
+			if (expr !== undefined && (typeof expr !== 'string' || expr.trim().split(/\s+/).length < 5))
+				throw new ApiFailure(
+					400,
+					'validation_error',
+					"CRON trigger requires 'expression' in configuration"
+				);
+			this.db.startConfig ??= {};
+			this.db.startConfig[id] = cfg;
+		}
+		this.db.startMeta ??= {};
+		const meta = (this.db.startMeta[id] ??= {});
+		if (typeof req.active === 'boolean') meta.active = req.active;
+		if (typeof req.name === 'string') meta.name = req.name;
+		if (typeof req.single_instance === 'boolean') meta.single_instance = req.single_instance;
+		this.touchStartWorkflow(id);
 		this.changed();
 		return this.listTriggers().find((t) => t.id === id)!;
 	}
 
+	/** POST /triggers with a workflow: another start for an existing workflow. */
+	addTrigger(req: {
+		workflow_id: Id;
+		trigger_type: InvocationTrigger['trigger_type'];
+		active?: boolean;
+		configuration?: object | null;
+		single_instance?: boolean;
+		name?: string | null;
+	}): InvocationTrigger {
+		this.requirePerm('trigger:create');
+		const w = this.db.workflows.find((x) => x.id === req.workflow_id);
+		if (!w) throw new ApiFailure(404, 'not_found', 'No such workflow.');
+		if (req.trigger_type === 'CRON') {
+			const expr = (req.configuration as Record<string, unknown> | null)?.expression;
+			if (typeof expr !== 'string')
+				throw new ApiFailure(
+					400,
+					'validation_error',
+					"CRON trigger requires 'expression' in configuration"
+				);
+		}
+		const id = nextId(this.db, 'st');
+		const created = new Date().toISOString();
+		(this.db.addedStarts ??= []).push({
+			id,
+			workflowId: w.id,
+			type: req.trigger_type,
+			created
+		});
+		if (req.configuration)
+			(this.db.startConfig ??= {})[id] = req.configuration as Record<string, unknown>;
+		(this.db.startMeta ??= {})[id] = {
+			active: req.active ?? true,
+			single_instance: req.single_instance ?? false,
+			...(req.name ? { name: req.name } : {})
+		};
+		this.touchStartWorkflow(id);
+		this.changed();
+		return this.listTriggers().find((t) => t.id === id)!;
+	}
+
+	/** POST /triggers/{id}/address: a request start's new id, and with it a new address. */
+	newStartAddress(id: Id): InvocationTrigger {
+		this.requirePerm('trigger:update');
+		const t = this.listTriggers().find((x) => x.id === id);
+		if (!t || t.trigger_type !== 'HTTP' || !t.workflow_id)
+			throw new ApiFailure(404, 'not_found', 'No request start with this ID');
+		const fresh = nextId(this.db, 'st');
+		const move = <V>(rec: Record<Id, V> | undefined) => {
+			if (rec && id in rec) {
+				rec[fresh] = rec[id];
+				delete rec[id];
+			}
+		};
+		move(this.db.startConfig);
+		move(this.db.startMeta);
+		const w = this.db.workflows.find((x) => x.start?.id === id);
+		if (w?.start) w.start = { ...w.start, id: fresh, address: this.startAddress(fresh) };
+		const a = (this.db.addedStarts ?? []).find((x) => x.id === id);
+		if (a) a.id = fresh;
+		this.touchStartWorkflow(fresh);
+		this.changed();
+		return this.listTriggers().find((x) => x.id === fresh)!;
+	}
+
+	private touchStartWorkflow(id: Id) {
+		const wfId =
+			this.db.workflows.find((w) => w.start?.id === id)?.id ??
+			(this.db.addedStarts ?? []).find((a) => a.id === id)?.workflowId;
+		const w = wfId ? this.db.workflows.find((x) => x.id === wfId) : undefined;
+		if (!w) return;
+		w.updated = new Date().toISOString();
+		this.publishWorkflow(w);
+	}
+
 	/** DELETE /triggers/{id} for a workflow's own start: the workflow keeps running by hand. */
 	removeWorkflowStart(id: Id): boolean {
+		const added = (this.db.addedStarts ?? []).findIndex((a) => a.id === id);
+		if (added !== -1) {
+			this.requirePerm('trigger:delete');
+			const [a] = this.db.addedStarts!.splice(added, 1);
+			const owner = this.db.workflows.find((x) => x.id === a.workflowId);
+			if (owner) {
+				owner.updated = new Date().toISOString();
+				this.publishWorkflow(owner);
+			}
+			this.changed();
+			return true;
+		}
 		const w = this.db.workflows.find((x) => x.start?.id === id);
 		if (!w) return false;
 		this.requirePerm('trigger:delete');

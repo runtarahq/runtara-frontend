@@ -172,6 +172,15 @@ export interface Db {
 	workflows: WorkflowRec[];
 	/** A start's settings as saved through PUT /triggers/{id} (a schedule's expression). */
 	startConfig?: Record<Id, Record<string, unknown>>;
+	/** A workflow start's own settings as saved through PUT /triggers/{id}. */
+	startMeta?: Record<Id, { active?: boolean; name?: string; single_instance?: boolean }>;
+	/** Starts added to an existing workflow (POST /triggers with its workflow). */
+	addedStarts?: {
+		id: Id;
+		workflowId: Id;
+		type: 'HTTP' | 'CRON' | 'EMAIL' | 'APPLICATION';
+		created: string;
+	}[];
 	connections: ConnectionRec[];
 	tables: TableRec[];
 	/** Newest first. */

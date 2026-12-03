@@ -481,6 +481,12 @@ export const core = {
 		callGeneratedEnvelope<T.InvocationTrigger>(
 			runtimeApi.api.updateInvocationTrigger(enc(id), req)
 		),
+	/** A new start for an existing workflow (POST /triggers with its workflow). */
+	addStart: (req: T.CreateInvocationTriggerRequest) =>
+		callGeneratedEnvelope<T.InvocationTrigger>(runtimeApi.api.createInvocationTrigger(req)),
+	/** A request start's new id and address; the old address stops working. */
+	newStartAddress: (id: string) =>
+		callGeneratedEnvelope<T.InvocationTrigger>(runtimeApi.api.replaceTriggerAddress(enc(id))),
 	removeStart: (id: string) =>
 		callGeneratedEnvelope<void>(runtimeApi.api.deleteInvocationTrigger(enc(id))),
 	workflowVersions: (id: string) =>

@@ -10,7 +10,13 @@
 		status,
 		facts,
 		actions
-	}: { name: string; status: StatusLabel; facts: string[]; actions?: Snippet } = $props();
+	}: {
+		name: string;
+		status: StatusLabel;
+		/** A fact may link to where it is shown in full (a workflow's start → its Starts). */
+		facts: (string | { text: string; href: string })[];
+		actions?: Snippet;
+	} = $props();
 </script>
 
 <div class="flex flex-wrap items-start justify-between gap-6">
@@ -21,7 +27,17 @@
 			data-testid="item-line"
 		>
 			<Status tone={status.tone} text={status.text} />
-			<span>{facts.join(' · ')}</span>
+			<span>
+				{#each facts as f, i (i)}{#if i > 0}<span class="mx-1">
+							·
+						</span>{/if}{#if typeof f === 'string'}{f}{:else}<a
+							class="hover:underline"
+							href={f.href}
+							data-testid="item-fact-link"
+						>
+							{f.text}
+						</a>{/if}{/each}
+			</span>
 		</p>
 	</div>
 	{#if actions}<div class="flex flex-wrap items-center gap-3">{@render actions()}</div>{/if}
