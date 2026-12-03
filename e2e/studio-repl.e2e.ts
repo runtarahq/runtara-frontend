@@ -846,16 +846,15 @@ test.describe('F13: Live SSE & Historical Run Step Overlay (runtimeStepId) + Rep
 			const secondNode = runtimeStepNode(page, 'mark-processed');
 			await expect(firstNode.getByTestId('studio-node-run-badge')).toBeVisible();
 
+			// A finished step's badge reads "Finished" or how long it took: `duration` gives ms, s or
+			// min, and how long depends on how fast the runner drives the simulator.
+			const finished = /finished|completed|done|\d\s*(ms|s|min)\b/i;
 			await sim(page, 'runStep', runId);
-			await expect(firstNode.getByTestId('studio-node-run-badge')).toContainText(
-				/finished|completed|done|ms/i
-			);
+			await expect(firstNode.getByTestId('studio-node-run-badge')).toContainText(finished);
 			await expect(secondNode.getByTestId('studio-node-run-badge')).toBeVisible();
 
 			await sim(page, 'finishRun', runId);
-			await expect(secondNode.getByTestId('studio-node-run-badge')).toContainText(
-				/finished|completed|done|ms/i
-			);
+			await expect(secondNode.getByTestId('studio-node-run-badge')).toContainText(finished);
 			expect(listener.errors).toEqual([]);
 		} finally {
 			listener?.dispose();
