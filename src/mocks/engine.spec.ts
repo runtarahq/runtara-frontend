@@ -247,12 +247,12 @@ describe('mock engine Spec 14/15 editor foundations', () => {
 	it('seeds rich ExecutionPlans, aligns RunStep.stepId, handles WaitForSignal & emits iterationStats', () => {
 		const e = createEngine('acme');
 
-		// wf_reorder preserves 6 operational steps and failedStep 3 with aligned stepId
+		// wf_reorder runs 5 steps (its conditional is none) and fails at step 2 with aligned stepId
 		const reorderSteps = e.steps('run_8f2c41');
-		expect(reorderSteps).toHaveLength(6);
-		expect(reorderSteps[2]).toMatchObject({
+		expect(reorderSteps).toHaveLength(5);
+		expect(reorderSteps[1]).toMatchObject({
 			stepId: 'step_3',
-			number: 3,
+			number: 2,
 			stepName: 'Order from supplier',
 			status: 'failed'
 		});

@@ -147,7 +147,7 @@ const TERMINAL_FAIL_SOURCE = `(ns spec.terminal-fail
 (def config {:name "Terminal Fail"})
 
 (defn run [data]
-  (fail {:category :permanent :code "BOOM" :message "Stopped" :id "stop-fail"}))
+  (fail {:category :permanent :code "BOOM" :message "Stopped" :name "Stop the run"}))
 `;
 
 function projectMustSucceed(
@@ -619,12 +619,10 @@ describe('layoutFlowGraph (deterministic bottom-up tree-box layout)', () => {
 
 		expect(res.nodes.some((n) => n.id === 'start')).toBe(true);
 		expect(res.nodes.some((n) => n.id === 'finish')).toBe(true);
-		// A `fail` step's node is `fail:N`; the `:id` it was given is the step the run records.
-		expect(
-			res.nodes.some(
-				(n) => n.data.flowNode?.kind === 'Error' && n.data.flowNode.runtimeStepId === 'stop-fail'
-			)
-		).toBe(true);
+		// A `fail` is no run step: its card is labelled with the error's `:name` and has no run id.
+		const fail = res.nodes.find((n) => n.data.flowNode?.kind === 'Error')?.data.flowNode;
+		expect(fail?.label).toBe('Stop the run');
+		expect(fail?.runtimeStepId).toBeUndefined();
 	});
 
 	it('terminates cleanly on cyclic parentId graphs without hanging', () => {

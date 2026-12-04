@@ -1141,7 +1141,7 @@ export const CONTAINERS_LISP_SOURCE = `(ns e2e.containers-showcase
                                 :code "CONTAINER_FATAL"
                                 :message (str "Fatal: " (:message err))
                                 :severity :error
-                                :id "catch-fatal"}))))
+                                :name "Fatal container error"}))))
         sig (wf/wait-for-signal
               {:timeout-ms 60000
                :response-schema {:approved {:type :boolean :required true}}}
@@ -1155,7 +1155,7 @@ export const CONTAINERS_LISP_SOURCE = `(ns e2e.containers-showcase
       "abort" (fail {:category :permanent
                         :code "ABORTED"
                         :message "Workflow aborted"
-                        :id "abort-fail"})
+                        :name "Abort the run"})
       {:mode "default" :tier tier :par par :sig sig})))
 `;
 
@@ -1202,13 +1202,13 @@ export const CONTAINERS_EXECUTION_LISP_SOURCE = `(ns e2e.containers-execution
                                 :code "CONTAINER_FATAL"
                                 :message (str "Fatal: " (:message err))
                                 :severity :error
-                                :id "catch-fatal"}))))]
+                                :name "Fatal container error"}))))]
     (case (:mode data)
       "fast" {:mode "fast" :tier tier :par par :split split-res :while while-res :try try-res}
       "abort" (fail {:category :permanent
                         :code "ABORTED"
                         :message "Workflow aborted"
-                        :id "abort-fail"})
+                        :name "Abort the run"})
       {:mode "default" :tier tier :par par :try try-res})))
 `;
 

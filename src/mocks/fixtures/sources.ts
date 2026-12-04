@@ -313,10 +313,11 @@ const HOUR = 3_600_000;
 
 const HAND_WRITTEN: Record<string, Author> = {
 	'Re-order stock below threshold': (wf) => {
-		const [read, find, order, record, tell, update] = wf.steps;
+		// The conditional `find-items-below-threshold` is no step of its own: a run reports the
+		// calls inside it.
+		const [read, order, record, tell, update] = wf.steps;
 		const steps: StepDef[] = [
 			{ ...read, stepId: 'step_1' },
-			{ ...find, stepId: 'find-items-below-threshold' },
 			{ ...order, stepId: 'step_3' },
 			{ ...record, stepId: 'step_4' },
 			{ ...tell, stepId: 'step_5' },
@@ -467,13 +468,8 @@ const HAND_WRITTEN: Record<string, Author> = {
 			logStep('step_route', 'Log the answer'),
 			switchStep('route-by-answer'),
 			httpStep('step_bank_pay', 'Schedule Commerzbank transfer', 'c_bank', db),
-			gmailStep('step_email_hold', 'Ask vendor for PO number'),
-			{
-				stepId: 'step_err_reject',
-				name: 'Reject unapproved bill',
-				type: 'Error',
-				kindLabel: 'Error'
-			}
+			gmailStep('step_email_hold', 'Ask vendor for PO number')
+			// `fail` raises its error, which the run reports: it is no step of its own.
 		];
 		const source = `(ns ${nsOf(wf)}
   (:require [runtara.core :as wf]
@@ -977,7 +973,6 @@ const HAND_WRITTEN: Record<string, Author> = {
 				type: 'WaitForInstances',
 				kindLabel: 'Wait for runs'
 			},
-			{ stepId: 'step_stock_error', name: 'Stock sync failed', type: 'Error', kindLabel: 'Error' },
 			{
 				stepId: 'step_save_counts',
 				name: 'Save the counts',

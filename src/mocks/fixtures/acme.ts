@@ -647,13 +647,17 @@ function startFor(name: string, app: string, id: Id, db: Db): Start {
 	return { id: sId, type: 'app', label: `${app} · ${events[app] ?? 'event'}`, address: null };
 }
 
+/** The step a failed run stopped at: re-ordering stock fails at its supplier (step 2), others at step 3. */
+function failingStep(wf: WorkflowRec): number {
+	return wf.id === 'wf_reorder' ? 2 : Math.min(3, wf.steps.length);
+}
+
 function stepsFor(wf: WorkflowRec, db: Db): StepDef[] {
 	if (wf.id === 'wf_reorder') {
 		const inv = db.tables.find((x) => x.name === 'Inventory')!.id;
 		const po = db.tables.find((x) => x.name === 'Purchase orders')!.id;
 		return [
 			{ name: 'Read stock levels', type: 'Table', kindLabel: 'Table · Inventory', tableId: inv },
-			{ name: 'Find items below threshold', type: 'Condition', kindLabel: 'Condition' },
 			{
 				name: 'Order from supplier',
 				type: 'Http',
@@ -762,7 +766,7 @@ function generateRuns(db: Db, now: number) {
 					status: recent ? 'running' : fails ? 'failed' : 'completed',
 					startedBy: wf.start?.label ?? 'Started by hand',
 					startedByAt: `${wf.start?.label ?? 'Started by hand'} · ${hhmm(t)}`,
-					failedStep: fails ? Math.min(3, wf.steps.length) : null,
+					failedStep: fails ? failingStep(wf) : null,
 					decisionId: null,
 					retriedAt: null,
 					retriedFromStep: null,
@@ -830,7 +834,7 @@ function generateRuns(db: Db, now: number) {
 		const latest = runs.find((r) => r.workflowId === wf.id && r.status !== 'running');
 		if (!latest) continue;
 		latest.status = 'failed';
-		latest.failedStep = Math.min(3, wf.steps.length);
+		latest.failedStep = failingStep(wf);
 		if (wf.id === 'wf_reorder') {
 			latest.id = 'run_8f2c41';
 			latest.runLabel = 'hourly reorder';

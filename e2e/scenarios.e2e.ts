@@ -703,9 +703,9 @@ test.describe('Tier 4 — Real-World Application Scenarios', () => {
 			.getByRole('link', { name: 'Open the run' })
 			.click();
 		await expect(page).toHaveURL('/runs/run_8f2c41');
-		await expect(page.getByTestId('run-status')).toHaveText('Failed at step 3');
+		await expect(page.getByTestId('run-status')).toHaveText('Failed at step 2');
 		await expect(page.getByTestId('run-explanation')).toHaveText(
-			'Steps 1 and 2 are saved. Retrying starts at step 3 with exactly the same data; nothing before it runs again.'
+			'Step 1 is saved. Retrying starts at step 2 with exactly the same data; nothing before it runs again.'
 		);
 		await expect(page.getByTestId('step-error')).toContainText('TIMEOUT');
 		// Run steps come from the workflow's Lisp source now, which names no connection, so the

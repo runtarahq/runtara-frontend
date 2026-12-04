@@ -12,13 +12,13 @@ test('failed run → retry from step', async ({ page }) => {
 	await expect(page.getByTestId('breadcrumb')).toHaveText(
 		/Acme\s*›\s*Operations\s*›\s*Inventory\s*›\s*Re-order stock below threshold\s*›\s*run_8f2c41/
 	);
-	await expect(page.getByTestId('run-status')).toHaveText('Failed at step 3');
+	await expect(page.getByTestId('run-status')).toHaveText('Failed at step 2');
 	await expect(page.getByTestId('run-explanation')).toHaveText(
-		'Steps 1 and 2 are saved. Retrying starts at step 3 with exactly the same data; nothing before it runs again.'
+		'Step 1 is saved. Retrying starts at step 2 with exactly the same data; nothing before it runs again.'
 	);
 	// The failed step is selected by default, with its attempts and the error.
 	await expect(page.getByTestId('step-detail')).toContainText(
-		'Step 3 · App step Order from supplier'
+		'Step 2 · App step Order from supplier'
 	);
 	await expect(page.getByTestId('attempts')).toContainText(
 		'Waited 8s, timed out after 30s — gave up'
@@ -35,13 +35,13 @@ test('failed run → retry from step', async ({ page }) => {
 	await page.getByTestId('retry').click();
 	await expect(page.getByTestId('run-status')).toHaveText('Retrying');
 	// Step by step, live, until it finishes.
-	await expect(page.locator('[data-testid="step"][data-number="3"]')).toHaveAttribute(
+	await expect(page.locator('[data-testid="step"][data-number="2"]')).toHaveAttribute(
 		'data-status',
 		'completed'
 	);
 	await expect(page.getByTestId('run-status')).toHaveText('Finished', { timeout: 10_000 });
 	await expect(page.getByTestId('run-explanation')).toHaveText(
-		/^Finished\. Steps 1 and 2 ran once, at \d\d:\d\d\. Steps 3–6 ran when you retried at \d\d:\d\d — nothing before step 3 ran again\.$/
+		/^Finished\. Step 1 ran once, at \d\d:\d\d\. Steps 2–5 ran when you retried at \d\d:\d\d — nothing before step 2 ran again\.$/
 	);
 	await expect(page.getByTestId('attempts')).toContainText('You retried · answered in 820 ms');
 	await expect(page.getByRole('link', { name: 'Open the workflow' })).toBeVisible();
@@ -63,15 +63,15 @@ test('step inspector switches between finished, failed, and not-run steps cleanl
 	).toBeVisible();
 	await expect(page.getByTestId('step-error')).toHaveCount(0);
 
-	// Step 5: not_run app step shows '—' for INPUT and OUTPUT.
-	await page.locator('[data-testid="step"][data-number="5"]').click();
+	// Step 4: not_run app step shows '—' for INPUT and OUTPUT.
+	await page.locator('[data-testid="step"][data-number="4"]').click();
 	const detail = page.getByTestId('step-detail');
-	await expect(detail).toContainText('Step 5 · App step Tell the warehouse');
+	await expect(detail).toContainText('Step 4 · App step Tell the warehouse');
 	await expect(detail.getByRole('region', { name: 'Input' })).toHaveText('—');
 	await expect(detail.getByRole('region', { name: 'Output' })).toHaveText('—');
 
-	// Step 3: failed step shows ERROR TIMEOUT again when reselected.
-	await page.locator('[data-testid="step"][data-number="3"]').click();
+	// Step 2: failed step shows ERROR TIMEOUT again when reselected.
+	await page.locator('[data-testid="step"][data-number="2"]').click();
 	await expect(page.getByTestId('step-error')).toContainText('TIMEOUT');
 });
 

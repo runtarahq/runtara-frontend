@@ -70,7 +70,16 @@ function canvasNodes(page: Page): Locator {
 	return page.getByTestId('studio-canvas').locator('[data-node-id]');
 }
 
-/** A canvas node by its id, or by the step id the source gave it (a `fail` step's node is `fail:N`). */
+/** A canvas node by its id, or by the step id the run reports for it. */
+/** A `fail`'s card: no run step, so it is found by the error's `:name`, which labels it. */
+function failCard(page: Page, name: string): Locator {
+	return page
+		.getByTestId('studio-canvas')
+		.locator('[data-node-kind="Error"]')
+		.filter({ hasText: name })
+		.first();
+}
+
 function canvasNodeById(page: Page, nodeId: string): Locator {
 	return page
 		.getByTestId('studio-canvas')
@@ -527,7 +536,7 @@ test.describe('F02 · Structured Auto-Layout Canvas & Containers — Tier 1', ()
 			const caseHeader = canvas.locator('[data-node-kind="Case"]').first();
 			// The case's own If is the last one: a loop projects an If of its own earlier on.
 			const ifHeader = canvas.locator('[data-node-kind="If"]').last();
-			const abortFail = canvasNodeById(page, 'abort-fail');
+			const abortFail = failCard(page, 'Abort the run');
 			await expect(caseHeader).toBeVisible();
 			await expect(ifHeader).toBeVisible();
 			await expect(abortFail).toBeVisible();
@@ -618,7 +627,7 @@ test.describe('F02 · Structured Auto-Layout Canvas & Containers — Tier 1', ()
 
 			const tryLog = canvasNodeById(page, 'try-log');
 			const catchTransient = canvasNodeById(page, 'catch-transient');
-			const catchFatal = canvasNodeById(page, 'catch-fatal');
+			const catchFatal = failCard(page, 'Fatal container error');
 
 			await expect(tryLog).toBeVisible();
 			await expect(catchTransient).toBeVisible();

@@ -859,7 +859,6 @@ describe('RunOverlayController (Chromium browser)', () => {
 
 		const splitFlowNode = proj.flowGraph.nodes.find((n) => n.id === 'b');
 		expect(splitFlowNode?.runtimeStepId).toBe('b');
-		expect(splitFlowNode?.altRuntimeStepIds).toContain('b__2');
 		const inSplitNode = proj.flowGraph.nodes.find((n) => n.id === 'in-split');
 		expect(inSplitNode?.runtimeStepId).toBe('in-split');
 
