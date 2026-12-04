@@ -35,6 +35,14 @@ server {
         return 404;
     }
 
+    # Where silent sign-in lands, in a hidden frame of the console's own: it
+    # may be framed by the console's origin (render-config.sh).
+    location = /silent-callback.html {
+        include /tmp/runtara/silent-callback-headers.conf;
+        add_header Cache-Control "no-cache" always;
+        try_files $uri =404;
+    }
+
     # For the container's own health check.
     location = /healthz {
         access_log off;

@@ -65,9 +65,56 @@ describe('docker/render-config.sh', () => {
 		expect(csp.get('object-src')).toEqual(["'none'"]);
 	});
 
+	it('lets the console frame silent-callback.html, and nothing frame anything else', () => {
+		const r = render({
+			RUNTARA_UI_AUTH_MODE: 'oidc',
+			RUNTARA_UI_OIDC_AUTHORITY: 'https://auth.example.com/tenant',
+			RUNTARA_UI_OIDC_CLIENT_ID: 'console',
+			RUNTARA_UI_API_BASE_URL: 'https://api.example.com/'
+		});
+		expect(r.status).toBe(0);
+		const page = directives(r.read('security-headers.conf'));
+		const callback = directives(r.read('silent-callback-headers.conf'));
+		// Silent sign-in's answer lands there in the console's own hidden frame.
+		expect(callback.get('frame-ancestors')).toEqual(["'self'"]);
+		expect(page.get('frame-ancestors')).toEqual(["'none'"]);
+		// Otherwise the same policy.
+		callback.delete('frame-ancestors');
+		page.delete('frame-ancestors');
+		expect(callback).toEqual(page);
+	});
+
 	it('refuses oidc without an authority', () => {
 		const r = render({ RUNTARA_UI_AUTH_MODE: 'oidc' });
 		expect(r.status).not.toBe(0);
 		expect(r.stderr).toContain('needs RUNTARA_UI_OIDC_AUTHORITY');
+	});
+});
+
+describe('static/_headers', () => {
+	// Cloudflare merges every rule a path matches: silent-callback.html's rule
+	// removes the framing headers of the rule for every path before its own.
+	const rules = new Map<string, string[]>();
+	let current = '';
+	for (const line of readFileSync(path.join(process.cwd(), 'static/_headers'), 'utf8').split('\n')) {
+		if (!line.trim() || line.startsWith('#')) continue;
+		if (!line.startsWith(' ')) rules.set((current = line.trim()), []);
+		else rules.get(current)?.push(line.trim());
+	}
+
+	it('lets the console frame silent-callback.html, and nothing frame anything else', () => {
+		const all = rules.get('/*') ?? [];
+		expect(all).toContain('X-Frame-Options: DENY');
+		expect(all.find((h) => h.startsWith('Content-Security-Policy:'))).toContain("frame-ancestors 'none'");
+
+		const callback = rules.get('/silent-callback.html') ?? [];
+		expect(callback.slice(0, 2)).toEqual(['! Content-Security-Policy', '! X-Frame-Options']);
+		expect(callback).toContain('X-Frame-Options: SAMEORIGIN');
+		const csp = callback.find((h) => h.startsWith('Content-Security-Policy:')) ?? '';
+		expect(csp).toContain("frame-ancestors 'self'");
+		// Otherwise the same policy as every other path.
+		expect(csp.replace("frame-ancestors 'self'", "frame-ancestors 'none'")).toBe(
+			all.find((h) => h.startsWith('Content-Security-Policy:'))
+		);
 	});
 });
