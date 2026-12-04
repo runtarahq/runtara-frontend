@@ -37,6 +37,11 @@ jobs:
 
       - run: npm ci --no-audit --no-fund
 
+      # main follows runtara's main: build against its rolling dev validator, not the
+      # tagged release package-lock.json pins (that pin is for release.yml).
+      - name: Use runtara's dev validator
+        run: npm run validator:dev
+
       - name: ${{ matrix.check.name }}
         run: ${{ matrix.check.cmd }}
 
@@ -55,6 +60,11 @@ jobs:
           cache: npm
 
       - run: npm ci --no-audit --no-fund
+
+      # main follows runtara's main: build against its rolling dev validator, not the
+      # tagged release package-lock.json pins (that pin is for release.yml).
+      - name: Use runtara's dev validator
+        run: npm run validator:dev
 
       - name: Install Playwright browsers
         run: npx playwright install chromium --with-deps
@@ -84,8 +94,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Take runtara's dev validator
+        run: |
+          mkdir -p .dev-inputs
+          curl -fsSL --retry 3 -o .dev-inputs/runtara-validation-wasm-dev.tgz \
+              https://github.com/runtarahq/runtara/releases/download/dev/runtara-validation-wasm-dev.tgz
+
       - name: Build
-        run: docker build -t runtara-frontend:ci --build-arg VERSION=0.0.0-ci .
+        run: |
+          docker build -t runtara-frontend:ci --build-arg VERSION=0.0.0-ci \
+              --build-arg VALIDATION_WASM=.dev-inputs/runtara-validation-wasm-dev.tgz .
 
       - name: Refuses oidc without an authority
         run: |

@@ -34,6 +34,7 @@
 		"build:mock": "VITE_API_MODE=mock vite build",
 		"generate:api": "node scripts/generate-api-local.mjs",
 		"wasm:local": "node scripts/build-validation-wasm.mjs",
+		"validator:dev": "bash scripts/use-dev-validator.sh",
 		"generate:api:release": "node scripts/generate-api-runtime-release.mjs",
 		"format:check": "prettier --check ."
 	},
