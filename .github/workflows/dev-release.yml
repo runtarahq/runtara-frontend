@@ -55,11 +55,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p .dev-inputs
-          gh release download dev -R runtarahq/runtara \
-              -p runtara-validation-wasm-dev.tgz -D .dev-inputs --clobber
-          npm install --no-save --no-audit --no-fund "./${VALIDATION_WASM}"
-          npx svelte-kit sync
+          npm run validator:dev
           version="$(node -p "require('runtara-validation-wasm/package.json').version")"
           sha="$(sha256sum "$VALIDATION_WASM" | cut -d' ' -f1)"
           commit="$(gh release view dev -R runtarahq/runtara --json targetCommitish -q .targetCommitish)"
