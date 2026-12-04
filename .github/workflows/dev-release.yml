@@ -1,0 +1,152 @@
+name: Dev Release
+
+# The rolling development snapshot: every push to main (or the "Run workflow" button, on any
+# branch) rebuilds the console against runtara's rolling dev validator
+# (runtarahq/runtara's `dev` pre-release, runtara-validation-wasm-dev.tgz) and replaces:
+#   - the `dev` pre-release: runtara-frontend-dev.tar.gz (the contents of dist/) and its .sha256,
+#     with the `dev` tag moved to the commit it was built from;
+#   - the image ghcr.io/runtarahq/runtara-frontend:dev (RUNTARA_CONSOLE_TAG=dev in runtara's
+#     docker-compose.yml).
+# The bundle reports its version as <package.json version>-dev-<run number>. Tagged releases
+# (release.yml) still build against the validator package-lock.json pins.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  packages: write
+
+# One snapshot at a time, queued: interrupting a run mid-publish could leave the release
+# without its files or the image half-pushed.
+concurrency:
+  group: dev-release
+  cancel-in-progress: false
+
+env:
+  VALIDATION_WASM: .dev-inputs/runtara-validation-wasm-dev.tgz
+
+jobs:
+  release:
+    name: Build and Publish dev
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+
+      - name: Version
+        id: version
+        run: |
+          base="$(node -p "require('./package.json').version")"
+          echo "version=${base}-dev-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+
+      - run: npm ci --no-audit --no-fund
+
+      - name: Take runtara's dev validator
+        id: validator
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p .dev-inputs
+          gh release download dev -R runtarahq/runtara \
+              -p runtara-validation-wasm-dev.tgz -D .dev-inputs --clobber
+          npm install --no-save --no-audit --no-fund "./${VALIDATION_WASM}"
+          npx svelte-kit sync
+          version="$(node -p "require('runtara-validation-wasm/package.json').version")"
+          sha="$(sha256sum "$VALIDATION_WASM" | cut -d' ' -f1)"
+          commit="$(gh release view dev -R runtarahq/runtara --json targetCommitish -q .targetCommitish)"
+          echo "Validator ${version} (${sha}), runtara ${commit}"
+          {
+            echo "version=${version}"
+            echo "sha=${sha}"
+            echo "commit=${commit}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Test
+        run: |
+          npx playwright install chromium --with-deps
+          npm test
+
+      - name: Build
+        env:
+          VITE_RUNTARA_VERSION: ${{ steps.version.outputs.version }}
+          VITE_RUNTARA_COMMIT: ${{ github.sha }}
+          VITE_RUNTARA_BUILD_NUMBER: ${{ github.run_number }}
+        run: npm run build
+
+      - name: Package dist/
+        run: |
+          mkdir -p release
+          tar -czf release/runtara-frontend-dev.tar.gz -C dist .
+          (cd release && sha256sum runtara-frontend-dev.tar.gz > runtara-frontend-dev.tar.gz.sha256)
+          cat release/*.sha256
+
+      # The image job builds with these same validator bytes.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dev-validator
+          path: ${{ env.VALIDATION_WASM }}
+          retention-days: 1
+
+      - name: Replace the dev release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          WASM_VERSION: ${{ steps.validator.outputs.version }}
+          WASM_SHA: ${{ steps.validator.outputs.sha }}
+          RUNTARA_COMMIT: ${{ steps.validator.outputs.commit }}
+        run: |
+          notes="$(printf '%s\n' \
+              "Rolling development snapshot ${VERSION}, built from ${GITHUB_REF_NAME} at ${GITHUB_SHA}." \
+              "" \
+              "Built against runtara's dev validator runtara-validation-wasm ${WASM_VERSION} (sha256 ${WASM_SHA}), runtara ${RUNTARA_COMMIT}." \
+              "" \
+              "Image: ghcr.io/${GITHUB_REPOSITORY}:dev. Replaced on every push to main; not for production.")"
+          gh release delete dev --cleanup-tag --yes 2>/dev/null || true
+          gh release create dev --prerelease --latest=false --target "$GITHUB_SHA" \
+              --title "Development Snapshot (dev)" --notes "$notes" release/*
+
+  image:
+    name: Publish dev image
+    runs-on: ubuntu-latest
+    needs: release
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: dev-validator
+          path: .dev-inputs
+
+      - uses: docker/setup-qemu-action@v3
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ghcr.io/${{ github.repository }}:dev
+          build-args: |
+            VERSION=${{ needs.release.outputs.version }}
+            COMMIT=${{ github.sha }}
+            BUILD_NUMBER=${{ github.run_number }}
+            VALIDATION_WASM=${{ env.VALIDATION_WASM }}
+          labels: |
+            org.opencontainers.image.version=${{ needs.release.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
