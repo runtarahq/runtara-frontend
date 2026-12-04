@@ -1,10 +1,13 @@
 name: Release
 
 # A tag vX.Y.Z publishes runtara-frontend-X.Y.Z.tar.gz (the contents of dist/)
-# and its .sha256 as a GitHub release, and the console image (Dockerfile) as
-# ghcr.io/runtarahq/runtara-frontend:X.Y.Z, and :latest unless the tag is a
-# prerelease. Runtara Cloud builds the same tag with its edition. The tag must
-# match package.json's version.
+# and its .sha256 as a GitHub pre-release, and the console image (Dockerfile) as
+# ghcr.io/runtarahq/runtara-frontend:X.Y.Z. Runtara Cloud builds the same tag
+# with its edition. The tag must match package.json's version, and the
+# validator package-lock.json pins must be runtara's of the same version:
+# console and server are released together (scripts/release.sh). A release is
+# a pre-release until it is published, once the pair is checked together;
+# publishing it moves :latest (promote.yml).
 
 on:
   push:
@@ -45,6 +48,16 @@ jobs:
 
       - run: npm ci --no-audit --no-fund
 
+      - name: Check the validator is runtara's of this version
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          validator="$(node -p "require('runtara-validation-wasm/package.json').version")"
+          if [ "$validator" != "$VERSION" ]; then
+              echo "::error::package-lock.json pins runtara-validation-wasm ${validator}; console ${VERSION} is built against runtara ${VERSION}'s (scripts/release.sh pins it)"
+              exit 1
+          fi
+
       - name: Test
         run: |
           npx playwright install chromium --with-deps
@@ -72,9 +85,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          flags=()
-          if [[ "$TAG" == *-* ]]; then flags=(--prerelease); fi
-          gh release create "$TAG" --title "Release ${TAG#v}" --generate-notes "${flags[@]}" release/*
+          gh release create "$TAG" --title "Release ${TAG#v}" --generate-notes \
+              --prerelease --latest=false release/*
 
   image:
     name: Publish Docker Image
@@ -83,15 +95,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # :latest moves when the release is published (promote.yml).
       - name: Tags
         id: tags
         env:
           TAG: ${{ github.ref_name }}
           IMAGE: ghcr.io/${{ github.repository }}
         run: |
-          tags="${IMAGE}:${TAG#v}"
-          if [[ "$TAG" != *-* ]]; then tags="${tags},${IMAGE}:latest"; fi
-          echo "tags=${tags}" >> "$GITHUB_OUTPUT"
+          echo "tags=${IMAGE}:${TAG#v}" >> "$GITHUB_OUTPUT"
           echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
 
       - uses: docker/setup-qemu-action@v3
