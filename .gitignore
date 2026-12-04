@@ -29,3 +29,6 @@ playwright-report
 # Playwright reports
 e2e-report
 e2e-results
+
+# The rolling dev release downloads runtara's dev validator here (dev-release.yml).
+/.dev-inputs/
