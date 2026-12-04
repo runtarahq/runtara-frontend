@@ -3453,7 +3453,6 @@ function stepInput(reorder: boolean, n: number): unknown {
 	if (!reorder) return { item: n === 1 ? 'payload' : `step ${n - 1} output` };
 	return [
 		{ table: 'Inventory', where: { warehouse: 'Leipzig' } },
-		{ items: 214, threshold: 'reorderPoint' },
 		{
 			supplier: 'Lumen Supply',
 			lines: [
@@ -3471,12 +3470,6 @@ function stepOutput(reorder: boolean, n: number): unknown {
 	if (!reorder) return { ok: true, step: n };
 	return [
 		{ rows: 214, readAt: 'Leipzig' },
-		{
-			belowThreshold: [
-				{ sku: 'LMP-ARC-01', inStock: 6, reorderPoint: 20 },
-				{ sku: 'BRK-02', inStock: 31, reorderPoint: 80 }
-			]
-		},
 		{ purchaseOrder: 'PO-55810', status: 'accepted' },
 		{ saved: 'PO-55810' },
 		{ posted: true },

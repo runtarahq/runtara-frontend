@@ -20,7 +20,7 @@ test.describe('Baseline', () => {
 		await expect(page.getByTestId('new-space')).toHaveCount(0);
 
 		await page.goto('/runs/run_8f2c41');
-		await expect(page.getByTestId('run-status')).toHaveText('Failed at step 3');
+		await expect(page.getByTestId('run-status')).toHaveText('Failed at step 2');
 		await expect(page.getByTestId('retry')).toHaveCount(0);
 		await expect(page.getByTestId('run-again')).toHaveCount(0);
 
