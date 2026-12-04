@@ -320,7 +320,6 @@ export type FlowNodeDetail =
 			indexVar?: string;
 			collectionExpr: string;
 			parallelism?: string;
-			batchSize?: number;
 			maxRetries?: number;
 			retryDelayMs?: number;
 			timeoutMs?: string;
@@ -557,7 +556,6 @@ export type UiEdit =
 			actionContext?: Record<string, string>;
 			onWaitSignalVar?: string | null;
 			parallelism?: string | null;
-			batchSize?: number | null;
 			dontStopOnFailed?: boolean | null;
 			maxIterations?: number | null;
 	  }
@@ -627,7 +625,6 @@ export type UiEdit =
 			indexVar?: string | null;
 			collectionExpr?: string;
 			parallelism?: string | null;
-			batchSize?: number | null;
 			id?: string | null;
 			name?: string | null;
 			maxRetries?: number | null;

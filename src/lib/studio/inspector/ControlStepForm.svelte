@@ -107,7 +107,6 @@
 	let indexVarDraft = $state('');
 	let collectionExprDraft = $state('');
 	let parallelismDraft = $state('');
-	let batchSizeDraft = $state('');
 	let errorVarDraft = $state('');
 
 	let errorMsg = $state<string | null>(null);
@@ -212,7 +211,6 @@
 				indexVarDraft = detail.indexVar ?? '';
 				collectionExprDraft = detail.collectionExpr;
 				parallelismDraft = detail.parallelism ?? '';
-				batchSizeDraft = num(detail.batchSize);
 				timeoutMsDraft = detail.timeoutMs ?? '';
 				maxRetriesDraft = num(detail.maxRetries);
 				retryDelayMsDraft = num(detail.retryDelayMs);
@@ -427,7 +425,6 @@
 			case 'split': {
 				const indexPatch = toPatchString(detail.indexVar, indexVarDraft);
 				const parPatch = toPatchString(detail.parallelism, parallelismDraft);
-				const batchPatch = toPatchNumber(detail.batchSize, batchSizeDraft);
 				const timeoutPatch = toPatchString(detail.timeoutMs, timeoutMsDraft);
 				const retriesPatch = toPatchNumber(detail.maxRetries, maxRetriesDraft);
 				const retryDelayPatch = toPatchNumber(detail.retryDelayMs, retryDelayMsDraft);
@@ -441,7 +438,6 @@
 						? { collectionExpr: collectionExprDraft }
 						: {}),
 					...(parPatch !== undefined ? { parallelism: parPatch } : {}),
-					...(batchPatch !== undefined ? { batchSize: batchPatch } : {}),
 					...(timeoutPatch !== undefined ? { timeoutMs: timeoutPatch } : {}),
 					...(retriesPatch !== undefined ? { maxRetries: retriesPatch } : {}),
 					...(retryDelayPatch !== undefined ? { retryDelayMs: retryDelayPatch } : {}),
@@ -940,33 +936,18 @@
 					class={CODE_FIELD_CLASS}
 				/>
 			</div>
-			<div class="grid grid-cols-2 gap-2">
-				<div>
-					<label for="split-par" class={LABEL_CLASS}>At most at once</label>
-					<input
-						id="split-par"
-						type="text"
-						disabled={readonly}
-						placeholder="one by one"
-						bind:value={parallelismDraft}
-						oninput={typed}
-						onblur={settle}
-						class={FIELD_CLASS}
-					/>
-				</div>
-				<div>
-					<label for="split-batch" class={LABEL_CLASS}>Items per batch</label>
-					<input
-						id="split-batch"
-						type="text"
-						inputmode="numeric"
-						disabled={readonly}
-						bind:value={batchSizeDraft}
-						oninput={typed}
-						onblur={settle}
-						class={FIELD_CLASS}
-					/>
-				</div>
+			<div>
+				<label for="split-par" class={LABEL_CLASS}>At most at once</label>
+				<input
+					id="split-par"
+					type="text"
+					disabled={readonly}
+					placeholder="one by one"
+					bind:value={parallelismDraft}
+					oninput={typed}
+					onblur={settle}
+					class={FIELD_CLASS}
+				/>
 			</div>
 		</PanelSection>
 	{:else if detail.kind === 'loop'}
