@@ -97,12 +97,18 @@ export function canManageWorkspace(me: Pick<Me, 'permissions' | 'role'> | null):
 	return can(me, 'user_management:access') || ['owner', 'admin'].includes(me.role ?? '');
 }
 
+/** A release's major and minor; null for anything else: "dev", or a dev build's X.Y.Z-dev... */
 function parse(v: string | undefined | null) {
-	const m = /^v?(\d+)\.(\d+)\.(\d+)/.exec(v?.trim() ?? '');
-	return m ? { major: Number(m[1]), minor: Number(m[2]) } : null;
+	const m = /^v?(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/.exec(v?.trim() ?? '');
+	if (!m || /^-dev([.-]|$)/.test(m[4] ?? '')) return null;
+	return { major: Number(m[1]), minor: Number(m[2]) };
 }
 
-/** Same major, minors at most one apart. null when either is not a release ("dev"). */
+/**
+ * Same major, minors at most one apart. null when either is not a release:
+ * "dev", or a rolling dev build (X.Y.Z-dev, X.Y.Z-dev-N, X.Y.Z-dev.N+commit),
+ * whose number names the release it follows, not what it serves.
+ */
 export function isCompatibleServer(
 	console: string | null | undefined,
 	server: string | null | undefined

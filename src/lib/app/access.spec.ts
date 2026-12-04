@@ -101,6 +101,16 @@ describe('console and server versions (13, 0.7)', () => {
 		expect(isCompatibleServer('dev', '12.0.0')).toBeNull();
 		expect(isCompatibleServer('12.0.0', undefined)).toBeNull();
 	});
+	it('say nothing for rolling dev builds, on either side', () => {
+		expect(isCompatibleServer('12.0.0-dev-57', '14.0.4-dev')).toBeNull();
+		expect(isCompatibleServer('14.1.0-dev.3+5a5bb22a788d', '14.0.4')).toBeNull();
+		expect(isCompatibleServer('14.0.4', '14.0.4-dev')).toBeNull();
+		expect(isCompatibleServer('14.0.4', 'dev-14.0.4')).toBeNull();
+	});
+	it('compare a release candidate as its release', () => {
+		expect(isCompatibleServer('14.1.0-rc.1', '14.0.4')).toBe(true);
+		expect(isCompatibleServer('14.1.0+build.7', '12.0.0')).toBe(false);
+	});
 });
 
 describe('configuration (13, 0.1)', () => {
