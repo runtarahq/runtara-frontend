@@ -115,4 +115,16 @@ add_header Referrer-Policy strict-origin-when-cross-origin always;
 CONF
 mv "$out/security-headers.conf.tmp" "$out/security-headers.conf"
 
+# Silent sign-in lands in a hidden frame of the console's own, on
+# silent-callback.html, which hands the IdP's answer back: framed by the
+# console, so its policy allows its own origin as an ancestor. Refused, the
+# answer never arrives and the console waits out the sign-in timeout (10s)
+# before it signs in by redirect.
+cat > "$out/silent-callback-headers.conf.tmp" <<CONF
+add_header Content-Security-Policy "$(printf '%s' "$csp" | sed "s/frame-ancestors 'none'/frame-ancestors 'self'/")" always;
+add_header X-Content-Type-Options nosniff always;
+add_header Referrer-Policy strict-origin-when-cross-origin always;
+CONF
+mv "$out/silent-callback-headers.conf.tmp" "$out/silent-callback-headers.conf"
+
 echo "runtara-frontend: authMode=$auth_mode api=${RUNTARA_UI_API_BASE_URL:-<same origin>}"
