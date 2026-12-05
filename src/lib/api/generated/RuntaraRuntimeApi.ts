@@ -433,6 +433,18 @@ export interface ActionWarningRule {
   value?: any;
 }
 
+/** A page of one agent's capability summaries. */
+export interface AgentCapabilitiesPage {
+  /**
+   * An agent as the catalog's listing and search answer it: what it is, what
+   * connections it takes, how many capabilities it has. No capability's schema.
+   */
+  agent: CatalogAgentSummary;
+  capabilities: CapabilitySummary[];
+  /** Pass as `cursor` for the next page; `null` on the last. */
+  nextCursor?: string | null;
+}
+
 /** API-compatible agent info */
 export interface AgentInfo {
   capabilities: CapabilityInfo[];
@@ -540,6 +552,13 @@ export interface AgentSummary {
   integrationIds: string[];
   name: string;
   supportsConnections: boolean;
+}
+
+/** A page of agent summaries. */
+export interface AgentsPage {
+  agents: CatalogAgentSummary[];
+  /** Pass as `cursor` for the next page; `null` on the last. */
+  nextCursor?: string | null;
 }
 
 export interface AggregateOrderBy {
@@ -2204,6 +2223,88 @@ export interface CapabilityInfo {
   workflowRun?: null | WorkflowRunTarget;
 }
 
+/** One capability of one agent. */
+export interface CapabilityRef {
+  agentId: string;
+  capabilityId: string;
+}
+
+/** Body of `POST /api/runtime/capabilities/schemas`: at most 100. */
+export interface CapabilitySchemasRequest {
+  capabilities: CapabilityRef[];
+}
+
+/**
+ * The capabilities asked for, each with its full schema, under its agent:
+ * each agent as `GET /api/runtime/agents/{name}` answers it, with only the
+ * capabilities asked for, which is what the in-browser validator's
+ * `addAgentCapabilities` takes. Those not found are listed apart.
+ */
+export interface CapabilitySchemasResponse {
+  agents: AgentInfo[];
+  notFound: CapabilityRef[];
+}
+
+/** One agent's matches in a capability search. */
+export interface CapabilitySearchGroup {
+  /**
+   * An agent as the catalog's listing and search answer it: what it is, what
+   * connections it takes, how many capabilities it has. No capability's schema.
+   */
+  agent: CatalogAgentSummary;
+  /** Its best matching capabilities, at most `per_agent`. */
+  capabilities: CapabilitySummary[];
+  /**
+   * More of this agent's matches: pass as `cursor`, with the same `q`, to
+   * `GET /api/runtime/agents/{name}/capabilities`. `null` when there are
+   * no more.
+   */
+  nextCursor?: string | null;
+}
+
+/** A page of a capability search, grouped by agent, best match first. */
+export interface CapabilitySearchResponse {
+  groups: CapabilitySearchGroup[];
+  /** Pass as `cursor` for the next page of groups; `null` on the last. */
+  nextCursor?: string | null;
+}
+
+/**
+ * A capability as the catalog's listing and search answer it, without its
+ * input and output schemas (`GET /api/runtime/agents/{name}/capabilities/{capability_id}`
+ * and `POST /api/runtime/capabilities/schemas` answer those).
+ */
+export interface CapabilitySummary {
+  description?: string | null;
+  displayName?: string | null;
+  hasSideEffects: boolean;
+  /** The id an Agent step's `capabilityId` takes (e.g. `http-request`). */
+  id: string;
+  name: string;
+  tags?: string[];
+}
+
+/**
+ * An agent as the catalog's listing and search answer it: what it is, what
+ * connections it takes, how many capabilities it has. No capability's schema.
+ */
+export interface CatalogAgentSummary {
+  /** @min 0 */
+  capabilityCount: number;
+  description: string;
+  hasSideEffects: boolean;
+  id: string;
+  /** Connection types this agent can use (see [`AgentSummary`]). */
+  integrationIds: string[];
+  name: string;
+  /**
+   * A workflow the tenant published as an agent, rather than one the
+   * server loaded.
+   */
+  published: boolean;
+  supportsConnections: boolean;
+}
+
 /** One row of a checkpoint page. */
 export interface CheckpointMetadataDto {
   operation: string;
@@ -3398,8 +3499,6 @@ export interface DiskInfo {
    * @min 0
    */
   availableBytes: number;
-  /** Path to the data directory being measured */
-  path: string;
   /**
    * Total disk space in bytes
    * @format int64
@@ -4664,6 +4763,12 @@ export interface LegacyWorkflowInstanceDto {
   workflowId: string;
   workflowName?: string | null;
 }
+
+/**
+ * What `GET /api/runtime/agents` answers: the full list without `q`,
+ * `limit` and `cursor`, a page with any of them.
+ */
+export type ListAgentsAnswer = AgentsPage | ListAgentsResponse;
 
 /** Response for listing all agents */
 export interface ListAgentsResponse {
@@ -8877,17 +8982,35 @@ export class Api<
       }),
 
     /**
-     * No description
+     * @description Without `q`, `limit` and `cursor` the answer is the full list ([`ListAgentsResponse`]), as it always was. With any of them it is a page of the catalog's summaries ([`AgentsPage`]): the agents matching `q` (by their own or their capabilities' ids, names and descriptions), best match first, then by id; `nextCursor` continues it. A page carries an `ETag` and answers `304` to a matching `If-None-Match`.
      *
      * @tags agents-controller
      * @name ListAgentsHandler
-     * @summary Get all available agents (without capabilities details)
+     * @summary Get all available agents (without capabilities details).
      * @request GET:/api/runtime/agents
      */
-    listAgentsHandler: (params: RequestParams = {}) =>
-      this.request<ListAgentsResponse, any>({
+    listAgentsHandler: (
+      query?: {
+        /**
+         * Text to match against the agents' and their capabilities' ids,
+         * names and descriptions (case- and diacritics-insensitive, at most 200
+         * characters).
+         */
+        q?: string;
+        /**
+         * Page size: default 50, at most 200.
+         * @min 0
+         */
+        limit?: number;
+        /** The `nextCursor` of the previous page. */
+        cursor?: string;
+      },
+      params: RequestParams = {},
+    ) =>
+      this.request<ListAgentsAnswer, void>({
         path: `/api/runtime/agents`,
         method: "GET",
+        query: query,
         format: "json",
         ...params,
       }),
@@ -8904,6 +9027,37 @@ export class Api<
       this.request<any, void>({
         path: `/api/runtime/agents/${name}`,
         method: "GET",
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * @description With `q`, the capabilities matching it, best first, then by id; without, by id. A capability search group's `nextCursor` continues here with the same `q`.
+     *
+     * @tags agents-controller
+     * @name ListAgentCapabilitiesHandler
+     * @summary A page of one agent's capabilities, as summaries (no schemas).
+     * @request GET:/api/runtime/agents/{name}/capabilities
+     */
+    listAgentCapabilitiesHandler: (
+      name: string,
+      query?: {
+        /** Text to match (as for agents). Ordered best match first, then by id. */
+        q?: string;
+        /**
+         * Page size: default 50, at most 200.
+         * @min 0
+         */
+        limit?: number;
+        /** The `nextCursor` of the previous page, or a search group's. */
+        cursor?: string;
+      },
+      params: RequestParams = {},
+    ) =>
+      this.request<AgentCapabilitiesPage, void>({
+        path: `/api/runtime/agents/${name}/capabilities`,
+        method: "GET",
+        query: query,
         format: "json",
         ...params,
       }),
@@ -9059,6 +9213,62 @@ export class Api<
         path: `/api/runtime/api-keys/${id}`,
         method: "DELETE",
         secure: true,
+        ...params,
+      }),
+
+    /**
+     * @description Answers each found capability under its agent (the agent as `GET /api/runtime/agents/{name}` answers it, with only the capabilities asked for), and lists apart those not found. Agents and capabilities are matched as the single lookups match them.
+     *
+     * @tags agents-controller
+     * @name CapabilitySchemasHandler
+     * @summary The full schemas of up to 100 capabilities at once.
+     * @request POST:/api/runtime/capabilities/schemas
+     */
+    capabilitySchemasHandler: (
+      data: CapabilitySchemasRequest,
+      params: RequestParams = {},
+    ) =>
+      this.request<CapabilitySchemasResponse, void>({
+        path: `/api/runtime/capabilities/schemas`,
+        method: "POST",
+        body: data,
+        type: "application/json",
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * @description Each group is an agent's summary, its best `per_agent` matching capabilities, and a cursor for more of them (`GET /api/runtime/agents/{name}/capabilities?q=&cursor=`). Groups are ordered by their best match, then by agent id; `nextCursor` pages them. Ranking: an exact id or name, then a prefix, then a word prefix, then a substring of a name, then of a description; case- and diacritics-insensitive. An agent that matches by itself answers its capabilities as matches.
+     *
+     * @tags agents-controller
+     * @name SearchCapabilitiesHandler
+     * @summary Search capabilities across every agent, grouped by agent.
+     * @request GET:/api/runtime/capabilities/search
+     */
+    searchCapabilitiesHandler: (
+      query?: {
+        /** Text to match (as for agents). */
+        q?: string;
+        /**
+         * Groups (agents) per page: default 50, at most 200.
+         * @min 0
+         */
+        limit?: number;
+        /** The `nextCursor` of the previous page. */
+        cursor?: string;
+        /**
+         * Capabilities per group: default 5, at most 50.
+         * @min 0
+         */
+        per_agent?: number;
+      },
+      params: RequestParams = {},
+    ) =>
+      this.request<CapabilitySearchResponse, void>({
+        path: `/api/runtime/capabilities/search`,
+        method: "GET",
+        query: query,
+        format: "json",
         ...params,
       }),
 

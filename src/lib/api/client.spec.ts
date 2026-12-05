@@ -675,16 +675,25 @@ describe('API client security and contracts', () => {
 			.mockResolvedValueOnce(
 				new Response(
 					JSON.stringify({
-						agents: [
+						groups: [
 							{
-								id: 'http',
-								name: 'HTTP',
-								description: 'HTTP client',
-								componentBacked: true,
-								supportsConnections: true,
-								integrationIds: ['http_bearer']
+								agent: {
+									id: 'http',
+									name: 'HTTP',
+									description: 'HTTP client',
+									supportsConnections: true,
+									integrationIds: ['http_bearer'],
+									hasSideEffects: true,
+									capabilityCount: 1,
+									published: false
+								},
+								capabilities: [
+									{ id: 'http-request', name: 'HTTP Request', tags: [], hasSideEffects: true }
+								],
+								nextCursor: null
 							}
-						]
+						],
+						nextCursor: null
 					}),
 					{ status: 200 }
 				)
@@ -692,13 +701,18 @@ describe('API client security and contracts', () => {
 			.mockResolvedValueOnce(
 				new Response(
 					JSON.stringify({
-						id: 'http',
-						name: 'HTTP',
-						description: 'HTTP client',
-						hasSideEffects: true,
-						supportsConnections: true,
-						integrationIds: ['http_bearer'],
-						capabilities: []
+						agents: [
+							{
+								id: 'http',
+								name: 'HTTP',
+								description: 'HTTP client',
+								hasSideEffects: true,
+								supportsConnections: true,
+								integrationIds: ['http_bearer'],
+								capabilities: []
+							}
+						],
+						notFound: [{ agentId: 'gone', capabilityId: 'x' }]
 					}),
 					{ status: 200 }
 				)
@@ -780,13 +794,25 @@ describe('API client security and contracts', () => {
 			);
 		vi.stubGlobal('fetch', fetchMock);
 
-		const catalog = await core.agentCatalog();
-		expect(catalog).toHaveLength(1);
-		expect(catalog[0]).toMatchObject({ id: 'http', hasSideEffects: true });
-		expect(fetchMock.mock.calls[0][0]).toBe('https://api.example.com/api/runtime/org_acme/agents');
-		expect(fetchMock.mock.calls[1][0]).toBe(
-			'https://api.example.com/api/runtime/org_acme/agents/http'
+		const found = await core.searchCapabilities({ q: ' req ', perAgent: 3, limit: 10 });
+		expect(found.groups[0].agent.id).toBe('http');
+		expect(fetchMock.mock.calls[0][0]).toBe(
+			'https://api.example.com/api/runtime/org_acme/capabilities/search?per_agent=3&q=req&limit=10'
 		);
+
+		const refs = [
+			{ agentId: 'http', capabilityId: 'http-request' },
+			{ agentId: 'gone', capabilityId: 'x' }
+		];
+		const schemas = await core.capabilitySchemas(refs);
+		expect(schemas.agents[0]).toMatchObject({ id: 'http', hasSideEffects: true });
+		expect(schemas.notFound).toEqual([{ agentId: 'gone', capabilityId: 'x' }]);
+		expect(fetchMock.mock.calls[1][0]).toBe(
+			'https://api.example.com/api/runtime/org_acme/capabilities/schemas'
+		);
+		const init = fetchMock.mock.calls[1][1] as RequestInit;
+		expect(init.method).toBe('POST');
+		expect(JSON.parse(init.body as string)).toEqual({ capabilities: refs });
 
 		const wf = await core.workflowDetail('wf/1');
 		expect(wf.lispSource).toContain('(defn run');
@@ -824,88 +850,58 @@ describe('API client security and contracts', () => {
 		expect(replErr.diagnostics).toHaveLength(1);
 	});
 
-	it('core.agentCatalog skips individual 403/404 agents while propagating list failures', async () => {
+	it("pages the agent catalog: agents, one agent's capabilities, never the old full list", async () => {
+		const agent = {
+			id: 'xero',
+			name: 'Xero',
+			description: 'Accounting',
+			supportsConnections: true,
+			integrationIds: ['xero_oauth'],
+			hasSideEffects: true,
+			capabilityCount: 120,
+			published: false
+		};
 		const fetchMock = vi
 			.fn()
 			.mockResolvedValueOnce(
+				new Response(JSON.stringify({ agents: [agent], nextCursor: 'MDp4ZXJv' }), { status: 200 })
+			)
+			.mockResolvedValueOnce(
 				new Response(
 					JSON.stringify({
-						agents: [
-							{
-								id: 'http',
-								name: 'HTTP',
-								description: 'HTTP client',
-								componentBacked: true,
-								supportsConnections: true,
-								integrationIds: []
-							},
-							{
-								id: 'slack',
-								name: 'Slack',
-								description: 'Slack',
-								componentBacked: true,
-								supportsConnections: true,
-								integrationIds: []
-							},
-							{
-								id: 'missing',
-								name: 'Missing',
-								description: 'Gone',
-								componentBacked: true,
-								supportsConnections: false,
-								integrationIds: []
-							}
-						]
+						agent,
+						capabilities: [
+							{ id: 'create-invoice', name: 'Create invoice', tags: [], hasSideEffects: true }
+						],
+						nextCursor: null
 					}),
 					{ status: 200 }
 				)
 			)
 			.mockResolvedValueOnce(
-				new Response(
-					JSON.stringify({
-						id: 'http',
-						name: 'HTTP',
-						description: 'HTTP client',
-						hasSideEffects: true,
-						supportsConnections: true,
-						integrationIds: [],
-						capabilities: []
-					}),
-					{ status: 200 }
-				)
-			)
-			.mockResolvedValueOnce(
-				new Response(
-					JSON.stringify({
-						error: 'forbidden',
-						message: 'Slack cannot be read'
-					}),
-					{ status: 403 }
-				)
-			)
-			.mockResolvedValueOnce(
-				new Response(
-					JSON.stringify({
-						error: 'not_found',
-						message: 'Missing agent'
-					}),
-					{ status: 404 }
-				)
-			)
-			.mockResolvedValueOnce(
-				new Response(JSON.stringify({ error: 'internal', message: 'Catalog unavailable' }), {
-					status: 500
+				new Response(JSON.stringify({ error: 'invalid_query', message: 'Bad cursor' }), {
+					status: 400
 				})
 			);
 		vi.stubGlobal('fetch', fetchMock);
 
-		const catalog = await core.agentCatalog();
-		expect(catalog).toHaveLength(1);
-		expect(catalog[0].id).toBe('http');
+		// Without a limit the server would answer the old full list: a page always sends one.
+		const page = await core.agentsPage();
+		expect(page.agents.map((a) => a.id)).toEqual(['xero']);
+		expect(page.nextCursor).toBe('MDp4ZXJv');
+		expect(fetchMock.mock.calls[0][0]).toBe(
+			'https://api.example.com/api/runtime/org_acme/agents?limit=50'
+		);
 
-		await expect(core.agentCatalog()).rejects.toMatchObject({
-			status: 500,
-			code: 'internal'
+		const caps = await core.agentCapabilities('xero', { q: 'invoice', cursor: 'MTpjcmVhdGU' });
+		expect(caps.capabilities.map((c) => c.id)).toEqual(['create-invoice']);
+		expect(fetchMock.mock.calls[1][0]).toBe(
+			'https://api.example.com/api/runtime/org_acme/agents/xero/capabilities?q=invoice&cursor=MTpjcmVhdGU'
+		);
+
+		await expect(core.agentsPage({ cursor: 'nope' })).rejects.toMatchObject({
+			status: 400,
+			code: 'invalid_query'
 		});
 	});
 });
