@@ -18,6 +18,9 @@ on:
 permissions:
   contents: write
   packages: write
+  # The image's build provenance (actions/attest-build-provenance).
+  id-token: write
+  attestations: write
 
 concurrency:
   group: release-${{ github.ref }}
@@ -118,6 +121,7 @@ jobs:
       # The bundle is built once on the runner's platform (the Dockerfile's
       # build stage is $BUILDPLATFORM); only the nginx stage is per platform.
       - uses: docker/build-push-action@v6
+        id: image
         with:
           context: .
           platforms: linux/amd64,linux/arm64
@@ -130,3 +134,12 @@ jobs:
           labels: |
             org.opencontainers.image.version=${{ steps.tags.outputs.version }}
             org.opencontainers.image.revision=${{ github.sha }}
+
+      # Signed by this workflow's identity, so a deployment can check the image
+      # it runs is the one built here (runtara-cloud's console role does:
+      # gh attestation verify oci://IMAGE@DIGEST --repo runtarahq/runtara-frontend).
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-name: ghcr.io/${{ github.repository }}
+          subject-digest: ${{ steps.image.outputs.digest }}
+          push-to-registry: true
