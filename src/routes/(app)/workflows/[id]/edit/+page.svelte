@@ -10,8 +10,7 @@
 	import { createStudioStore, LispStudioState } from '#lib/studio/studio.svelte.js';
 	import StudioPhoneView from '#lib/studio/StudioPhoneView.svelte';
 	import StudioWorkspace from '#lib/studio/StudioWorkspace.svelte';
-	import type { FlowNode, WasmAgentInfo } from '#lib/studio/types.js';
-	import { getAgentsFromWasm, isWasmLoaded } from '#lib/studio/wasm.js';
+	import type { FlowNode } from '#lib/studio/types.js';
 	import Button from '#lib/ui/Button.svelte';
 	import LoadError from '#lib/ui/LoadError.svelte';
 
@@ -32,7 +31,6 @@
 	let loading = $state(true);
 	let notFound = $state(false);
 	let loadError = $state(false);
-	let agents = $state.raw<WasmAgentInfo[]>([]);
 	let loadSeq = 0;
 	let lastAppliedStepKey: string | null = null;
 
@@ -80,8 +78,6 @@
 			await store.load(targetId, { live: readonly });
 			if (seq !== loadSeq) return;
 			if (!store.spaceId) void resolveSpace(targetId, seq);
-			agents = isWasmLoaded() ? await getAgentsFromWasm().catch(() => []) : [];
-			if (seq !== loadSeq) return;
 
 			const requestedStep = untrack(() => stepParam);
 			if (requestedStep && store.flowGraph) {
@@ -190,7 +186,6 @@
 	<div class="flex h-editor-shell min-h-135 flex-col overflow-hidden bg-white">
 		<StudioWorkspace
 			{store}
-			{agents}
 			{readonly}
 			runId={runParam}
 			onExitRun={handleExitRun}

@@ -3,9 +3,14 @@
 	// in, and what to do if it fails. Edits apply as they are made.
 	import { onDestroy, untrack, type Snippet } from 'svelte';
 	import { core } from '#lib/api/client.js';
-	import type { ConnectionSummary } from '#lib/api/types.js';
-	import type { FlowGraphView, FlowNode, UiEdit, WasmAgentInfo } from '../types';
-	import { ensureAgentCatalogLoaded, getAgentsFromWasm, isWasmLoaded } from '../wasm';
+	import type {
+		CapabilitySummary,
+		CatalogAgentSummary,
+		ConnectionSummary
+	} from '#lib/api/types.js';
+	import { loadCapabilities } from '../catalog';
+	import type { FlowGraphView, FlowNode, UiEdit, WasmCapabilityInfo } from '../types';
+	import { getCapabilitySchemaFromWasm } from '../wasm';
 	import ConnectionPicker from './ConnectionPicker.svelte';
 	import IfItFails from './IfItFails.svelte';
 	import KeyValueEditor from './KeyValueEditor.svelte';
@@ -47,7 +52,16 @@
 
 	const detail = $derived(node.detail.kind === 'agent' ? node.detail : null);
 
-	let agents = $state<WasmAgentInfo[]>([]);
+	/** Apps and the chosen app's actions: the catalog's summaries, a page at a time. */
+	let apps = $state.raw<CatalogAgentSummary[]>([]);
+	let appsCursor = $state<string | null>(null);
+	let actions = $state.raw<CapabilitySummary[]>([]);
+	let actionsFor = $state('');
+	let actionsCursor = $state<string | null>(null);
+	/** The chosen action's schema, loaded into the validator when first needed. */
+	let selectedCapability = $state.raw<WasmCapabilityInfo | null>(null);
+	/** `agent/capability` the loaded schema is of. */
+	let selectedKey = $state('');
 	let connections = $state<ConnectionSummary[]>([]);
 
 	let idDraft = $state('');
@@ -70,22 +84,71 @@
 
 	const suggestions = $derived(buildExpressionSuggestions(flowGraph, node));
 
-	const selectedAgent = $derived(agents.find((a) => a.id === agentIdDraft) ?? null);
-	const selectedCapability = $derived(
-		selectedAgent?.capabilities.find((c) => c.id === capabilityIdDraft) ?? null
+	/** The loaded schema when it is the chosen action's. */
+	const currentCapability = $derived(
+		selectedKey === `${agentIdDraft}/${capabilityIdDraft}` ? selectedCapability : null
 	);
-	const schemaFieldNames = $derived(new Set((selectedCapability?.inputs ?? []).map((f) => f.name)));
+	const schemaFieldNames = $derived(new Set((currentCapability?.inputs ?? []).map((f) => f.name)));
+	/** The apps to choose from, the step's own first when the loaded pages do not have it. */
+	const appChoices = $derived.by(() => {
+		if (!agentIdDraft || apps.some((a) => a.id === agentIdDraft)) return apps;
+		return [{ id: agentIdDraft, name: agentIdDraft } as CatalogAgentSummary, ...apps];
+	});
+	const actionChoices = $derived.by(() => {
+		const list = actionsFor === agentIdDraft ? actions : [];
+		if (!capabilityIdDraft || list.some((c) => c.id === capabilityIdDraft)) return list;
+		return [{ id: capabilityIdDraft, name: capabilityIdDraft } as CapabilitySummary, ...list];
+	});
+
+	const PAGE = 100;
+	const MORE = '\u0000more';
+
+	async function loadApps(cursor: string | null = null) {
+		const res = await core.agentsPage({ limit: PAGE, cursor }).catch(() => null);
+		if (!res) return;
+		apps = cursor ? [...apps, ...res.agents] : res.agents;
+		appsCursor = res.nextCursor ?? null;
+	}
+
+	async function loadActions(agentId: string, cursor: string | null = null) {
+		if (!agentId) return null;
+		const res = await core.agentCapabilities(agentId, { limit: PAGE, cursor }).catch(() => null);
+		if (!res || agentId !== agentIdDraft) return null;
+		actions =
+			cursor && actionsFor === agentId ? [...actions, ...res.capabilities] : res.capabilities;
+		actionsFor = agentId;
+		actionsCursor = res.nextCursor ?? null;
+		return res;
+	}
+
+	/** A capability's schema: loaded into the validator if it is not there yet. */
+	async function schemaOf(agentId: string, capabilityId: string) {
+		if (!agentId || !capabilityId) return null;
+		await loadCapabilities([{ agentId, capabilityId }]).catch(() => false);
+		return getCapabilitySchemaFromWasm(agentId, capabilityId).catch(() => null);
+	}
 
 	$effect(() => {
-		if (isWasmLoaded()) {
-			ensureAgentCatalogLoaded()
-				.catch(() => undefined)
-				.then(() => getAgentsFromWasm())
-				.then((list) => {
-					agents = list;
-				})
-				.catch(() => undefined);
-		}
+		void loadApps();
+	});
+
+	$effect(() => {
+		const agentId = agentIdDraft;
+		if (agentId && agentId !== untrack(() => actionsFor)) void loadActions(agentId);
+	});
+
+	$effect(() => {
+		const agentId = agentIdDraft;
+		const capabilityId = capabilityIdDraft;
+		void schemaOf(agentId, capabilityId).then((cap) => {
+			if (agentId === agentIdDraft && capabilityId === capabilityIdDraft) {
+				selectedCapability = cap;
+				selectedKey = `${agentId}/${capabilityId}`;
+			}
+		});
+	});
+
+	$effect(() => {
 		core
 			.connections({})
 			.then((res) => {
@@ -115,7 +178,10 @@
 	$effect.pre(() => {
 		if (!detail) return;
 		const key = `${node.id}::${JSON.stringify(detail)}`;
-		const catalogReady = agents.length > 0;
+		const loaded = selectedCapability;
+		const loadedKey = selectedKey;
+		const catalogReady =
+			loaded !== null && loadedKey === `${detail.agentId}/${detail.capabilityId}`;
 		if (key !== lastNodeKey) {
 			const nodeChanged = node.id !== lastNodeId;
 			lastNodeKey = key;
@@ -138,9 +204,7 @@
 				detail.durable === true ? 'true' : detail.durable === false ? 'false' : 'inherit';
 			breakpointDraft = detail.breakpoint;
 			errorMsg = null;
-			const cap = agents
-				.find((a) => a.id === detail.agentId)
-				?.capabilities.find((c) => c.id === detail.capabilityId);
+			const cap = catalogReady ? loaded : null;
 			const { nextSchema, nextExtra } = splitInputs(detail.inputs ?? {}, cap?.inputs);
 			schemaInputsDraft = nextSchema;
 			extraInputsDraft = nextExtra;
@@ -150,9 +214,7 @@
 			const curCapId = untrack(() => capabilityIdDraft);
 			const curSchema = untrack(() => schemaInputsDraft);
 			const curExtra = untrack(() => extraInputsDraft);
-			const cap = agents
-				.find((a) => a.id === curAgentId)
-				?.capabilities.find((c) => c.id === curCapId);
+			const cap = loaded && loadedKey === `${curAgentId}/${curCapId}` ? loaded : null;
 			if (cap) {
 				const capKeys = new Set((cap.inputs ?? []).map((f) => f.name));
 				const nextSchema: Record<string, string> = {};
@@ -184,20 +246,31 @@
 		void auto.flush();
 	}
 
-	function handleAgentChange(nextAgentId: string) {
+	async function handleAgentChange(nextAgentId: string) {
+		if (nextAgentId === MORE) {
+			await loadApps(appsCursor);
+			return;
+		}
 		agentIdDraft = nextAgentId;
-		const nextAgent = agents.find((a) => a.id === nextAgentId);
-		const firstCap = nextAgent?.capabilities[0];
-		capabilityIdDraft = firstCap?.id ?? '';
-		const nextSchema: Record<string, string> = {};
-		for (const f of firstCap?.inputs ?? []) nextSchema[f.name] = schemaInputsDraft[f.name] ?? '';
-		schemaInputsDraft = nextSchema;
-		chosen();
+		capabilityIdDraft = '';
+		dirty = true;
+		const page = await loadActions(nextAgentId);
+		if (agentIdDraft !== nextAgentId) return;
+		await handleCapabilityChange(page?.capabilities[0]?.id ?? '');
 	}
 
-	function handleCapabilityChange(nextCapId: string) {
+	async function handleCapabilityChange(nextCapId: string) {
+		if (nextCapId === MORE) {
+			await loadActions(agentIdDraft, actionsCursor);
+			return;
+		}
 		capabilityIdDraft = nextCapId;
-		const nextCap = selectedAgent?.capabilities.find((c) => c.id === nextCapId);
+		dirty = true;
+		const agentId = agentIdDraft;
+		const nextCap = await schemaOf(agentId, nextCapId);
+		if (agentId !== agentIdDraft || nextCapId !== capabilityIdDraft) return;
+		selectedCapability = nextCap;
+		selectedKey = `${agentId}/${nextCapId}`;
 		const nextSchema: Record<string, string> = {};
 		for (const f of nextCap?.inputs ?? []) nextSchema[f.name] = schemaInputsDraft[f.name] ?? '';
 		schemaInputsDraft = nextSchema;
@@ -266,17 +339,24 @@
 		<PanelSection title="What it does">
 			<div>
 				<label for="agent-select" class={LABEL_CLASS}>App</label>
-				{#if agents.length > 0}
+				{#if apps.length > 0}
 					<select
 						id="agent-select"
 						disabled={readonly}
 						value={agentIdDraft}
-						onchange={(e) => handleAgentChange(e.currentTarget.value)}
+						onchange={(e) => {
+							const picked = e.currentTarget.value;
+							if (picked === MORE) e.currentTarget.value = agentIdDraft;
+							void handleAgentChange(picked);
+						}}
 						class={FIELD_CLASS}
 					>
-						{#each agents as a (a.id)}
+						{#each appChoices as a (a.id)}
 							<option value={a.id}>{a.name}</option>
 						{/each}
+						{#if appsCursor}
+							<option value={MORE}>More apps…</option>
+						{/if}
 					</select>
 				{:else}
 					<input
@@ -292,17 +372,24 @@
 			</div>
 			<div>
 				<label for="capability-select" class={LABEL_CLASS}>Action</label>
-				{#if selectedAgent && selectedAgent.capabilities.length > 0}
+				{#if actionsFor === agentIdDraft && actions.length > 0}
 					<select
 						id="capability-select"
 						disabled={readonly}
 						value={capabilityIdDraft}
-						onchange={(e) => handleCapabilityChange(e.currentTarget.value)}
+						onchange={(e) => {
+							const picked = e.currentTarget.value;
+							if (picked === MORE) e.currentTarget.value = capabilityIdDraft;
+							void handleCapabilityChange(picked);
+						}}
 						class={FIELD_CLASS}
 					>
-						{#each selectedAgent.capabilities as cap (cap.id)}
+						{#each actionChoices as cap (cap.id)}
 							<option value={cap.id}>{cap.name || cap.id}</option>
 						{/each}
+						{#if actionsCursor}
+							<option value={MORE}>More actions…</option>
+						{/if}
 					</select>
 				{:else}
 					<input
@@ -315,8 +402,8 @@
 						class={FIELD_CLASS}
 					/>
 				{/if}
-				{#if selectedCapability?.description}
-					<p class={HINT_CLASS}>{selectedCapability.description}</p>
+				{#if currentCapability?.description}
+					<p class={HINT_CLASS}>{currentCapability.description}</p>
 				{/if}
 			</div>
 		</PanelSection>
@@ -333,8 +420,8 @@
 		</PanelSection>
 
 		<PanelSection title="Values in">
-			{#if selectedCapability && selectedCapability.inputs.length > 0}
-				{#each selectedCapability.inputs as field (field.name)}
+			{#if currentCapability && currentCapability.inputs.length > 0}
+				{#each currentCapability.inputs as field (field.name)}
 					<div>
 						<label
 							for={`cap-input-${field.name}`}
@@ -371,9 +458,7 @@
 				</datalist>
 			{/if}
 			<KeyValueEditor
-				label={selectedCapability && selectedCapability.inputs.length > 0
-					? 'Other values'
-					: 'Values'}
+				label={currentCapability && currentCapability.inputs.length > 0 ? 'Other values' : 'Values'}
 				bind:entries={extraInputsDraft}
 				{readonly}
 				keyPlaceholder="name"

@@ -38,8 +38,7 @@
 		LayoutSidecar,
 		SourceSpanView,
 		UiEdit,
-		Viewport,
-		WasmAgentInfo
+		Viewport
 	} from './types';
 
 	let {
@@ -50,7 +49,6 @@
 		initialViewMode,
 		initialShowBindings = true,
 		readonly = false,
-		agents = [],
 		runId = null,
 		runSteps = null,
 		onExitRun,
@@ -68,7 +66,6 @@
 		initialViewMode?: StudioViewMode;
 		initialShowBindings?: boolean;
 		readonly?: boolean;
-		agents?: WasmAgentInfo[];
 		runId?: string | null;
 		runSteps?: Record<string, RunStep> | Map<string, RunStep> | null;
 		/** Leaving A run for Steps. */
@@ -984,7 +981,6 @@
 						showBindings={activeStore.showBindings}
 						readonly={editLocked}
 						hasSyntaxError={activeStore.hasSyntaxError}
-						{agents}
 						onChange={(next: string) => void activeStore.setSource(next)}
 						onCursorNodeSelect={handleCursorNodeSelect}
 						onFormat={() => void activeStore.format()}
@@ -1044,7 +1040,6 @@
 							showBindings={activeStore.showBindings}
 							readonly={editLocked}
 							hasSyntaxError={activeStore.hasSyntaxError}
-							{agents}
 							onChange={(next: string) => void activeStore.setSource(next)}
 							onCursorNodeSelect={handleCursorNodeSelect}
 							onFormat={() => void activeStore.format()}
