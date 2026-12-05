@@ -1,5 +1,15 @@
-import { describe, expect, it } from 'vitest';
-import { inCommentOrString } from './completions';
+import { CompletionContext } from '@codemirror/autocomplete';
+import { EditorState } from '@codemirror/state';
+import { describe, expect, it, vi } from 'vitest';
+import type { AgentInfo } from '#lib/api/types.js';
+import { agentCapabilitiesPage, findAgent, searchCapabilities } from '../../../mocks/catalog';
+import type { FlowGraphView } from '../types';
+import {
+	appCompletions,
+	buildClojureCompletionSource,
+	inCommentOrString,
+	type CapabilityLookup
+} from './completions';
 
 describe('inCommentOrString', () => {
 	it('tells prose (comments, strings) from code', () => {
@@ -8,5 +18,112 @@ describe('inCommentOrString', () => {
 		expect(inCommentOrString('(wf/log :info "a;b" (str')).toBe(false);
 		expect(inCommentOrString('(let [x (ma')).toBe(false);
 		expect(inCommentOrString('(str "a \\" b" (co')).toBe(false);
+	});
+});
+
+function agent(id: string, name: string, caps: string[]): AgentInfo {
+	return {
+		id,
+		name,
+		description: '',
+		hasSideEffects: true,
+		supportsConnections: false,
+		integrationIds: [],
+		capabilities: caps.map((c) => ({
+			id: c,
+			name: c,
+			inputType: 'In',
+			inputs: [],
+			output: { type: 'object' },
+			hasSideEffects: true,
+			isIdempotent: false,
+			rateLimited: false,
+			trusted: true
+		}))
+	};
+}
+
+const CATALOG = [
+	agent('http', 'HTTP', ['http-request']),
+	agent('xero', 'Xero', [
+		'create-invoice',
+		'get-invoice',
+		'list-invoices',
+		'void-invoice',
+		'email-invoice',
+		'pay-invoice'
+	])
+];
+
+function lookup(perAgent = 5): CapabilityLookup & {
+	search: ReturnType<typeof vi.fn>;
+	agentCapabilities: ReturnType<typeof vi.fn>;
+} {
+	return {
+		search: vi.fn((q: string) => Promise.resolve(searchCapabilities(CATALOG, { q, perAgent }))),
+		agentCapabilities: vi.fn((id: string, q: string) => {
+			const found = findAgent(CATALOG, id);
+			return found
+				? Promise.resolve(agentCapabilitiesPage(found, { q }))
+				: Promise.reject(new Error('no such agent'));
+		})
+	};
+}
+
+const GRAPH = {
+	config: { requires: [{ namespace: 'http', alias: 'h', kind: 'agent' }] },
+	nodes: []
+} as unknown as FlowGraphView;
+
+describe('app completions from the agent catalog', () => {
+	it('searches for a word, a few actions per app, and offers more of an app', async () => {
+		const from = lookup(2);
+		const options = await appCompletions('invoice', GRAPH, from);
+		expect(from.search).toHaveBeenCalledWith('invoice');
+		expect(options.map((o) => o.label)).toEqual([
+			'xero/create-invoice',
+			'xero/email-invoice',
+			'xero/'
+		]);
+		expect(options[2].displayLabel).toBe('More from Xero…');
+	});
+
+	it("lists an app's actions after its alias and the slash, matching what follows", async () => {
+		const from = lookup();
+		const options = await appCompletions('h/req', GRAPH, from);
+		// The workflow calls http by its alias h: the list is http's, the labels use h.
+		expect(from.agentCapabilities).toHaveBeenCalledWith('http', 'req');
+		expect(options.map((o) => o.label)).toEqual(['h/http-request']);
+		expect(await appCompletions('xero/pay', GRAPH, from)).toMatchObject([
+			{ label: 'xero/pay-invoice' }
+		]);
+	});
+
+	it("asks nothing for the language's own namespaces, keywords or one letter", async () => {
+		const from = lookup();
+		expect(await appCompletions('wf/lo', GRAPH, from)).toEqual([]);
+		expect(await appCompletions(':ke', GRAPH, from)).toEqual([]);
+		expect(await appCompletions('x', GRAPH, from)).toEqual([]);
+		expect(from.search).not.toHaveBeenCalled();
+		expect(from.agentCapabilities).not.toHaveBeenCalled();
+	});
+
+	it('waits for the typing to pause, and drops an answer a newer key replaced', async () => {
+		const from = lookup();
+		const source = buildClojureCompletionSource(() => ({ flowGraph: GRAPH }), from, 20);
+		const doc = '(let [r (invo';
+		const state = EditorState.create({ doc });
+		const stale = new CompletionContext(state, doc.length, false);
+		const pending = source(stale);
+		// A newer key aborts it before the pause is over: nothing is asked for it.
+		Object.defineProperty(stale, 'aborted', { value: true });
+		expect(await pending).toBeNull();
+		expect(from.search).not.toHaveBeenCalled();
+
+		const res = await source(new CompletionContext(state, doc.length, false));
+		expect(from.search).toHaveBeenCalledTimes(1);
+		expect(res?.options.map((o) => o.label)).toContain('xero/create-invoice');
+		// The language's words are offered with them.
+		expect(res?.options.map((o) => o.label)).toContain('wf/log');
 	});
 });

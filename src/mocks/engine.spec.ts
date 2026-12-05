@@ -519,10 +519,36 @@ describe('mock engine DSL 4.0 Studio, Agent catalog, and ephemeral REPL parity',
 		setApiBase('https://api.test.invalid');
 		configureRequests({ tenant: 'org_acme', strip: true, token: () => Promise.resolve(null) });
 		try {
+			// The old full list still answers without q, limit or cursor (API clients).
 			const agentsList = await core.agents();
 			expect(agentsList.agents.length).toBeGreaterThanOrEqual(5);
-			const catalog = await core.agentCatalog();
-			expect(catalog.some((a) => a.id === 'http' && a.capabilities.length > 0)).toBe(true);
+
+			// The catalog the console uses: pages and a grouped search of summaries…
+			const first = await core.agentsPage({ limit: 3 });
+			expect(first.agents).toHaveLength(3);
+			expect(first.agents[0]).not.toHaveProperty('capabilities');
+			const second = await core.agentsPage({ limit: 3, cursor: first.nextCursor });
+			expect(second.agents.map((a) => a.id)).not.toContain(first.agents[0].id);
+			const found = await core.searchCapabilities({ q: 'rows', perAgent: 1 });
+			// Named for rows first; an app whose description mentions rows after it.
+			expect(found.groups[0].agent.id).toBe('tables');
+			expect(found.groups[0].capabilities).toHaveLength(1);
+			const more = await core.agentCapabilities('tables', {
+				q: 'rows',
+				cursor: found.groups[0].nextCursor
+			});
+			// The rest of tables' matches: by name, then insert-row (by the app's description).
+			expect(more.capabilities.map((c) => c.id)).toEqual(['update-rows', 'insert-row']);
+			// …and schemas only for the capabilities asked for.
+			const schemas = await core.capabilitySchemas([
+				{ agentId: 'http', capabilityId: 'http-request' },
+				{ agentId: 'http', capabilityId: 'nope' }
+			]);
+			expect(schemas.agents.map((a) => [a.id, a.capabilities.map((c) => c.id)])).toEqual([
+				['http', ['http-request']]
+			]);
+			expect(schemas.notFound).toEqual([{ agentId: 'http', capabilityId: 'nope' }]);
+			await expect(core.agentCapabilities('nope')).rejects.toMatchObject({ status: 404 });
 
 			// Create workflow without spaceId (live server parity)
 			const created = await core.createWorkflow({

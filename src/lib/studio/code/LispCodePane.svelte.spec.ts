@@ -3,6 +3,8 @@ import { startCompletion } from '@codemirror/autocomplete';
 import { EditorView } from '@codemirror/view';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
+import { core } from '#lib/api/client.js';
+import { searchCapabilities } from '../../../mocks/catalog';
 import type { DiagnosticView, FlowGraphView, SourceSpanView, WasmAgentInfo } from '../types';
 import {
 	ensureWasmLoaded,
@@ -103,8 +105,7 @@ describe('LispCodePane.svelte (Chromium browser)', () => {
 		const screen = await render(LispCodePane, {
 			source: SMOKE_SOURCE,
 			flowGraph: smokeGraph,
-			selectedNodeId: null,
-			agents: TEST_AGENTS
+			selectedNodeId: null
 		});
 
 		const pane = screen.container.querySelector('[data-testid="studio-code-pane"]');
@@ -115,8 +116,7 @@ describe('LispCodePane.svelte (Chromium browser)', () => {
 		await screen.rerender({
 			source: SMOKE_SOURCE,
 			flowGraph: smokeGraph,
-			selectedNodeId: 'log-total',
-			agents: TEST_AGENTS
+			selectedNodeId: 'log-total'
 		});
 
 		await expect
@@ -130,7 +130,6 @@ describe('LispCodePane.svelte (Chromium browser)', () => {
 			source: SMOKE_SOURCE,
 			flowGraph: smokeGraph,
 			selectedNodeId: null,
-			agents: TEST_AGENTS,
 			onCursorNodeSelect
 		});
 
@@ -152,7 +151,6 @@ describe('LispCodePane.svelte (Chromium browser)', () => {
 			source: SMOKE_SOURCE,
 			flowGraph: smokeGraph,
 			selectedNodeId: 'mark-processed',
-			agents: TEST_AGENTS,
 			onCursorNodeSelect
 		});
 		editor.dispatch({ selection: { anchor: taxIdx + 3 } });
@@ -172,7 +170,6 @@ describe('LispCodePane.svelte (Chromium browser)', () => {
 			source: UNICODE_SOURCE,
 			flowGraph: proj.flowGraph,
 			selectedNodeId: 'log-total',
-			agents: TEST_AGENTS,
 			onCursorNodeSelect
 		});
 
@@ -184,7 +181,6 @@ describe('LispCodePane.svelte (Chromium browser)', () => {
 			source: UNICODE_SOURCE,
 			flowGraph: proj.flowGraph,
 			selectedNodeId: 'banner',
-			agents: TEST_AGENTS,
 			onCursorNodeSelect
 		});
 
@@ -215,7 +211,6 @@ describe('LispCodePane.svelte (Chromium browser)', () => {
 			source: INVALID_STATE_SOURCE,
 			diagnostics: val.diagnostics,
 			flowGraph: val.flowGraph ?? null,
-			agents: TEST_AGENTS,
 			onCursorNodeSelect
 		});
 
@@ -239,7 +234,6 @@ describe('LispCodePane.svelte (Chromium browser)', () => {
 		const screen = await render(LispCodePane, {
 			source: SMOKE_SOURCE,
 			flowGraph: smokeGraph,
-			agents: TEST_AGENTS,
 			onChange
 		});
 
@@ -247,7 +241,6 @@ describe('LispCodePane.svelte (Chromium browser)', () => {
 		await screen.rerender({
 			source: updated,
 			flowGraph: smokeGraph,
-			agents: TEST_AGENTS,
 			onChange
 		});
 
@@ -267,7 +260,6 @@ describe('LispCodePane.svelte (Chromium browser)', () => {
 			source: SMOKE_SOURCE,
 			flowGraph: smokeGraph,
 			readonly: false,
-			agents: TEST_AGENTS,
 			onFormat
 		});
 
@@ -292,7 +284,6 @@ describe('LispCodePane.svelte (Chromium browser)', () => {
 			source: SMOKE_SOURCE,
 			flowGraph: smokeGraph,
 			readonly: true,
-			agents: TEST_AGENTS,
 			onFormat
 		});
 
@@ -312,12 +303,14 @@ describe('LispCodePane.svelte (Chromium browser)', () => {
 	});
 
 	it('provides Clojure autocomplete for wf/* stdlib, agents, and in-scope bindings', async () => {
+		const search = vi
+			.spyOn(core, 'searchCapabilities')
+			.mockImplementation((q = {}) => Promise.resolve(searchCapabilities(TEST_AGENTS, q)));
 		const sourceWithPrefix = SMOKE_SOURCE.replace('{:total total}', '{:total t}');
 		const screen = await render(LispCodePane, {
 			source: sourceWithPrefix,
 			flowGraph: smokeGraph,
-			hasSyntaxError: true,
-			agents: TEST_AGENTS
+			hasSyntaxError: true
 		});
 
 		const editor = getCmView(screen.container);
@@ -340,5 +333,17 @@ describe('LispCodePane.svelte (Chromium browser)', () => {
 		await expect
 			.poll(() => screen.container.querySelector('.cm-tooltip-autocomplete')?.textContent ?? '')
 			.toContain('wf/log');
+
+		// App actions come from the catalog's search for what is typed.
+		editor.dispatch({
+			changes: { from: wfPos, to: wfPos + 3, insert: 'htt' },
+			selection: { anchor: wfPos + 3 }
+		});
+		startCompletion(editor);
+		await expect
+			.poll(() => screen.container.querySelector('.cm-tooltip-autocomplete')?.textContent ?? '')
+			.toContain('http/http-request');
+		expect(search).toHaveBeenCalledWith(expect.objectContaining({ q: 'htt' }));
+		search.mockRestore();
 	});
 });
