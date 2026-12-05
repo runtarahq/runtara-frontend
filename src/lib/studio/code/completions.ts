@@ -1,5 +1,18 @@
-import type { Completion, CompletionContext, CompletionResult } from '@codemirror/autocomplete';
-import type { FlowGraphView, WasmAgentInfo } from '../types';
+import {
+	startCompletion,
+	type Completion,
+	type CompletionContext,
+	type CompletionResult
+} from '@codemirror/autocomplete';
+import type { EditorView } from '@codemirror/view';
+import { core } from '#lib/api/client.js';
+import type {
+	AgentCapabilitiesPage,
+	CapabilitySearchResponse,
+	CapabilitySummary,
+	CatalogAgentSummary
+} from '#lib/api/types.js';
+import type { FlowGraphView } from '../types';
 
 const WF_STDLIB_COMPLETIONS: Completion[] = [
 	{
@@ -139,8 +152,30 @@ const BUILTIN_SCOPE_COMPLETIONS: Completion[] = [
 
 export interface ClojureCompletionContextData {
 	flowGraph: FlowGraphView | null;
-	agents: WasmAgentInfo[];
 }
+
+/** Where app actions come from: the catalog's search and one app's list (summaries only). */
+export interface CapabilityLookup {
+	search: (q: string) => Promise<CapabilitySearchResponse>;
+	agentCapabilities: (agentId: string, q: string) => Promise<AgentCapabilitiesPage>;
+}
+
+/** Apps per search, actions per app: a completion list, not a catalog. */
+export const COMPLETION_APPS = 8;
+export const COMPLETION_ACTIONS_PER_APP = 5;
+export const COMPLETION_ACTIONS = 50;
+/** Wait this long after the last key before asking the server. */
+export const COMPLETION_DEBOUNCE_MS = 150;
+
+export const catalogLookup: CapabilityLookup = {
+	search: (q) =>
+		core.searchCapabilities({ q, limit: COMPLETION_APPS, perAgent: COMPLETION_ACTIONS_PER_APP }),
+	agentCapabilities: (agentId, q) =>
+		core.agentCapabilities(agentId, { q: q || undefined, limit: COMPLETION_ACTIONS })
+};
+
+/** Namespaces of the language's own, never an app's. */
+const OWN_NAMESPACES = new Set(['wf', 'str', 'math', 'time']);
 
 export function collectClojureCompletions(data: ClojureCompletionContextData): Completion[] {
 	const seen = new Set<string>();
@@ -155,33 +190,6 @@ export function collectClojureCompletions(data: ClojureCompletionContextData): C
 	for (const item of WF_STDLIB_COMPLETIONS) pushUnique(item);
 	for (const item of STR_STDLIB_COMPLETIONS) pushUnique(item);
 	for (const item of BUILTIN_SCOPE_COMPLETIONS) pushUnique(item);
-
-	const aliasByNamespace = new Map<string, string>();
-	for (const req of data.flowGraph?.config.requires ?? []) {
-		if (req.alias) {
-			aliasByNamespace.set(req.namespace, req.alias);
-		}
-	}
-
-	for (const agent of data.agents) {
-		const alias = aliasByNamespace.get(agent.id) ?? agent.id;
-		for (const cap of agent.capabilities) {
-			pushUnique({
-				label: `${alias}/${cap.id}`,
-				type: 'function',
-				detail: cap.name || agent.name,
-				info: cap.description
-			});
-			if (alias !== agent.id) {
-				pushUnique({
-					label: `${agent.id}/${cap.id}`,
-					type: 'function',
-					detail: cap.name || agent.name,
-					info: cap.description
-				});
-			}
-		}
-	}
 
 	if (data.flowGraph) {
 		for (const node of data.flowGraph.nodes) {
@@ -223,6 +231,74 @@ export function collectClojureCompletions(data: ClojureCompletionContextData): C
 	return options;
 }
 
+/** The alias each required namespace is called by in this workflow. */
+function aliasesOf(flowGraph: FlowGraphView | null): Map<string, string> {
+	const aliasByNamespace = new Map<string, string>();
+	for (const req of flowGraph?.config.requires ?? []) {
+		if (req.alias) aliasByNamespace.set(req.namespace, req.alias);
+	}
+	return aliasByNamespace;
+}
+
+function actionCompletion(
+	alias: string,
+	agent: CatalogAgentSummary,
+	cap: CapabilitySummary
+): Completion {
+	return {
+		label: `${alias}/${cap.id}`,
+		type: 'function',
+		detail: cap.displayName || cap.name || agent.name,
+		info: cap.description ?? undefined
+	};
+}
+
+/**
+ * App actions for `token`: with `alias/…` that app's actions matching what follows the slash
+ * (its list); otherwise the catalog's search, a few actions per app, and for an app with more,
+ * an entry that completes `alias/` and lists that app's actions.
+ */
+export async function appCompletions(
+	token: string,
+	flowGraph: FlowGraphView | null,
+	lookup: CapabilityLookup = catalogLookup
+): Promise<Completion[]> {
+	const aliases = aliasesOf(flowGraph);
+	const slash = token.indexOf('/');
+	if (slash > 0) {
+		const ns = token.slice(0, slash);
+		if (OWN_NAMESPACES.has(ns)) return [];
+		const agentId = [...aliases.entries()].find(([, alias]) => alias === ns)?.[0] ?? ns;
+		if (agentId.startsWith('runtara.') || agentId.startsWith('workflow.')) return [];
+		const page = await lookup.agentCapabilities(agentId, token.slice(slash + 1));
+		return page.capabilities.map((cap) => actionCompletion(ns, page.agent, cap));
+	}
+	if (token.length < 2 || token.startsWith(':')) return [];
+	const found = await lookup.search(token);
+	const options: Completion[] = [];
+	for (const group of found.groups) {
+		const alias = aliases.get(group.agent.id) ?? group.agent.id;
+		for (const cap of group.capabilities) options.push(actionCompletion(alias, group.agent, cap));
+		if (group.nextCursor) {
+			options.push({
+				label: `${alias}/`,
+				displayLabel: `More from ${group.agent.name || group.agent.id}…`,
+				type: 'namespace',
+				detail: `${group.agent.capabilityCount} actions`,
+				boost: -1,
+				apply: (view: EditorView, _completion: Completion, from: number, to: number) => {
+					view.dispatch({
+						changes: { from, to, insert: `${alias}/` },
+						selection: { anchor: from + alias.length + 1 }
+					});
+					startCompletion(view);
+				}
+			});
+		}
+	}
+	return options;
+}
+
 /** Whether the end of `before` (a line up to the cursor) is inside a comment or a string. */
 export function inCommentOrString(before: string): boolean {
 	let inString = false;
@@ -237,22 +313,45 @@ export function inCommentOrString(before: string): boolean {
 	return inString;
 }
 
+/** Whether `token` may be an app action: `alias/…` of no namespace of the language's, or a word. */
+function wantsApps(token: string): boolean {
+	const slash = token.indexOf('/');
+	if (slash > 0) return !OWN_NAMESPACES.has(token.slice(0, slash));
+	return slash < 0 && token.length >= 2 && !token.startsWith(':');
+}
+
+function wait(ms: number): Promise<void> {
+	return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * The code pane's completions: the language's words and the workflow's names at once, app
+ * actions from the catalog as the author types (debounced; a newer keystroke drops the answer).
+ */
 export function buildClojureCompletionSource(
-	getContextData: () => ClojureCompletionContextData
-): (context: CompletionContext) => CompletionResult | null {
-	return (context: CompletionContext): CompletionResult | null => {
+	getContextData: () => ClojureCompletionContextData,
+	lookup: CapabilityLookup = catalogLookup,
+	debounceMs = COMPLETION_DEBOUNCE_MS
+): (context: CompletionContext) => Promise<CompletionResult | null> {
+	return async (context: CompletionContext): Promise<CompletionResult | null> => {
 		// Words in a comment or a string are prose, not code: nothing to complete there.
 		const line = context.state.doc.lineAt(context.pos);
 		if (inCommentOrString(line.text.slice(0, context.pos - line.from))) return null;
 		const match = context.matchBefore(/[:a-zA-Z_*+!?'<>=/-][a-zA-Z0-9_*+!?'<>=$/.-]*/);
 		if (!match && !context.explicit) return null;
 		const from = match ? match.from : context.pos;
-		const options = collectClojureCompletions(getContextData());
-		if (options.length === 0) return null;
-		return {
-			from,
-			options,
-			validFor: /^[a-zA-Z0-9_:*+!?'<>=$/.-]*$/
-		};
+		const data = getContextData();
+		const options = collectClojureCompletions(data);
+		const token = match?.text ?? '';
+		let apps: Completion[] = [];
+		if (wantsApps(token)) {
+			if (debounceMs > 0) await wait(debounceMs);
+			if (context.aborted) return null;
+			apps = await appCompletions(token, data.flowGraph, lookup).catch(() => []);
+			if (context.aborted) return null;
+		}
+		const all = [...options, ...apps.filter((a) => !options.some((o) => o.label === a.label))];
+		if (all.length === 0) return null;
+		return { from, options: all };
 	};
 }

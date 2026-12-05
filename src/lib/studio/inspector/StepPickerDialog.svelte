@@ -16,7 +16,11 @@
 		| 'error'
 		| 'aiAgent'
 		| 'embedWorkflow'
-		| 'agentCap';
+		| 'agentCap'
+		/** More of one app's actions (its list, with the same search). */
+		| 'moreFromApp'
+		/** The next page of apps. */
+		| 'moreApps';
 
 	export type PickerGroup = 'Apps' | 'Paths' | 'Waiting' | 'Other';
 
@@ -54,16 +58,17 @@
 
 <script lang="ts">
 	import { tick } from 'svelte';
+	import { core } from '#lib/api/client.js';
+	import type { CapabilitySummary, CatalogAgentSummary } from '#lib/api/types.js';
 	import Button from '#lib/ui/Button.svelte';
-	import type {
-		FlowGraphView,
-		InsertAnchor,
-		RequireSpecInput,
-		UiEdit,
-		WasmAgentInfo,
-		WasmCapabilityInfo
-	} from '../types';
-	import { ensureAgentCatalogLoaded, getAgentsFromWasm, isWasmLoaded } from '../wasm';
+	import { loadCapabilities } from '../catalog';
+	import {
+		PICKER_ACTIONS_PER_APP,
+		PICKER_APPS_PAGE,
+		PICKER_MORE_ACTIONS,
+		PICKER_SEARCH_DEBOUNCE_MS
+	} from './picker-catalog';
+	import type { FlowGraphView, InsertAnchor, RequireSpecInput, UiEdit } from '../types';
 	import { kindWords, sentenceCase } from '../words';
 	import { placePopover } from './popover-placement';
 
@@ -188,7 +193,6 @@
 		at = null,
 		flowGraph = null,
 		readonly = false,
-		agents: agentsProp = null,
 		onApplyEdit
 	}: {
 		open: boolean;
@@ -197,13 +201,25 @@
 		at?: { x: number; y: number } | null;
 		flowGraph?: FlowGraphView | null;
 		readonly?: boolean;
-		/** The agent catalog; when not given it is read from WASM. */
-		agents?: WasmAgentInfo[] | null;
 		onApplyEdit: (edit: UiEdit) => Promise<boolean>;
 	} = $props();
 
-	let wasmAgents = $state<WasmAgentInfo[]>([]);
-	const agents = $derived(agentsProp ?? wasmAgents);
+	/** One app's actions as the catalog's search answered them, and the cursor for more. */
+	interface AppGroup {
+		agent: CatalogAgentSummary;
+		capabilities: CapabilitySummary[];
+		nextCursor: string | null;
+	}
+
+	// App actions come from the catalog's search (summaries only), a page at a time.
+	let appGroups = $state.raw<AppGroup[]>([]);
+	let appsCursor = $state<string | null>(null);
+	let appsLoading = $state(false);
+	let appsFailed = $state(false);
+	/** The search the shown app actions answer. */
+	let appsQuery = '';
+	let appsAnswer = $state<string | null>(null);
+	let appsSeq = 0;
 
 	let searchQuery = $state('');
 	let activeIndex = $state(0);
@@ -234,17 +250,104 @@
 
 	const listboxId = 'studio-step-picker-results';
 
-	$effect(() => {
-		if (open && !agentsProp && isWasmLoaded()) {
-			ensureAgentCatalogLoaded()
-				.catch(() => undefined)
-				.then(() => getAgentsFromWasm())
-				.then((list) => {
-					wasmAgents = list;
-				})
-				.catch(() => undefined);
+	function groupOf(g: {
+		agent: CatalogAgentSummary;
+		capabilities: CapabilitySummary[];
+		nextCursor?: string | null;
+	}): AppGroup {
+		return { agent: g.agent, capabilities: g.capabilities, nextCursor: g.nextCursor ?? null };
+	}
+
+	/** Searches the catalog for `q`: the first page of apps, a few actions each. */
+	async function searchApps(q: string) {
+		const seq = ++appsSeq;
+		appsLoading = true;
+		appsFailed = false;
+		try {
+			const res = await core.searchCapabilities({
+				q: q || undefined,
+				limit: PICKER_APPS_PAGE,
+				perAgent: PICKER_ACTIONS_PER_APP
+			});
+			if (seq !== appsSeq) return;
+			appsQuery = q;
+			appsAnswer = q;
+			appGroups = res.groups.map(groupOf);
+			appsCursor = res.nextCursor ?? null;
+		} catch {
+			if (seq !== appsSeq) return;
+			appGroups = [];
+			appsCursor = null;
+			appsAnswer = q;
+			appsFailed = true;
+		} finally {
+			if (seq === appsSeq) appsLoading = false;
 		}
+	}
+
+	/** The next page of apps for the same search. */
+	async function moreApps() {
+		const cursor = appsCursor;
+		if (!cursor || appsLoading) return;
+		const seq = appsSeq;
+		appsLoading = true;
+		try {
+			const res = await core.searchCapabilities({
+				q: appsQuery || undefined,
+				limit: PICKER_APPS_PAGE,
+				perAgent: PICKER_ACTIONS_PER_APP,
+				cursor
+			});
+			if (seq !== appsSeq) return;
+			const shown = new Set(appGroups.map((g) => g.agent.id));
+			appGroups = [...appGroups, ...res.groups.filter((g) => !shown.has(g.agent.id)).map(groupOf)];
+			appsCursor = res.nextCursor ?? null;
+		} catch {
+			if (seq === appsSeq) appsFailed = true;
+		} finally {
+			if (seq === appsSeq) appsLoading = false;
+		}
+	}
+
+	/** More of one app's actions matching the same search (its list, from the group's cursor). */
+	async function moreFromApp(agentId: string) {
+		const group = appGroups.find((g) => g.agent.id === agentId);
+		if (!group?.nextCursor) return;
+		const seq = appsSeq;
+		try {
+			const res = await core.agentCapabilities(agentId, {
+				q: appsQuery || undefined,
+				limit: PICKER_MORE_ACTIONS,
+				cursor: group.nextCursor
+			});
+			if (seq !== appsSeq) return;
+			appGroups = appGroups.map((g) => {
+				if (g.agent.id !== agentId) return g;
+				const have = new Set(g.capabilities.map((c) => c.id));
+				return {
+					...g,
+					capabilities: [...g.capabilities, ...res.capabilities.filter((c) => !have.has(c.id))],
+					nextCursor: res.nextCursor ?? null
+				};
+			});
+		} catch {
+			if (seq === appsSeq) appsFailed = true;
+		}
+	}
+
+	// The catalog is searched as the author types: at once on opening, after a pause while typing.
+	$effect(() => {
+		if (!open) return;
+		const q = searchQuery.trim();
+		const timer = setTimeout(() => void searchApps(q), q ? PICKER_SEARCH_DEBOUNCE_MS : 0);
+		return () => clearTimeout(timer);
 	});
+
+	/** Near the bottom of the list (where the apps are), the next page of apps is loaded. */
+	function handleResultsScroll(e: Event) {
+		const el = e.currentTarget as HTMLElement;
+		if (appsCursor && el.scrollTop + el.clientHeight >= el.scrollHeight - 48) void moreApps();
+	}
 
 	let wasOpen = false;
 	$effect(() => {
@@ -266,7 +369,7 @@
 		}
 	});
 
-	function capabilityWords(cap: WasmCapabilityInfo): string {
+	function capabilityWords(cap: CapabilitySummary): string {
 		const display = cap.displayName?.trim();
 		if (display) return display;
 		const name = cap.name?.trim();
@@ -278,23 +381,30 @@
 		return sentenceCase(cap.id);
 	}
 
-	function appWords(agent: WasmAgentInfo): string {
+	function appWords(agent: CatalogAgentSummary): string {
 		const name = agent.name?.trim();
 		if (name && name !== agent.id) return name;
 		return sentenceCase(agent.id);
 	}
 
-	const allOptions = $derived.by<PickerOption[]>(() => {
+	/** App actions in the search's order: by app, best match first, each app's "More from" last. */
+	const appOptions = $derived.by<PickerOption[]>(() => {
 		const appOpts: PickerOption[] = [];
-		for (const agent of agents) {
+		for (const { agent, capabilities, nextCursor } of appGroups) {
 			const app = appWords(agent);
-			for (const cap of agent.capabilities) {
+			for (const cap of capabilities) {
 				appOpts.push({
 					id: `agent:${agent.id}/${cap.id}`,
 					group: 'Apps',
 					label: capabilityWords(cap),
 					meta: app,
-					keywords: [cap.name, cap.description ?? '', agent.description, ...(cap.tags ?? [])]
+					keywords: [
+						cap.id,
+						cap.name,
+						cap.description ?? '',
+						agent.description,
+						...(cap.tags ?? [])
+					]
 						.join(' ')
 						.trim(),
 					kind: 'agentCap',
@@ -302,11 +412,27 @@
 					capabilityId: cap.id
 				});
 			}
+			if (nextCursor) {
+				appOpts.push({
+					id: `more:${agent.id}`,
+					group: 'Apps',
+					label: `More from ${app}`,
+					keywords: '',
+					kind: 'moreFromApp',
+					agentId: agent.id
+				});
+			}
 		}
-		appOpts.sort(
-			(a, b) => (a.meta ?? '').localeCompare(b.meta ?? '') || a.label.localeCompare(b.label)
-		);
-		return [...appOpts, ...STATIC_OPTIONS];
+		if (appsCursor) {
+			appOpts.push({
+				id: 'more-apps',
+				group: 'Apps',
+				label: appsLoading ? 'Loading more apps…' : 'More apps',
+				keywords: '',
+				kind: 'moreApps'
+			});
+		}
+		return appOpts;
 	});
 
 	function matches(opt: PickerOption, tokens: string[]): boolean {
@@ -315,8 +441,16 @@
 	}
 
 	const groups = $derived.by(() => {
-		const tokens = searchQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
-		const visible = tokens.length ? allOptions.filter((o) => matches(o, tokens)) : allOptions;
+		const q = searchQuery.trim();
+		const tokens = q.toLowerCase().split(/\s+/).filter(Boolean);
+		// The workflow's own steps are matched here; app actions by the catalog. Until the
+		// catalog answers what was typed, the actions shown are narrowed to it here.
+		const own = tokens.length ? STATIC_OPTIONS.filter((o) => matches(o, tokens)) : STATIC_OPTIONS;
+		const apps =
+			appsAnswer === q
+				? appOptions
+				: appOptions.filter((o) => o.kind === 'agentCap' && matches(o, tokens));
+		const visible = [...own, ...apps];
 		return PICKER_GROUPS.map((group) => ({
 			group,
 			items: visible.filter((o) => o.group === group)
@@ -574,6 +708,9 @@
 					exprSource: `(try (fn [] (wf/log :info "try")) (fn [err] (wf/log :warning (str err))))`,
 					ensureRequires: wfReq
 				};
+			case 'moreFromApp':
+			case 'moreApps':
+				throw new Error('More results is not a step.');
 			case 'agentCap': {
 				const agentId = opt.agentId ?? 'http';
 				const capId = opt.capabilityId ?? 'request';
@@ -603,6 +740,12 @@
 
 		submitting = true;
 		errorMsg = null;
+		if (opt.kind === 'agentCap' && opt.agentId && opt.capabilityId) {
+			// The picked action's schema, so the new step is checked and its form shows its values.
+			await loadCapabilities([{ agentId: opt.agentId, capabilityId: opt.capabilityId }]).catch(
+				() => false
+			);
+		}
 		const ok = await onApplyEdit({ op: 'insertAt', anchor, ...buildInsertPayload(opt) });
 		submitting = false;
 		if (ok) {
@@ -613,6 +756,14 @@
 	}
 
 	function choose(opt: PickerOption) {
+		if (opt.kind === 'moreFromApp') {
+			if (opt.agentId) void moreFromApp(opt.agentId);
+			return;
+		}
+		if (opt.kind === 'moreApps') {
+			void moreApps();
+			return;
+		}
 		if (readonly) return;
 		if (KINDS_WITH_SETTINGS.has(opt.kind)) {
 			resetDrafts();
@@ -726,7 +877,9 @@
 				role="listbox"
 				aria-label="Steps"
 				data-testid="studio-step-picker-results"
+				aria-busy={appsLoading}
 				class="max-h-80 overflow-y-auto py-1"
+				onscroll={handleResultsScroll}
 			>
 				{#each groups as g (g.group)}
 					<div role="group" aria-label={g.group} class="py-1">
@@ -755,7 +908,7 @@
 									if (e.key === 'Enter') choose(opt);
 								}}
 							>
-								{#if opt.group === 'Apps'}
+								{#if opt.kind === 'agentCap'}
 									<span
 										aria-hidden="true"
 										class="flex size-5 shrink-0 items-center justify-center rounded-control border border-hairline bg-tint text-2xs font-semibold text-secondary"
@@ -771,8 +924,15 @@
 						{/each}
 					</div>
 				{:else}
-					<p class="px-3 py-3 text-meta text-muted">Nothing matches “{searchQuery.trim()}”.</p>
+					<p class="px-3 py-3 text-meta text-muted">
+						{appsLoading ? 'Searching…' : `Nothing matches “${searchQuery.trim()}”.`}
+					</p>
 				{/each}
+				{#if appsFailed}
+					<p class="px-3 py-2 text-micro text-muted" data-testid="studio-step-picker-apps-failed">
+						App actions could not be loaded.
+					</p>
+				{/if}
 			</div>
 
 			{#if errorMsg}

@@ -36,8 +36,8 @@
 		lineNumbers
 	} from '@codemirror/view';
 	import { clojure } from '@nextjournal/lang-clojure';
-	import type { DiagnosticView, FlowGraphView, SourceSpanView, WasmAgentInfo } from '../types';
-	import { findLispNodeAtOffset, getAgentsFromWasm, isWasmLoaded } from '../wasm';
+	import type { DiagnosticView, FlowGraphView, SourceSpanView } from '../types';
+	import { findLispNodeAtOffset } from '../wasm';
 	import { buildClojureCompletionSource } from './completions';
 	import './lisp-code-pane.css';
 	import { clampSpanToDoc, utf16OffsetToUtf8Byte } from './utf8';
@@ -50,7 +50,6 @@
 		showBindings = true,
 		readonly = false,
 		hasSyntaxError = false,
-		agents = [],
 		onChange,
 		onCursorNodeSelect,
 		onFormat
@@ -62,7 +61,6 @@
 		showBindings?: boolean;
 		readonly?: boolean;
 		hasSyntaxError?: boolean;
-		agents?: WasmAgentInfo[];
 		onChange?: (nextSource: string) => void;
 		onCursorNodeSelect?: (nodeId: string | null) => void;
 		onFormat?: () => void;
@@ -70,7 +68,6 @@
 
 	let hostEl = $state<HTMLDivElement | undefined>(undefined);
 	let view = $state<EditorView | undefined>(undefined);
-	let catalogAgents = $state<WasmAgentInfo[]>([]);
 
 	const ExternalSyncAnnotation = Annotation.define<boolean>();
 	const ProgrammaticSpanAnnotation = Annotation.define<boolean>();
@@ -107,20 +104,6 @@
 	let lastCursorSyncedNodeId: string | null = null;
 	let prevSelectedNodeId: string | null = null;
 	let destroyed = false;
-
-	const effectiveAgents = $derived(agents.length > 0 ? agents : catalogAgents);
-
-	$effect(() => {
-		if (agents.length === 0 && isWasmLoaded()) {
-			getAgentsFromWasm()
-				.then((list) => {
-					if (!destroyed) {
-						catalogAgents = list;
-					}
-				})
-				.catch(() => undefined);
-		}
-	});
 
 	function scheduleCursorNodeLookup(state: EditorState) {
 		if (!onCursorNodeSelect) return;
@@ -207,10 +190,7 @@
 	onMount(() => {
 		if (!hostEl) return;
 
-		const completionSource = buildClojureCompletionSource(() => ({
-			flowGraph,
-			agents: effectiveAgents
-		}));
+		const completionSource = buildClojureCompletionSource(() => ({ flowGraph }));
 
 		const formatKeymap = Prec.high(
 			keymap.of([
