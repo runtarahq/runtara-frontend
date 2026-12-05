@@ -7,7 +7,8 @@ name: Dev Release
 #     with the `dev` tag moved to the commit it was built from;
 #   - the image ghcr.io/runtarahq/runtara-frontend:dev (RUNTARA_CONSOLE_TAG=dev in runtara's
 #     docker-compose.yml).
-# The bundle reports its version as <package.json version>-dev-<run number>. Tagged releases
+# The bundle reports its version as <package.json version>-dev.<commit12>, as every runtara
+# repository names its dev builds; package.json's is the last shared release. Tagged releases
 # (release.yml) still build against the validator package-lock.json pins.
 
 on:
@@ -18,6 +19,9 @@ on:
 permissions:
   contents: write
   packages: write
+  # The image's build provenance (actions/attest-build-provenance).
+  id-token: write
+  attestations: write
 
 # One snapshot at a time, queued: interrupting a run mid-publish could leave the release
 # without its files or the image half-pushed.
@@ -46,7 +50,7 @@ jobs:
         id: version
         run: |
           base="$(node -p "require('./package.json').version")"
-          echo "version=${base}-dev-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          echo "version=${base}-dev.${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
 
       - run: npm ci --no-audit --no-fund
 
@@ -133,6 +137,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - uses: docker/build-push-action@v6
+        id: image
         with:
           context: .
           platforms: linux/amd64,linux/arm64
@@ -146,3 +151,12 @@ jobs:
           labels: |
             org.opencontainers.image.version=${{ needs.release.outputs.version }}
             org.opencontainers.image.revision=${{ github.sha }}
+
+      # Signed by this workflow's identity, so a deployment can check the image
+      # it runs is the one built here (runtara-cloud's console role does:
+      # gh attestation verify oci://IMAGE@DIGEST --repo runtarahq/runtara-frontend).
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-name: ghcr.io/${{ github.repository }}
+          subject-digest: ${{ steps.image.outputs.digest }}
+          push-to-registry: true

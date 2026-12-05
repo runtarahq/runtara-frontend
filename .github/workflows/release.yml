@@ -1,10 +1,13 @@
 name: Release
 
 # A tag vX.Y.Z publishes runtara-frontend-X.Y.Z.tar.gz (the contents of dist/)
-# and its .sha256 as a GitHub release, and the console image (Dockerfile) as
-# ghcr.io/runtarahq/runtara-frontend:X.Y.Z, and :latest unless the tag is a
-# prerelease. Runtara Cloud builds the same tag with its edition. The tag must
-# match package.json's version.
+# and its .sha256 as a GitHub pre-release, and the console image (Dockerfile) as
+# ghcr.io/runtarahq/runtara-frontend:X.Y.Z. Runtara Cloud builds the same tag
+# with its edition. The tag must match package.json's version, and the
+# validator package-lock.json pins must be runtara's of the same version:
+# console and server are released together (scripts/release.sh). A release is
+# a pre-release until it is published, once the pair is checked together;
+# publishing it moves :latest (promote.yml).
 
 on:
   push:
@@ -15,6 +18,9 @@ on:
 permissions:
   contents: write
   packages: write
+  # The image's build provenance (actions/attest-build-provenance).
+  id-token: write
+  attestations: write
 
 concurrency:
   group: release-${{ github.ref }}
@@ -45,6 +51,16 @@ jobs:
 
       - run: npm ci --no-audit --no-fund
 
+      - name: Check the validator is runtara's of this version
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          validator="$(node -p "require('runtara-validation-wasm/package.json').version")"
+          if [ "$validator" != "$VERSION" ]; then
+              echo "::error::package-lock.json pins runtara-validation-wasm ${validator}; console ${VERSION} is built against runtara ${VERSION}'s (scripts/release.sh pins it)"
+              exit 1
+          fi
+
       - name: Test
         run: |
           npx playwright install chromium --with-deps
@@ -72,9 +88,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          flags=()
-          if [[ "$TAG" == *-* ]]; then flags=(--prerelease); fi
-          gh release create "$TAG" --title "Release ${TAG#v}" --generate-notes "${flags[@]}" release/*
+          gh release create "$TAG" --title "Release ${TAG#v}" --generate-notes \
+              --prerelease --latest=false release/*
 
   image:
     name: Publish Docker Image
@@ -83,15 +98,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # :latest moves when the release is published (promote.yml).
       - name: Tags
         id: tags
         env:
           TAG: ${{ github.ref_name }}
           IMAGE: ghcr.io/${{ github.repository }}
         run: |
-          tags="${IMAGE}:${TAG#v}"
-          if [[ "$TAG" != *-* ]]; then tags="${tags},${IMAGE}:latest"; fi
-          echo "tags=${tags}" >> "$GITHUB_OUTPUT"
+          echo "tags=${IMAGE}:${TAG#v}" >> "$GITHUB_OUTPUT"
           echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
 
       - uses: docker/setup-qemu-action@v3
@@ -107,6 +121,7 @@ jobs:
       # The bundle is built once on the runner's platform (the Dockerfile's
       # build stage is $BUILDPLATFORM); only the nginx stage is per platform.
       - uses: docker/build-push-action@v6
+        id: image
         with:
           context: .
           platforms: linux/amd64,linux/arm64
@@ -119,3 +134,12 @@ jobs:
           labels: |
             org.opencontainers.image.version=${{ steps.tags.outputs.version }}
             org.opencontainers.image.revision=${{ github.sha }}
+
+      # Signed by this workflow's identity, so a deployment can check the image
+      # it runs is the one built here (runtara-cloud's console role does:
+      # gh attestation verify oci://IMAGE@DIGEST --repo runtarahq/runtara-frontend).
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-name: ghcr.io/${{ github.repository }}
+          subject-digest: ${{ steps.image.outputs.digest }}
+          push-to-registry: true
