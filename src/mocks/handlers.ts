@@ -18,7 +18,7 @@ import type {
 	UpdateWorkflowPayload,
 	SaveSourceRequest
 } from '#lib/api/types.js';
-import { ApiFailure, EntitlementFailure, type Engine, type ListParams } from './engine';
+import { ApiFailure, type Engine, type ListParams } from './engine';
 import { evaluateMockExpression, type MockEvaluateRequest } from './expressions';
 
 const RT = '*/api/runtime';
@@ -33,12 +33,6 @@ function ok<T>(engine: Engine, data: T, status = 200) {
 }
 
 function fail(e: unknown) {
-	if (e instanceof EntitlementFailure) {
-		return HttpResponse.json(
-			{ success: false, error: e.code, code: e.code, message: e.message, ...e.meta },
-			{ status: e.status }
-		);
-	}
 	if (e instanceof ApiFailure) {
 		return HttpResponse.json(
 			{ success: false, error: e.code, code: e.code, message: e.message, ...e.extra },
@@ -52,14 +46,14 @@ function fail(e: unknown) {
 	);
 }
 
-/** The management API's errors: plain { error, message } (with code + meta for EntitlementFailure). */
+/** The management API's errors: plain { error, message } (a LIMIT_EXCEEDED also its code, limit and maximum). */
 async function plainSafe(fn: () => Response | Promise<Response>): Promise<Response> {
 	try {
 		return await fn();
 	} catch (e) {
-		if (e instanceof EntitlementFailure) {
+		if (e instanceof ApiFailure && e.code === 'LIMIT_EXCEEDED') {
 			return HttpResponse.json(
-				{ error: e.code, code: e.code, message: e.message, ...e.meta },
+				{ error: 'Limit exceeded', code: e.code, message: e.message, ...e.extra },
 				{ status: e.status }
 			);
 		}
@@ -129,7 +123,6 @@ export function handlers(engine: Engine) {
 		),
 		http.get(`${RT}/me/tenants`, () => HttpResponse.json({ tenants: engine.access.tenants })),
 		http.get(`${RT}/me`, () => HttpResponse.json(engine.access.me)),
-		http.get(`${RT}/entitlements`, () => HttpResponse.json(engine.access.entitlements)),
 
 		// ------------------------------------------------------------ live (Part 3)
 		http.get(

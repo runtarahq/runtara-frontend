@@ -30,19 +30,18 @@ import type {
 	DecisionQuestion,
 	DecisionQuestionsResponse,
 	Dimension,
-	EntitlementDenial,
 	ExecuteWorkflowPayload,
 	ExecuteWorkflowResult,
 	ExecutionPlan,
 	ExecutionStep,
 	ExecutionSummary,
 	FactType,
-	FeatureKey,
 	GettingStarted,
 	GroupRow,
 	Handoff,
 	Id,
 	Invitation,
+	LimitName,
 	InviteResponse,
 	IssueStartRequest,
 	LayoutSidecar,
@@ -167,15 +166,14 @@ function sourceChecksum(source: string): string {
 	return h.toString(16).padStart(8, '0');
 }
 
-export class EntitlementFailure extends ApiFailure {
-	constructor(
-		status: number,
-		code: EntitlementDenial['code'],
-		message: string,
-		readonly meta: Omit<EntitlementDenial, 'code' | 'message'> = {}
-	) {
-		super(status, code, message);
-	}
+/** The server's refusal of a request that would go over one of the workspace's limits. */
+export function limitExceeded(limit: LimitName, maximum: number): ApiFailure {
+	return new ApiFailure(
+		403,
+		'LIMIT_EXCEEDED',
+		`This tenant has reached its ${limit} limit (${maximum}).`,
+		{ limit, maximum }
+	);
 }
 
 interface Index {
@@ -287,20 +285,10 @@ export class Engine {
 		}
 	}
 
-	private requireFeature(feature: FeatureKey) {
-		if (this.access.entitlements.features[feature] === false) {
-			const labels: Record<FeatureKey, string> = {
-				database: 'Database',
-				api: 'API access',
-				mcp: 'MCP'
-			};
-			throw new EntitlementFailure(
-				403,
-				'ENTITLEMENT_REQUIRED',
-				`${labels[feature]} is not enabled for this workspace.`,
-				{ feature }
-			);
-		}
+	/** Refuses going over one of the workspace's count limits, as the server does (LIMIT_EXCEEDED, 403). */
+	private requireUnder(limit: LimitName, current: number) {
+		const maximum = this.access.limits?.[limit];
+		if (maximum !== undefined && current >= maximum) throw limitExceeded(limit, maximum);
 	}
 
 	// ------------------------------------------------------------ workspace and spaces
@@ -1224,7 +1212,7 @@ export class Engine {
 
 	createApiKey(req: { name?: string }): CreateApiKeyResponse {
 		this.requireManageWorkspace();
-		this.requireFeature('api');
+		this.requireUnder('maxApiKeys', this.apiKeys.filter((k) => !k.is_revoked).length);
 		const name = (req.name ?? '').trim();
 		if (!name || name.length > 60)
 			throw new ApiFailure(422, 'invalid_name', 'Give the key a name.');
@@ -1247,7 +1235,6 @@ export class Engine {
 
 	revokeApiKey(id: string): void {
 		this.requireManageWorkspace();
-		this.requireFeature('api');
 		if (!this.apiKeys.some((k) => k.id === id))
 			throw new ApiFailure(404, 'not_found', 'No such key.');
 		this.db.apiKeys = this.apiKeys.map((k) => (k.id === id ? { ...k, is_revoked: true } : k));
@@ -2333,6 +2320,7 @@ export class Engine {
 	/** Existing POST /workflows/create with a home space (1.5): no start, no steps yet. */
 	createWorkflow(req: CreateWorkflowRequest): WorkflowSummary & WorkflowDetail {
 		this.requirePerm('workflow:create');
+		this.requireUnder('maxWorkflows', this.db.workflows.length);
 		const spaceId = req.spaceId ?? this.db.workspace.topSpaceId;
 		this.space(spaceId);
 		const name = (req.name ?? '').trim();
@@ -3101,7 +3089,6 @@ export class Engine {
 	}
 
 	setAiTool(tool: AiTool): AiToolState {
-		this.requireFeature('mcp');
 		const o = this.db.onboarding;
 		if (!(o.aiTool === tool && o.aiStatus === 'connected')) {
 			o.aiTool = tool;
@@ -3521,13 +3508,7 @@ function defaultAccess(db: Db): NonNullable<Db['access']> {
 			permissions: permissionMap(ALL_PERMISSIONS)
 		},
 		tenants: [{ id: db.workspace.tenantId, name: db.workspace.name, role: 'owner' }],
-		entitlements: {
-			tenantId: db.workspace.tenantId,
-			pricingTier: 'default',
-			features: { database: true, api: true, mcp: true },
-			agents: [],
-			limits: {}
-		},
+		limits: {},
 		serverVersion: '12.0.0',
 		maintenance: false
 	};

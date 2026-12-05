@@ -67,13 +67,6 @@ describe('SetupFlow (onboarding)', () => {
 		liveClient = createLiveClient({ fetch: () => new Promise(() => {}) });
 		installLiveClient(liveClient);
 		liveClient.manager.handleReady({ clientId: 'c1', cursor: '1', resumed: false, topics: [] });
-		session.entitlements = {
-			tenantId: 't1',
-			pricingTier: 'pro',
-			features: { mcp: true, api: true, database: true },
-			agents: [],
-			limits: {}
-		};
 		session.me = {
 			org_id: 't1',
 			user_id: 'u1',
@@ -355,7 +348,7 @@ describe('SetupFlow (onboarding)', () => {
 		await screen.unmount();
 	});
 
-	it('Page 7 can always be finished, with MCP or without it', async () => {
+	it('Page 7 can be finished without picking an AI tool', async () => {
 		vi.spyOn(onboarding, 'aiTool').mockResolvedValue({
 			data: {
 				tool: null,
@@ -373,13 +366,6 @@ describe('SetupFlow (onboarding)', () => {
 		const screen = await render(SetupFlow, { startPage: 7, back: null });
 		const primary = screen.getByTestId('setup-primary');
 		await expect.element(primary).toHaveTextContent('Finish setup');
-		await expect.element(primary).toBeEnabled();
-
-		session.entitlements = {
-			...session.entitlements!,
-			features: { mcp: false, api: true, database: true }
-		};
-		await expect.element(screen.getByTestId('mcp-disabled')).toBeVisible();
 		await expect.element(primary).toBeEnabled();
 
 		await primary.click();

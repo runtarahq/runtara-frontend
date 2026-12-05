@@ -9,13 +9,6 @@ import SettingsView from './SettingsView.svelte';
 describe('SettingsView (M3.2)', () => {
 	beforeEach(() => {
 		vi.restoreAllMocks();
-		session.entitlements = {
-			tenantId: 't1',
-			pricingTier: 'pro',
-			features: { mcp: true, api: true, database: true },
-			agents: [],
-			limits: {}
-		};
 		session.me = {
 			org_id: 't1',
 			user_id: 'u1',

@@ -1,7 +1,7 @@
 // The event simulator: makes things happen on the mock server so live
 // behaviour can be seen and tested. In the browser it is `window.__mock`.
 import type { Id } from '#lib/api/types.js';
-import type { Permission } from '#lib/api/types.js';
+import type { LimitName, Permission } from '#lib/api/types.js';
 import { VIEWER_PERMISSIONS, permissionMap, type Engine } from './engine';
 
 export interface Simulator {
@@ -35,8 +35,8 @@ export interface Simulator {
 	failRequests(part: string | null, opts?: { status?: number; body?: unknown }): void;
 	/** Sets the caller's permissions: 'owner' (everything), 'viewer' (read only), or an explicit list. */
 	setPermissions(role: 'owner' | 'viewer' | string[]): void;
-	/** Turns a plan feature on or off (database, api, mcp). */
-	setFeature(feature: 'database' | 'api' | 'mcp', on: boolean): void;
+	/** Sets one of the workspace's limits (null lifts it); going over it is refused with LIMIT_EXCEEDED. */
+	setLimit(limit: LimitName, maximum: number | null): void;
 	/** Puts the server in or out of maintenance (503 everywhere). */
 	setMaintenance(on: boolean): void;
 	/** The version /health reports. */
@@ -114,14 +114,11 @@ export function createSimulator(engine: Engine): Simulator {
 				}
 			};
 		},
-		setFeature(feature, on) {
-			engine.access = {
-				...engine.access,
-				entitlements: {
-					...engine.access.entitlements,
-					features: { ...engine.access.entitlements.features, [feature]: on }
-				}
-			};
+		setLimit(limit, maximum) {
+			const limits = { ...engine.access.limits };
+			if (maximum === null) delete limits[limit];
+			else limits[limit] = maximum;
+			engine.access = { ...engine.access, limits };
 		},
 		setMaintenance(on) {
 			engine.access = { ...engine.access, maintenance: on };

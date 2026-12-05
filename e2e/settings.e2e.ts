@@ -256,34 +256,6 @@ test.describe('Baseline', () => {
 		await expect(page.getByTestId('send-invites')).toBeVisible();
 	});
 
-	test('!enabled(api) and !enabled(mcp) render inline disabled messages in Settings', async ({
-		page
-	}) => {
-		await interceptApiStatus(
-			page,
-			'/api/runtime/entitlements',
-			200,
-			{
-				tenantId: 'acme',
-				pricingTier: 'free',
-				features: { database: true, api: false, mcp: false },
-				agents: [],
-				limits: {}
-			},
-			'GET'
-		);
-		await open(page, '/settings');
-		await expect(page.getByTestId('settings-keys')).toContainText(
-			'API keys are not enabled for this workspace.'
-		);
-		await expect(page.getByTestId('api-key')).toHaveCount(0);
-		await expect(page.getByTestId('make-key')).toHaveCount(0);
-		await expect(page.getByTestId('settings-ai')).toContainText(
-			'MCP is not enabled for this workspace.'
-		);
-		await expect(page.getByTestId('ai-status')).toHaveCount(0);
-	});
-
 	test('TeamView mixed 4-type batch: only real addresses are sent, the rest explained', async ({
 		page
 	}) => {

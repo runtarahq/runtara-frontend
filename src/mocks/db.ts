@@ -158,7 +158,8 @@ export interface OnboardingRec {
 export interface AccessRec {
 	me: import('#lib/api/types.js').Me;
 	tenants: import('#lib/api/types.js').MyTenants['tenants'];
-	entitlements: import('#lib/api/types.js').Entitlements;
+	/** The workspace's limits the mock enforces (none unless a test sets one). */
+	limits?: Partial<Record<import('#lib/api/types.js').LimitName, number>>;
 	serverVersion: string;
 	maintenance: boolean;
 }

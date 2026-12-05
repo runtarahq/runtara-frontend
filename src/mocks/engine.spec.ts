@@ -9,7 +9,7 @@ import {
 	setApiBase,
 	sourceConflictOf
 } from '#lib/api/client.js';
-import type { EntitlementDenial } from '#lib/api/types.js';
+import type { LimitRefusal } from '#lib/api/types.js';
 import { availableValuesAt } from '#lib/domain/editor/graph.js';
 import { CARD_HEIGHT_BASE, CARD_WIDTH, layoutExecutionPlan } from '#lib/domain/editor/layout.js';
 import { startOfDay } from './db';
@@ -137,7 +137,7 @@ describe('mock engine P0/P1/P2 contracts', () => {
 		expect(b2).toEqual(b1);
 	});
 
-	it('emits missing broadcasts (connection.changed, space.changed, space.created) and enforces permissions & entitlements', async () => {
+	it('emits missing broadcasts (connection.changed, space.changed, space.created) and enforces permissions & limits', async () => {
 		const e = createEngine('acme');
 		const sim = createSimulator(e);
 		const stream = e.bus.openStream('tab_x', null);
@@ -176,8 +176,11 @@ describe('mock engine P0/P1/P2 contracts', () => {
 		expect(() => e.createSpace({ name: 'Nope', parentId: 'sp_top' })).toThrow('permission');
 
 		sim.setPermissions('owner');
-		sim.setFeature('api', false);
-		expect(() => e.createApiKey({ name: 'CI' })).toThrow('not enabled for this workspace.');
+		const active = e.apiKeys.filter((k) => !k.is_revoked).length;
+		sim.setLimit('maxApiKeys', active);
+		expect(() => e.createApiKey({ name: 'CI' })).toThrow('maxApiKeys limit');
+		sim.setLimit('maxApiKeys', null);
+		expect(e.createApiKey({ name: 'CI' }).name).toBe('CI');
 
 		void reader.cancel();
 		void pump;
@@ -213,30 +216,49 @@ describe('mock engine P0/P1/P2 contracts', () => {
 		expect(e.db.workspace.name).toBe(initialName);
 	});
 
-	it('plainSafe emits EntitlementFailure code and meta over MSW for management API keys', async () => {
+	it('refuses going over a limit with LIMIT_EXCEEDED, its limit and maximum, over MSW', async () => {
 		const e = createEngine('acme');
 		const sim = createSimulator(e);
-		sim.setFeature('api', false);
+		sim.setLimit('maxApiKeys', e.apiKeys.filter((k) => !k.is_revoked).length);
+		sim.setLimit('maxWorkflows', e.db.workflows.length);
 
 		const server = setupServer(...handlers(e));
 		server.listen();
 		const prevBase = apiBase();
-		const denied: EntitlementDenial[] = [];
+		const refused: LimitRefusal[] = [];
 		setApiBase('https://api.test.invalid');
 		configureRequests({
 			tenant: 'org_acme',
 			strip: true,
 			token: () => Promise.resolve(null),
-			onDenied: (d) => denied.push(d)
+			onLimit: (r) => refused.push(r)
 		});
 		try {
-			await expect(management.createApiKey('My Key')).rejects.toThrow(ApiRequestError);
-			await expect(management.revokeApiKey(e.apiKeys[0].id)).rejects.toThrow(ApiRequestError);
-			expect(denied).toHaveLength(2);
-			expect(denied[0]).toMatchObject({ code: 'ENTITLEMENT_REQUIRED', feature: 'api' });
-			expect(denied[1]).toMatchObject({ code: 'ENTITLEMENT_REQUIRED', feature: 'api' });
+			// The management API (plain body) and the runtime API (envelope) carry the same fields.
+			await expect(management.createApiKey('My Key')).rejects.toMatchObject({
+				status: 403,
+				code: 'LIMIT_EXCEEDED'
+			});
+			await expect(core.createWorkflow({ name: 'One more' })).rejects.toMatchObject({
+				status: 403,
+				code: 'LIMIT_EXCEEDED',
+				message: `This workspace has reached its limit of ${e.db.workflows.length} workflows.`
+			});
+			expect(refused).toHaveLength(2);
+			expect(refused[0]).toMatchObject({
+				code: 'LIMIT_EXCEEDED',
+				limit: 'maxApiKeys',
+				maximum: e.apiKeys.filter((k) => !k.is_revoked).length
+			});
+			expect(refused[1]).toMatchObject({
+				code: 'LIMIT_EXCEEDED',
+				limit: 'maxWorkflows',
+				maximum: e.db.workflows.length
+			});
+			// Revoking is not limited.
+			await expect(management.revokeApiKey(e.apiKeys[0].id)).resolves.toBeUndefined();
 		} finally {
-			configureRequests({ onDenied: undefined });
+			configureRequests({ onLimit: undefined });
 			setApiBase(prevBase);
 			server.close();
 		}

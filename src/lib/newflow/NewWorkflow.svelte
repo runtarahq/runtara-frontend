@@ -12,7 +12,6 @@
 	} from '#lib/api/types.js';
 	import { app, spaceHref, spaceTree } from '#lib/app/app.svelte.js';
 	import { cronWords } from '#lib/domain/schedule.js';
-	import { enabled } from '#lib/app/session.svelte.js';
 	import { topics } from '#lib/domain/topics.js';
 	import { liveState, useLive } from '#lib/live/use-live.svelte.js';
 	import { toolName } from '#lib/setup/copy.js';
@@ -419,7 +418,7 @@
 				<Button variant="text" onclick={() => (pickingApp = false)}>Cancel</Button>
 			</form>
 		{/if}
-		{#if suggestions?.aiTool && enabled('mcp')}
+		{#if suggestions?.aiTool}
 			<p class="mt-6 text-support text-secondary" data-testid="ask-tool">
 				Or ask {toolName(suggestions.aiTool)}: “Build a workflow in {spaceName} that …” It appears here
 				when it's ready.

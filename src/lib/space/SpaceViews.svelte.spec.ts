@@ -125,13 +125,6 @@ describe('Space views (M2)', () => {
 			scope: 'all',
 			permissions: {}
 		};
-		session.entitlements = {
-			tenantId: 'org_acme',
-			pricingTier: 'pro',
-			features: { database: true, api: true, mcp: true },
-			agents: [],
-			limits: {}
-		};
 		app.workspace = {
 			tenantId: 'org_acme',
 			name: 'Acme Logistics',
