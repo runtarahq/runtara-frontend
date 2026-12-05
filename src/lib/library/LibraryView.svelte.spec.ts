@@ -158,13 +158,6 @@ describe('LibraryView (M2)', () => {
 			scope: 'all',
 			permissions: {}
 		};
-		session.entitlements = {
-			tenantId: 'org_acme',
-			pricingTier: 'free',
-			features: { database: false, api: true, mcp: false },
-			agents: [],
-			limits: {}
-		};
 		vi.spyOn(core, 'spaces').mockResolvedValue({
 			data: { spaces: SPACES, dimensions: DIMENSIONS },
 			cursor: '1'

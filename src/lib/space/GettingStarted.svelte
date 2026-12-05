@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { can, canManageWorkspace, enabled } from '#lib/app/session.svelte.js';
+	import { can, canManageWorkspace } from '#lib/app/session.svelte.js';
 	import { notify } from '#lib/app/notices.svelte.js';
 	import { onboarding } from '#lib/api/client.js';
 	import type { GettingStarted, GettingStartedItem } from '#lib/api/types.js';
@@ -47,10 +47,7 @@
 			allowed: () => canManageWorkspace()
 		}
 	};
-	// Without MCP in the plan, there is no AI tool to connect (13, 0.6).
-	const shown = $derived(
-		data.items.filter((i) => i.state !== 'locked' && (i.key !== 'ai_tool' || enabled('mcp')))
-	);
+	const shown = $derived(data.items.filter((i) => i.state !== 'locked'));
 	const open = $derived(shown.filter((i) => i.state === 'open'));
 	const done = $derived(shown.filter((i) => i.state === 'done'));
 

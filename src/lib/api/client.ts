@@ -2,6 +2,7 @@
 // Every call returns its data and the Live-Cursor the data already includes.
 // Existing runtime endpoints are backed by the OpenAPI-generated RuntimeApi client.
 import { withTenant } from '#lib/app/access.js';
+import { limitNotice } from '#lib/app/limits.js';
 import { Api as RuntimeApi, type HttpResponse } from './generated/RuntaraRuntimeApi';
 import type * as T from './types';
 import { tidyDecision, tidyQuestion } from '#lib/domain/decision-words.js';
@@ -60,8 +61,8 @@ export interface RequestContext {
 	onUnavailable?: () => void;
 	/** A 401: try silent refresh; return true to retry the request once. */
 	onUnauthorized?: () => Promise<boolean> | boolean;
-	/** A 403/429 refused for an entitlement. */
-	onDenied?: (denial: T.EntitlementDenial) => void;
+	/** A 403/429 `LIMIT_EXCEEDED`: the request would go over one of the workspace's limits. */
+	onLimit?: (refusal: T.LimitRefusal) => void;
 	/** A 403 NOT_A_MEMBER: the caller was removed from the workspace while signed in. */
 	onNotMember?: () => void;
 }
@@ -114,12 +115,6 @@ export async function authHeaders(): Promise<Record<string, string>> {
 	return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
-const DENIALS = new Set([
-	'ENTITLEMENT_REQUIRED',
-	'AGENT_NOT_ENABLED',
-	'ENTITLEMENT_LIMIT_EXCEEDED'
-]);
-
 const NO_TENANT_PATHS = new Set(['/api/runtime/me/tenants', '/health']);
 
 function normalizeHeaders(h?: HeadersInit): Record<string, string> {
@@ -154,8 +149,8 @@ async function dispatchFetch(
 		const body = (await res
 			.clone()
 			.json()
-			.catch(() => null)) as (T.EntitlementDenial & { success?: boolean }) | null;
-		if ((body as { error?: string } | null)?.error === 'NOT_A_MEMBER') {
+			.catch(() => null)) as (Partial<T.LimitRefusal> & { error?: string }) | null;
+		if (body?.error === 'NOT_A_MEMBER') {
 			ctx.onNotMember?.();
 			throw new ApiRequestError(
 				403,
@@ -163,12 +158,16 @@ async function dispatchFetch(
 				'You are no longer a member of this workspace.'
 			);
 		}
-		if (body?.code && DENIALS.has(body.code)) {
-			ctx.onDenied?.(body);
+		if (body?.code === 'LIMIT_EXCEEDED') {
+			const refusal = body as T.LimitRefusal;
+			ctx.onLimit?.(refusal);
 			throw new ApiRequestError(
 				res.status,
-				body.code,
-				body.message ?? 'Not enabled for this workspace.'
+				'LIMIT_EXCEEDED',
+				refusal.limit && refusal.maximum !== undefined
+					? limitNotice(refusal).text
+					: (body.message ?? 'This workspace has reached one of its limits.'),
+				body
 			);
 		}
 	}
@@ -365,7 +364,6 @@ export const access = {
 			throw new ApiRequestError(res.status, 'unknown', 'Your workspaces could not be loaded.');
 		return (await res.json()) as T.MyTenants;
 	},
-	entitlements: () => callGeneratedPlain<T.Entitlements>(runtimeApi.api.getEntitlementsHandler()),
 	/** At the server's root, without a tenant. */
 	health: async (): Promise<{ status: number; body: T.Health | null }> => {
 		const res = await fetch(`${ctx.base}/health`);

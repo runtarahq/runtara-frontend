@@ -418,22 +418,7 @@ test.describe('Baseline', () => {
 		await expect(page.getByTestId('ready-to-send')).toContainText('INVITATIONS · 1');
 	});
 
-	test('Page 7 with !enabled(mcp) shows disabled copy, still finishes, and sends invites', async ({
-		page
-	}) => {
-		await interceptApiStatus(
-			page,
-			'/api/runtime/entitlements',
-			200,
-			{
-				tenantId: 'acme',
-				pricingTier: 'free',
-				features: { database: true, api: true, mcp: false },
-				agents: [],
-				limits: {}
-			},
-			'GET'
-		);
+	test('Page 7 finishes without picking an AI tool, and sends invites', async ({ page }) => {
 		await open(page, '/welcome?page=3', 'fresh');
 		await page.getByTestId('company-name').fill('Acme');
 		await page.getByTestId('setup-primary').click();
@@ -445,9 +430,6 @@ test.describe('Baseline', () => {
 		await page.getByTestId('setup-primary').click();
 
 		await expect(page.getByTestId('setup-page')).toHaveAttribute('data-page', '7');
-		await expect(page.getByTestId('mcp-disabled')).toHaveText(
-			'MCP is not enabled for this workspace.'
-		);
 		await expect(page.getByTestId('setup-primary')).toHaveText('Finish setup');
 		await expect(page.getByTestId('setup-primary')).toBeEnabled();
 		await expect(page.getByTestId('setup-back')).toBeEnabled();
@@ -458,7 +440,7 @@ test.describe('Baseline', () => {
 		await expect(page.getByTestId('gs-invite')).toContainText(
 			'1 invitation sent · teammate@acme.example'
 		);
-		await expect(page.getByTestId('gs-ai_tool')).toHaveCount(0);
+		await expect(page.getByTestId('gs-ai_tool')).toHaveAttribute('data-state', 'open');
 	});
 
 	test('Page 6 says at once who was not invited, and the rest are sent', async ({ page }) => {

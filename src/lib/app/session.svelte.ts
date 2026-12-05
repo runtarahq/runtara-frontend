@@ -1,14 +1,7 @@
-// The session (13, Part 0): server health, which workspace, who the person is
-// and what the workspace may use. Runs before anything loads data.
+// The session (13, Part 0): server health, which workspace and who the person is.
+// Runs before anything loads data.
 import { access, ApiRequestError, configureRequests, management } from '#lib/api/client.js';
-import type {
-	EntitlementDenial,
-	Entitlements,
-	FeatureKey,
-	Me,
-	MyTenants,
-	Permission
-} from '#lib/api/types.js';
+import type { Me, MyTenants, Permission } from '#lib/api/types.js';
 import type { Auth } from './auth';
 import {
 	can as canWith,
@@ -19,6 +12,7 @@ import {
 	isCompatibleServer
 } from './access';
 import type { ConsoleConfig } from './config';
+import { limitNotice } from './limits';
 import { notify } from './notices.svelte';
 
 export type Phase =
@@ -34,7 +28,6 @@ export type Phase =
 export const session = $state<{
 	phase: Phase;
 	me: Me | null;
-	entitlements: Entitlements | null;
 	tenants: MyTenants['tenants'];
 	tenant: string | null;
 	serverVersion: string | null;
@@ -45,7 +38,6 @@ export const session = $state<{
 }>({
 	phase: 'starting',
 	me: null,
-	entitlements: null,
 	tenants: [],
 	tenant: null,
 	serverVersion: null,
@@ -80,47 +72,6 @@ export function canOn(permission: Permission, ownerId: string | null | undefined
  */
 export function canManageWorkspace(): boolean {
 	return canManageWorkspaceWith(session.me);
-}
-
-/** Features count as enabled until the server says otherwise (13, 0.6). */
-export function enabled(feature: FeatureKey): boolean {
-	return session.entitlements?.features[feature] !== false;
-}
-
-const FEATURE_LABELS: Record<string, string> = {
-	database: 'Database',
-	api: 'API access',
-	mcp: 'MCP'
-};
-
-export function denialNotice(d: EntitlementDenial): { title: string; text: string } {
-	switch (d.code) {
-		case 'ENTITLEMENT_REQUIRED': {
-			const label = FEATURE_LABELS[d.feature ?? ''] ?? d.feature ?? 'This feature';
-			return {
-				title: `${label} not enabled`,
-				text: d.message ?? `${label} is not enabled for this workspace.`
-			};
-		}
-		case 'AGENT_NOT_ENABLED': {
-			const agent = d.agent ?? 'This app';
-			return {
-				title: `${agent} not enabled`,
-				text: d.message ?? `${agent} is not enabled for this workspace.`
-			};
-		}
-		default: {
-			const limit = d.limit ?? 'A limit';
-			return {
-				title: 'Limit reached',
-				text:
-					d.message ??
-					(d.maximum !== undefined
-						? `${limit}: at most ${d.maximum}.`
-						: `${limit} has been reached.`)
-			};
-		}
-	}
 }
 
 let polling: ReturnType<typeof setInterval> | null = null;
@@ -167,12 +118,7 @@ export async function startSession(a: Auth, c: ConsoleConfig): Promise<void> {
 			session.phase = 'starting';
 			void resolveWorkspace();
 		},
-		onDenied: (d) =>
-			notify({
-				tone: 'error',
-				...denialNotice(d),
-				key: `denial:${d.code}:${d.feature ?? d.agent ?? d.limit ?? ''}`
-			})
+		onLimit: (r) => notify({ tone: 'error', ...limitNotice(r), key: `limit:${r.limit}` })
 	});
 
 	const health = await access.health().catch(() => ({ status: 0, body: null }));
@@ -240,13 +186,10 @@ export async function resolveWorkspace(): Promise<void> {
 async function openWorkspace(tenant: string | null) {
 	if (tenant !== session.tenant) {
 		session.me = null;
-		session.entitlements = null;
 	}
 	session.tenant = tenant;
 	configureRequests({ tenant });
-	const [meRes, entRes] = await Promise.allSettled([access.me(), access.entitlements()]);
-	if (meRes.status === 'fulfilled') session.me = meRes.value;
-	if (entRes.status === 'fulfilled') session.entitlements = entRes.value;
+	session.me = await access.me().catch(() => session.me);
 	if (session.phase !== 'maintenance') session.phase = 'ready';
 }
 

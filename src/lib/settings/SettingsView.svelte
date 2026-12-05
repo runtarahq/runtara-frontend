@@ -3,7 +3,7 @@
 	import { ApiRequestError, core, management, onboarding } from '#lib/api/client.js';
 	import type { AiToolState, ApiKey, People } from '#lib/api/types.js';
 	import { app, reloadSpaces } from '#lib/app/app.svelte.js';
-	import { can, canManageWorkspace, enabled } from '#lib/app/session.svelte.js';
+	import { can, canManageWorkspace } from '#lib/app/session.svelte.js';
 	import { ago, plural } from '#lib/domain/format.js';
 	import SectionHead from '#lib/items/SectionHead.svelte';
 	import { setPage } from '#lib/shell/shell.svelte.js';
@@ -124,7 +124,7 @@
 			() => (keysError = true)
 		);
 	}
-	if (enabled('api') && canManageWorkspace()) loadKeys();
+	if (canManageWorkspace()) loadKeys();
 	const activeKeys = $derived((keys ?? []).filter((k) => !k.is_revoked));
 	const revokedCount = $derived((keys ?? []).length - activeKeys.length);
 	async function makeKey(e: SubmitEvent) {
@@ -156,11 +156,10 @@
 
 	// --- AI tool
 	let ai = $state<AiToolState | null>(null);
-	if (enabled('mcp'))
-		void onboarding.aiTool().then(
-			(r) => (ai = r.data),
-			() => {}
-		);
+	void onboarding.aiTool().then(
+		(r) => (ai = r.data),
+		() => {}
+	);
 	const toolName = (t: AiToolState['tool']) =>
 		t === 'claude'
 			? 'Claude'
@@ -297,9 +296,7 @@
 
 	<section class="mt-8" aria-label="API keys" data-testid="settings-keys">
 		<SectionHead title="API KEYS{keys ? ` · ${activeKeys.length}` : ''}" />
-		{#if !enabled('api')}
-			<p class="mt-3 text-support text-muted">API keys are not enabled for this workspace.</p>
-		{:else if !admin}
+		{#if !admin}
 			<!-- The server lists keys only to owners and admins: an empty list here would mislead. -->
 			<p class="mt-3 text-support text-muted" data-testid="keys-admin-only">
 				Only owners and admins can see and make API keys.
@@ -378,9 +375,7 @@
 
 	<section class="mt-8" aria-label="AI tool" data-testid="settings-ai">
 		<SectionHead title="AI TOOL" />
-		{#if !enabled('mcp')}
-			<p class="mt-3 text-support text-muted">MCP is not enabled for this workspace.</p>
-		{:else if ai}
+		{#if ai}
 			<div
 				class="mt-2 flex flex-wrap items-center justify-between gap-3 rounded-container border border-hairline px-4 py-3 text-support"
 			>

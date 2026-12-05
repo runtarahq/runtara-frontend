@@ -21,7 +21,7 @@ describe('API client security and contracts', () => {
 			token: () => Promise.resolve('tok_initial'),
 			onUnauthorized: undefined,
 			onUnavailable: undefined,
-			onDenied: undefined
+			onLimit: undefined
 		});
 	});
 
@@ -161,30 +161,29 @@ describe('API client security and contracts', () => {
 		});
 	});
 
-	it('invokes onDenied for 403/429 entitlement denials and ignores plain 403', async () => {
-		const onDenied = vi.fn();
-		configureRequests({ onDenied });
+	it('invokes onLimit for 403/429 LIMIT_EXCEEDED and puts the limit in words; ignores plain 403', async () => {
+		const onLimit = vi.fn();
+		configureRequests({ onLimit });
+		const count = {
+			error: 'Limit exceeded',
+			code: 'LIMIT_EXCEEDED',
+			message: 'This tenant has reached its maxWorkflows limit (5).',
+			limit: 'maxWorkflows',
+			maximum: 5
+		};
+		const rate = {
+			error: 'Limit exceeded',
+			code: 'LIMIT_EXCEEDED',
+			message: 'This tenant has reached its apiRequestsPerMinute limit (600).',
+			limit: 'apiRequestsPerMinute',
+			maximum: 600,
+			retryAfterSeconds: 12
+		};
 		const fetchMock = vi
 			.fn()
+			.mockResolvedValueOnce(new Response(JSON.stringify(count), { status: 403 }))
 			.mockResolvedValueOnce(
-				new Response(
-					JSON.stringify({
-						code: 'ENTITLEMENT_REQUIRED',
-						feature: 'mcp',
-						message: 'MCP not included'
-					}),
-					{ status: 403 }
-				)
-			)
-			.mockResolvedValueOnce(
-				new Response(
-					JSON.stringify({
-						code: 'ENTITLEMENT_LIMIT_EXCEEDED',
-						limit: 'runs',
-						maximum: 100
-					}),
-					{ status: 429 }
-				)
+				new Response(JSON.stringify(rate), { status: 429, headers: { 'Retry-After': '12' } })
 			)
 			.mockResolvedValueOnce(
 				new Response(JSON.stringify({ success: false, error: 'forbidden', message: 'Denied' }), {
@@ -195,29 +194,27 @@ describe('API client security and contracts', () => {
 
 		await expect(core.spaces()).rejects.toMatchObject({
 			status: 403,
-			code: 'ENTITLEMENT_REQUIRED',
-			message: 'MCP not included'
+			code: 'LIMIT_EXCEEDED',
+			message: 'This workspace has reached its limit of 5 workflows.',
+			body: count
 		});
-		expect(onDenied).toHaveBeenCalledTimes(1);
-		expect(onDenied).toHaveBeenCalledWith({
-			code: 'ENTITLEMENT_REQUIRED',
-			feature: 'mcp',
-			message: 'MCP not included'
-		});
+		expect(onLimit).toHaveBeenCalledTimes(1);
+		expect(onLimit).toHaveBeenCalledWith(count);
 
 		await expect(core.spaces()).rejects.toMatchObject({
 			status: 429,
-			code: 'ENTITLEMENT_LIMIT_EXCEEDED',
-			message: 'Not enabled for this workspace.'
+			code: 'LIMIT_EXCEEDED',
+			message: 'This workspace may make at most 600 API requests a minute. Try again in 12 s.'
 		});
-		expect(onDenied).toHaveBeenCalledTimes(2);
+		expect(onLimit).toHaveBeenCalledTimes(2);
+		expect(onLimit).toHaveBeenLastCalledWith(rate);
 
 		await expect(core.spaces()).rejects.toMatchObject({
 			status: 403,
 			code: 'forbidden',
 			message: 'Denied'
 		});
-		expect(onDenied).toHaveBeenCalledTimes(2);
+		expect(onLimit).toHaveBeenCalledTimes(2);
 	});
 
 	it('recognises a caller removed from the workspace (403 NOT_A_MEMBER) and says so', async () => {
@@ -599,31 +596,33 @@ describe('API client security and contracts', () => {
 		]);
 	});
 
-	it('routes OpenAPI-generated runtimeApi calls through tenant prefixing, 401 retry, 403 denials, and 204 handling', async () => {
+	it('routes OpenAPI-generated runtimeApi calls through tenant prefixing, 401 retry, 403 limit refusals, and 204 handling', async () => {
 		let tok = 'expired';
 		const onUnauthorized = vi.fn(() => {
 			tok = 'refreshed';
 			return true;
 		});
-		const onDenied = vi.fn();
+		const onLimit = vi.fn();
 		configureRequests({
 			token: () => Promise.resolve(tok),
 			onUnauthorized,
-			onDenied
+			onLimit
 		});
 
 		const fetchMock = vi
 			.fn()
 			.mockResolvedValueOnce(new Response('unauthorized', { status: 401 }))
 			.mockResolvedValueOnce(
-				new Response(JSON.stringify({ tier: 'starter', features: { api: true } }), { status: 200 })
+				new Response(JSON.stringify([{ id: 'key_1', name: 'CI' }]), { status: 200 })
 			)
 			.mockResolvedValueOnce(
 				new Response(
 					JSON.stringify({
-						code: 'ENTITLEMENT_REQUIRED',
-						feature: 'api',
-						message: 'API access required'
+						error: 'Limit exceeded',
+						code: 'LIMIT_EXCEEDED',
+						message: 'This tenant has reached its maxApiKeys limit (3).',
+						limit: 'maxApiKeys',
+						maximum: 3
 					}),
 					{ status: 403 }
 				)
@@ -639,22 +638,22 @@ describe('API client security and contracts', () => {
 			);
 		vi.stubGlobal('fetch', fetchMock);
 
-		const ent = await access.entitlements();
-		expect(ent).toMatchObject({ tier: 'starter' });
+		const keys = await management.apiKeys();
+		expect(keys).toMatchObject([{ id: 'key_1', name: 'CI' }]);
 		expect(onUnauthorized).toHaveBeenCalledTimes(1);
 		expect(fetchMock.mock.calls[1][0]).toBe(
-			'https://api.example.com/api/runtime/org_acme/entitlements'
+			'https://api.example.com/api/runtime/org_acme/api-keys'
 		);
 		expect((fetchMock.mock.calls[1][1] as RequestInit).headers).toMatchObject({
 			Authorization: 'Bearer refreshed'
 		});
 
-		await expect(management.apiKeys()).rejects.toMatchObject({
+		await expect(management.createApiKey('Deploys')).rejects.toMatchObject({
 			status: 403,
-			code: 'ENTITLEMENT_REQUIRED',
-			message: 'API access required'
+			code: 'LIMIT_EXCEEDED',
+			message: 'This workspace has reached its limit of 3 API keys.'
 		});
-		expect(onDenied).toHaveBeenCalledTimes(1);
+		expect(onLimit).toHaveBeenCalledTimes(1);
 
 		const resumed = await core.resume('run/1');
 		expect(resumed).toEqual({ data: undefined, cursor: '000000000777' });
@@ -843,7 +842,7 @@ describe('API client security and contracts', () => {
 							{
 								id: 'slack',
 								name: 'Slack',
-								description: 'Disabled Slack',
+								description: 'Slack',
 								componentBacked: true,
 								supportsConnections: true,
 								integrationIds: []
@@ -878,8 +877,8 @@ describe('API client security and contracts', () => {
 			.mockResolvedValueOnce(
 				new Response(
 					JSON.stringify({
-						code: 'AGENT_NOT_ENABLED',
-						message: 'Slack is disabled'
+						error: 'forbidden',
+						message: 'Slack cannot be read'
 					}),
 					{ status: 403 }
 				)

@@ -3,7 +3,6 @@ import { render } from 'vitest-browser-svelte';
 import { ApiRequestError, core, live as liveApi, onboarding } from '#lib/api/client.js';
 import type { Dimension, PendingStart, Space } from '#lib/api/types.js';
 import { reloadSpaces } from '#lib/app/app.svelte.js';
-import { session } from '#lib/app/session.svelte.js';
 import { createLiveClient } from '#lib/live/live.js';
 import { installLiveClient, liveState } from '#lib/live/use-live.svelte.js';
 import NewWorkflow from './NewWorkflow.svelte';
@@ -85,13 +84,6 @@ describe('NewWorkflow (M2)', () => {
 		vi.restoreAllMocks();
 		mockGoto.mockClear();
 		mockPageUrl.current = new URL('http://localhost/new?space=sp_mkt');
-		session.entitlements = {
-			tenantId: 'org_acme',
-			pricingTier: 'pro',
-			features: { database: true, api: true, mcp: true },
-			agents: [],
-			limits: {}
-		};
 		vi.spyOn(core, 'spaces').mockResolvedValue({
 			data: { spaces: SPACES, dimensions: DIMENSIONS },
 			cursor: '1'

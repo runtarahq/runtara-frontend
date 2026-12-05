@@ -95,30 +95,34 @@ export interface MyTenants {
 	tenants: { id: string; name: string | null; role: string | null }[];
 }
 
-export type FeatureKey = 'database' | 'api' | 'mcp';
-
-export interface Entitlements {
-	tenantId: string;
-	pricingTier: string;
-	features: Partial<Record<FeatureKey, boolean>>;
-	agents: string[];
-	limits: Record<string, number | null>;
-}
-
 export interface Health {
 	status: string;
 	version: string;
 	commit?: string;
 }
 
-/** A 403/429 body refusing a request for an entitlement (0.6). */
-export interface EntitlementDenial {
-	code: 'ENTITLEMENT_REQUIRED' | 'AGENT_NOT_ENABLED' | 'ENTITLEMENT_LIMIT_EXCEEDED';
+/** Which of a workspace's limits a `LIMIT_EXCEEDED` refusal names. */
+export type LimitName =
+	| 'maxWorkflows'
+	| 'maxObjectSchemas'
+	| 'maxApiKeys'
+	| 'objectModelBulkRequestLimit'
+	| 'apiRequestsPerMinute'
+	| 'compilationsPerHour'
+	| 'workflowCallsPerMinute'
+	| 'maxConcurrentExecutions';
+
+/**
+ * A 403/429 `LIMIT_EXCEEDED` body: the request would go over one of the workspace's limits.
+ * 429 (with `retryAfterSeconds`) for a rate or the runs in flight, 403 for a count or bulk size.
+ */
+export interface LimitRefusal {
+	code: 'LIMIT_EXCEEDED';
+	error?: string;
 	message?: string;
-	feature?: string;
-	agent?: string;
-	limit?: string;
-	maximum?: number;
+	limit: LimitName | (string & {});
+	maximum: number;
+	retryAfterSeconds?: number;
 }
 
 // ---------------------------------------------------------------- 1.1 workspace

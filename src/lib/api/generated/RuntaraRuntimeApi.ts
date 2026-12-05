@@ -62,8 +62,6 @@ export type TriggerType = "HTTP" | "CRON" | "EMAIL" | "APPLICATION";
 
 export type Tone = "ok" | "waiting" | "failed" | "running" | "muted";
 
-export type Tier = "default" | "starter" | "premium" | "enterprise";
-
 /**
  * Optional secondary text-index annotation for string-typed columns.
  *
@@ -232,8 +230,6 @@ export type GettingStartedKey =
 export type GettingStartedItemState = "open" | "done" | "locked";
 
 export type FieldAccessMode = "read_write" | "read" | "write";
-
-export type FeatureKey = "database" | "api" | "mcp";
 
 /** Execution status representing the current state of a workflow execution */
 export type ExecutionStatus =
@@ -859,6 +855,7 @@ export type ApiKeyScope =
       | "workflow:execute"
       | "workflow:folder_rename"
       | "invocation_history:read"
+      | "invocation_history:delete"
       | "database:read"
       | "database:create"
       | "database:update"
@@ -3582,57 +3579,6 @@ export interface EmbedWorkflowStep {
   timeoutMs?: number | null;
 }
 
-export interface EntitlementLimits {
-  /**
-   * Authenticated API requests the tenant may make per minute, counted
-   * across every process serving it.
-   * @format int32
-   * @min 0
-   */
-  apiRequestsPerMinute?: number | null;
-  /**
-   * Compilations the tenant may request per hour.
-   * @format int32
-   * @min 0
-   */
-  compilationsPerHour?: number | null;
-  /**
-   * @format int32
-   * @min 0
-   */
-  maxApiKeys?: number | null;
-  /** @min 0 */
-  maxConcurrentExecutions?: number | null;
-  /**
-   * @format int32
-   * @min 0
-   */
-  maxObjectSchemas?: number | null;
-  /**
-   * @format int32
-   * @min 0
-   */
-  maxWorkflows?: number | null;
-  /** @min 0 */
-  objectModelBulkRequestLimit?: number | null;
-  /**
-   * Calls the tenant's runs may make per minute that start external work
-   * (outbound HTTP, SQL, child runs, trusted capabilities); a run over it
-   * waits rather than fails.
-   * @format int32
-   * @min 0
-   */
-  workflowCallsPerMinute?: number | null;
-}
-
-export interface EntitlementsDto {
-  agents: string[];
-  features: Partial<Record<"database" | "api" | "mcp", boolean>>;
-  limits: EntitlementLimits;
-  pricingTier: Tier;
-  tenantId: string;
-}
-
 /** Named option with optional effect description for an enum/boolean schema field. */
 export interface EnumOption {
   /** Optional description / side-effect hint shown beneath the label. */
@@ -5759,6 +5705,19 @@ export interface ReferenceValue {
   type?: null | ValueType;
   /** Path to the data using dot notation (e.g., "data.user.name") */
   value: string;
+}
+
+/** Records of one workflow to remove. */
+export interface RemoveRecordsRequest {
+  /** The run labels whose records to remove: 1 to 1,000. */
+  labels: string[];
+  /**
+   * Also delete the runs that made the records as each ends, instead of
+   * keeping them until retention.
+   */
+  purge?: boolean;
+  /** The workflow, by id or slug. */
+  workflow: string;
 }
 
 /** Request to rename a folder (updates all workflows in that folder and subfolders) */
@@ -9602,23 +9561,6 @@ export class Api<
       }),
 
     /**
-     * No description
-     *
-     * @tags entitlements-controller
-     * @name GetEntitlementsHandler
-     * @request GET:/api/runtime/entitlements
-     * @secure
-     */
-    getEntitlementsHandler: (params: RequestParams = {}) =>
-      this.request<EntitlementsDto, void>({
-        path: `/api/runtime/entitlements`,
-        method: "GET",
-        secure: true,
-        format: "json",
-        ...params,
-      }),
-
-    /**
      * @description This endpoint provides immediate execution results without creating database records or checkpoints. Ideal for low-latency use cases. Accepts ANY HTTP method (GET, POST, PUT, DELETE, PATCH, etc.) Request data (method, URI, headers, body) is forwarded to the workflow as inputs. Always executes the latest version of the workflow. # Performance - First execution: ~50-100ms overhead + execution time - Cached executions: ~5-10ms overhead + execution time - Hard timeout: 30 seconds # Limitations - No execution history in database - No checkpoint/replay support - Not suitable for long-running workflows
      *
      * @tags Event Capture
@@ -10948,6 +10890,27 @@ export class Api<
      * No description
      *
      * @tags runs
+     * @name RunRemoveHandler
+     * @summary Remove records of one workflow. Each label's record is gone from queries, `get-latest-run` and the label's history at once, and the next run started with the label begins a new record. Runs of the label already started, running or waiting for it, are not stopped: they run to their end, apart from the new record (`draining` counts them).
+     * @request POST:/api/runtime/runs/remove
+     */
+    runRemoveHandler: (
+      data: RemoveRecordsRequest,
+      params: RequestParams = {},
+    ) =>
+      this.request<any, any>({
+        path: `/api/runtime/runs/remove`,
+        method: "POST",
+        body: data,
+        type: "application/json",
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags runs
      * @name RunStateHandler
      * @summary The tenant's workflows, each with the state schema its runs keep: what to write `POST /api/runtime/runs/query` from.
      * @request GET:/api/runtime/runs/state
@@ -11634,7 +11597,7 @@ export class Api<
       }),
 
     /**
-     * @description Validates the execution graph with the checks saving it applies: the runtara-workflows validation with the embedded child workflows it references (loaded from the database) and the tenant's published workflow-agents (read from its staging directory), the agent allowlist across that closure, the existence of the connections it pins, and the definition limits. Pass `workflowId` when validating a saved workflow's graph, so that a child embedding that workflow is checked against this graph, as on save.
+     * @description Validates the execution graph with the checks saving it applies: the runtara-workflows validation with the embedded child workflows it references (loaded from the database) and the tenant's published workflow-agents (read from its staging directory), the existence of the connections it pins, and the definition limits. Pass `workflowId` when validating a saved workflow's graph, so that a child embedding that workflow is checked against this graph, as on save.
      *
      * @tags workflow-controller
      * @name ValidateGraphHandler

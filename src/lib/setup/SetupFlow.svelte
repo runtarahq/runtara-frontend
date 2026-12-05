@@ -14,7 +14,6 @@
 		Structure
 	} from '#lib/api/types.js';
 	import { app, hasTree, reloadSpaces, spaceTree } from '#lib/app/app.svelte.js';
-	import { enabled } from '#lib/app/session.svelte.js';
 	import { topics } from '#lib/domain/topics.js';
 	import { useLive } from '#lib/live/use-live.svelte.js';
 	import Button from '#lib/ui/Button.svelte';
@@ -412,7 +411,7 @@
 
 	// ---------------------------------------------------------------- page 7
 	$effect(() => {
-		if (page === 7 && enabled('mcp') && !tool)
+		if (page === 7 && !tool)
 			void onboarding
 				.aiTool()
 				.then((r) => {
@@ -421,7 +420,7 @@
 				.catch(() => {});
 	});
 	// Subscribed only while waiting for the tool's first request.
-	const waitingForTool = $derived(page === 7 && enabled('mcp') && tool?.status === 'waiting');
+	const waitingForTool = $derived(page === 7 && tool?.status === 'waiting');
 	const toolLive = useLive<AiToolState>(() => ({
 		topics: [topics.aiTool()],
 		active: waitingForTool,
@@ -963,59 +962,53 @@
 			<p class="mt-3 text-intro text-secondary">
 				Optional. Runtara supports MCP: build, run and check workflows by asking your assistant.
 			</p>
-			{#if !enabled('mcp')}
-				<p class="mt-8 text-body text-secondary" data-testid="mcp-disabled">
-					MCP is not enabled for this workspace.
-				</p>
-			{:else}
-				<div
-					class="mt-8 grid grid-cols-1 gap-2 sm:grid-cols-2"
-					role="radiogroup"
-					aria-label="AI tool"
-				>
-					{#each TOOLS as t, i (t.key)}
-						<Tile
-							bind:buttonEl={toolButtons[i]}
-							icon={t.icon}
-							name={t.name}
-							line={t.maker}
-							row
-							selectable
-							radio
-							selected={pickedTool === t.key}
-							tabindex={i === activeToolIndex ? 0 : -1}
-							onclick={() => void chooseTool(t.key)}
-							onkeydown={(e: KeyboardEvent) => onToolKeyDown(e, i)}
-							testid="tool-{t.key}"
-						/>
-					{/each}
-				</div>
-				{#if tool && tool.tool}
-					<div class="mt-8 rounded-container border border-hairline p-4" data-testid="connect-how">
-						<p class="text-body text-secondary">{connectHow(tool.tool)}</p>
-						<div class="mt-3 flex items-center gap-2">
-							<code
-								class="flex-1 truncate rounded-control bg-tint px-3 py-2 mono"
-								data-testid="mcp-address"
-							>
-								{tool.mcpAddress}
-							</code>
-							<Button size="lg" onclick={() => copy(tool!.mcpAddress)}>
-								{copied ? 'Copied' : 'Copy'}
-							</Button>
-						</div>
-						<p class="mt-3 text-body text-muted">
-							It asks you to sign in to Runtara once. Your AI tool never sees your app keys.
-						</p>
+			<div
+				class="mt-8 grid grid-cols-1 gap-2 sm:grid-cols-2"
+				role="radiogroup"
+				aria-label="AI tool"
+			>
+				{#each TOOLS as t, i (t.key)}
+					<Tile
+						bind:buttonEl={toolButtons[i]}
+						icon={t.icon}
+						name={t.name}
+						line={t.maker}
+						row
+						selectable
+						radio
+						selected={pickedTool === t.key}
+						tabindex={i === activeToolIndex ? 0 : -1}
+						onclick={() => void chooseTool(t.key)}
+						onkeydown={(e: KeyboardEvent) => onToolKeyDown(e, i)}
+						testid="tool-{t.key}"
+					/>
+				{/each}
+			</div>
+			{#if tool && tool.tool}
+				<div class="mt-8 rounded-container border border-hairline p-4" data-testid="connect-how">
+					<p class="text-body text-secondary">{connectHow(tool.tool)}</p>
+					<div class="mt-3 flex items-center gap-2">
+						<code
+							class="flex-1 truncate rounded-control bg-tint px-3 py-2 mono"
+							data-testid="mcp-address"
+						>
+							{tool.mcpAddress}
+						</code>
+						<Button size="lg" onclick={() => copy(tool!.mcpAddress)}>
+							{copied ? 'Copied' : 'Copy'}
+						</Button>
 					</div>
-				{/if}
+					<p class="mt-3 text-body text-muted">
+						It asks you to sign in to Runtara once. Your AI tool never sees your app keys.
+					</p>
+				</div>
 			{/if}
 			{#if error}<p class="mt-3 text-body text-failed-text" role="alert">{error}</p>{/if}
 			<!-- Finishing never waits for the tool; whether it has called yet rides in the action bar. -->
 			<div
 				class="sticky bottom-0 -mx-6 mt-8 flex flex-wrap items-center gap-x-2 gap-y-3 border-t border-row bg-white px-6 py-4"
 			>
-				{#if enabled('mcp') && tool?.tool}
+				{#if tool?.tool}
 					<p
 						class="flex w-full items-center gap-2 text-body sm:w-auto sm:flex-1"
 						role="status"

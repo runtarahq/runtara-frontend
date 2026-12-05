@@ -92,7 +92,7 @@ it the version new runs use. The canvas uses
 
 The console signs people in through the identity provider's own pages (Auth0
 Universal Login) and reuses the server's access model: `/me`, `/me/tenants`,
-`/entitlements`, `/health`, and the workspace in the API path. Servers without an IdP (`local`,
+`/health`, and the workspace in the API path. Servers without an IdP (`local`,
 `trust_proxy`) need no sign-in. The mock server never signs in.
 
 Settings come from `window.__RUNTARA_CONFIG__` (`/config.js`), else build-time
@@ -117,7 +117,7 @@ refuses to start with `oidc` and no authority. On a static host, replace
 `config.js` in `dist/`.
 
 The simulator can also change access: `__mock.setPermissions('viewer')`,
-`__mock.setFeature('database', false)`, `__mock.setMaintenance(true)`,
+`__mock.setLimit('maxWorkflows', 5)`, `__mock.setMaintenance(true)`,
 `__mock.setServerVersion('15.0.0')`, `__mock.newChildRun(runId)`.
 
 ## Deploying and releasing

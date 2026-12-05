@@ -39,37 +39,41 @@ test.describe('Baseline', () => {
 		await expect(page.getByTestId('profile-menu')).toContainText('Lena Fischer');
 	});
 
-	test('features outside the plan say so', async ({ page }) => {
-		await open(page, '/');
-		await sim(page, 'setFeature', 'database', false);
-		await sim(page, 'setFeature', 'mcp', false);
-		// Records don't depend on the database feature: the Library still lists them.
-		await page.goto('/s/sales/library/records');
-		await expect(page.getByRole('tab', { name: /^Records/ })).toHaveAttribute(
-			'aria-selected',
-			'true'
-		);
-		await page.goto('/new?space=sp_operations');
-		await expect(page.getByRole('heading', { name: 'New workflow' })).toBeVisible();
-		await expect(page.getByTestId('ask-tool')).toHaveCount(0);
-	});
-
-	test('a request refused for the plan shows a notice', async ({ page }) => {
+	test('a request refused for a limit shows a notice naming it', async ({ page }) => {
 		await open(page, '/');
 		await expect(page.locator('[data-testid="space-card"][data-space="Marketing"]')).toBeVisible();
 		await sim(page, 'failRequests', '/overview', {
-			status: 403,
+			status: 429,
 			body: {
-				code: 'ENTITLEMENT_REQUIRED',
-				feature: 'database',
-				message: 'Database is not enabled for this workspace.'
+				error: 'Limit exceeded',
+				code: 'LIMIT_EXCEEDED',
+				message: 'This tenant has reached its apiRequestsPerMinute limit (600).',
+				limit: 'apiRequestsPerMinute',
+				maximum: 600,
+				retryAfterSeconds: 12
 			}
 		});
 		await page.locator('[data-testid="space-card"][data-space="Marketing"]').click();
-		await expect(page.getByTestId('notice')).toContainText('Database not enabled');
+		await expect(page.getByTestId('notice')).toContainText('Too many API requests');
 		await expect(page.getByTestId('notice')).toContainText(
-			'Database is not enabled for this workspace.'
+			'This workspace may make at most 600 API requests a minute. Try again in 12 s.'
 		);
+	});
+
+	test('making an API key over the limit says which limit', async ({ page }) => {
+		await open(page, '/settings');
+		await expect(page.getByTestId('api-key')).toHaveCount(3);
+		await sim(page, 'setLimit', 'maxApiKeys', 3);
+		await page.getByTestId('key-name').fill('One too many');
+		await page.getByTestId('make-key').click();
+		await expect(page.getByTestId('notice')).toContainText('Limit reached');
+		await expect(page.getByTestId('notice')).toContainText(
+			'This workspace has reached its limit of 3 API keys.'
+		);
+		await expect(page.getByTestId('settings-keys').getByRole('alert')).toHaveText(
+			'This workspace has reached its limit of 3 API keys.'
+		);
+		await expect(page.getByTestId('api-key')).toHaveCount(3);
 	});
 
 	test('maintenance replaces the app and it comes back on its own', async ({ page }) => {

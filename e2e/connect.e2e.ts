@@ -1,12 +1,5 @@
 import { expect, test } from '@playwright/test';
-import {
-	clearApiIntercepts,
-	interceptApiStatus,
-	open,
-	reload,
-	sim,
-	waitForRouteReady
-} from './helpers';
+import { clearApiIntercepts, interceptApiStatus, open, sim, waitForRouteReady } from './helpers';
 
 test('connect a new app: the key is sealed and the connection opens', async ({ page }) => {
 	await open(page, '/connect');
@@ -202,14 +195,11 @@ test('New workflow: App Connect ?return= round-trip (P0-04), cut tag propagation
 	await expect(page.getByRole('alert')).toHaveText('No such start.');
 });
 
-test('New workflow: SSE-drop polling fallback, sample error, 409 not_received, and !enabled(mcp) hides ask-tool', async ({
+test('New workflow: SSE-drop polling fallback, sample error, 409 not_received', async ({
 	page
 }) => {
 	await open(page, '/new?space=sp_finance');
-	await sim(page, 'setFeature', 'mcp', false);
-	await reload(page);
 	await waitForRouteReady(page, page.getByTestId('new-workflow-page'));
-	await expect(page.getByTestId('ask-tool')).toHaveCount(0);
 
 	// Suggested workflow enters listening state.
 	await page.getByTestId('suggestion').first().click();
