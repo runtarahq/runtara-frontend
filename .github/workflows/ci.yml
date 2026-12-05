@@ -38,7 +38,7 @@ jobs:
       - run: npm ci --no-audit --no-fund
 
       # main follows runtara's main: build against its rolling dev validator, not the
-      # tagged release package-lock.json pins (that pin is for release.yml).
+      # release package-lock.json pins.
       - name: Use runtara's dev validator
         run: npm run validator:dev
 
@@ -62,7 +62,7 @@ jobs:
       - run: npm ci --no-audit --no-fund
 
       # main follows runtara's main: build against its rolling dev validator, not the
-      # tagged release package-lock.json pins (that pin is for release.yml).
+      # release package-lock.json pins.
       - name: Use runtara's dev validator
         run: npm run validator:dev
 

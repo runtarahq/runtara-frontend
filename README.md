@@ -135,16 +135,18 @@ The simulator can also change access: `__mock.setPermissions('viewer')`,
   ```
 
 - **Cloudflare:** `npm run deploy:cf` deploys `dist/` as Workers static assets.
-- **Releases:** the console is released with runtara, at one version.
-  `./scripts/release.sh <patch|minor|major|X.Y.Z> [--yes]` on `main`, once
-  runtara's `vX.Y.Z` is published, sets the version, pins runtara's validator of
-  that version, tags `vX.Y.Z` and pushes. The tag's workflow publishes
-  `runtara-frontend-X.Y.Z.tar.gz` (the contents of `dist/`) as a GitHub
-  pre-release and the image `ghcr.io/runtarahq/runtara-frontend:X.Y.Z`.
-  Publishing the release, once console and server are checked together, moves
-  `:latest` (`promote.yml`). Runtara Cloud's `scripts/release-upstream.sh` does
-  all of it, for runtara, the console, the compiler and fenders. Every push to
-  `main` replaces the rolling `dev` pre-release and the `:dev` image.
+- **Builds and releases:** every push to `main` is built once
+  (`dev-release.yml`, against runtara's dev validator) and kept under its
+  commit on the rolling `dev` pre-release (`runtara-frontend-<commit12>.tar.gz`,
+  the contents of `dist/`) and as the image
+  `ghcr.io/runtarahq/runtara-frontend:<commit12>`, both attested; the newest is
+  also `runtara-frontend-dev.tar.gz` and `:dev`. The console is released with
+  runtara, at one version, by promoting a build unchanged: Runtara Cloud's
+  Promote workflow tags its commit `vX.Y.Z`, publishes its files as the
+  release's (`runtara-frontend-X.Y.Z.tar.gz`) and tags its image `:X.Y.Z`;
+  publishing the release moves `:latest` (`promote.yml`). A tag builds
+  nothing. A build reports `build-<commit12>`; a deployment gives its
+  release's version (`RUNTARA_UI_VERSION`).
 
 `E2E_BASE_URL=http://localhost:8080 npx playwright test` runs the end-to-end
 suites against a server that is already up (a mock Docker image, `wrangler

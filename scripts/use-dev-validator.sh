@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build against runtara's rolling dev validator: download runtarahq/runtara's `dev` pre-release
 # runtara-validation-wasm-dev.tgz to .dev-inputs/ and install it over the one package-lock.json
-# pins (--no-save: the lockfile keeps the tagged release that release.yml builds against).
+# pins (--no-save: the lockfile keeps its pinned release).
 # The `dev` asset is replaced in place on every push to runtara's main, which is why it can't be
 # pinned in package-lock.json itself: its integrity hash would go stale.
 # CI, the dev release and the Dockerfile (VALIDATION_WASM) build this way; run
