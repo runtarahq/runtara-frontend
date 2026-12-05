@@ -1193,6 +1193,82 @@ export interface ListAgentsResponse {
 	agents: AgentSummary[];
 }
 
+// The agent catalog as summaries, paged and searched; schemas only on demand
+// (runtara-cloud docs/agent-catalog-api.md, A1–A3).
+
+/** An agent as the catalog's listing and search answer it: no capability's schema. */
+export interface CatalogAgentSummary {
+	id: string;
+	name: string;
+	description: string;
+	supportsConnections: boolean;
+	integrationIds: string[];
+	hasSideEffects: boolean;
+	capabilityCount: number;
+	/** A workflow the workspace published as an agent. */
+	published: boolean;
+}
+
+/** A capability without its input and output schemas. */
+export interface CapabilitySummary {
+	id: string;
+	name: string;
+	displayName?: string | null;
+	description?: string | null;
+	tags?: string[];
+	hasSideEffects: boolean;
+}
+
+/** `GET /agents?q=&limit=&cursor=`. */
+export interface AgentsPage {
+	agents: CatalogAgentSummary[];
+	/** The next page's cursor; null on the last. */
+	nextCursor?: string | null;
+}
+
+/** `GET /agents/{id}/capabilities?q=&limit=&cursor=`. */
+export interface AgentCapabilitiesPage {
+	agent: CatalogAgentSummary;
+	capabilities: CapabilitySummary[];
+	nextCursor?: string | null;
+}
+
+/** One agent's matches in a search, and the cursor for more of them (per-agent list, same q). */
+export interface CapabilitySearchGroup {
+	agent: CatalogAgentSummary;
+	capabilities: CapabilitySummary[];
+	nextCursor?: string | null;
+}
+
+/** `GET /capabilities/search?q=&limit=&cursor=&per_agent=`: grouped by agent, best first. */
+export interface CapabilitySearchResponse {
+	groups: CapabilitySearchGroup[];
+	/** The next page of groups; null on the last. */
+	nextCursor?: string | null;
+}
+
+/** One capability of one agent. */
+export interface CapabilityRef {
+	agentId: string;
+	capabilityId: string;
+}
+
+/** `POST /capabilities/schemas`: each agent with only the capabilities asked for, full schemas. */
+export interface CapabilitySchemasResponse {
+	agents: AgentInfo[];
+	notFound: CapabilityRef[];
+}
+
+export interface CatalogPageQuery {
+	q?: string;
+	limit?: number;
+	cursor?: string | null;
+}
+
+export interface CapabilitySearchQuery extends CatalogPageQuery {
+	perAgent?: number;
+}
+
 export interface WorkflowDetail {
 	id: Id;
 	name: string;

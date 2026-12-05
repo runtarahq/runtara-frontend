@@ -1,4 +1,6 @@
 import initWasm, {
+	addAgentCapabilities,
+	agentCatalogComplete,
 	agentCatalogLoaded,
 	applyLispUiEditJson,
 	buildReplStepContextJson,
@@ -18,6 +20,7 @@ import initWasm, {
 import wasmUrl from 'runtara-validation-wasm/runtara_validation_bg.wasm?url';
 import { core } from '#lib/api/client.js';
 import type {
+	AddAgentCapabilitiesResult,
 	ApplyLispUiEditResult,
 	DiagnosticView,
 	BuildReplStepContextResult,
@@ -41,7 +44,6 @@ import type {
 
 let initPromise: Promise<unknown> | null = null;
 let wasmReady = false;
-let catalogPromise: Promise<InitAgentCatalogResult> | null = null;
 
 function isNodeRuntime(): boolean {
 	return typeof process !== 'undefined' && Boolean(process.versions?.node);
@@ -183,6 +185,16 @@ export function isAgentCatalogLoaded(): boolean {
 	return wasmReady && agentCatalogLoaded();
 }
 
+/**
+ * Whether the loaded catalog is complete (pushed whole with `setAgentCatalog`). The Studio's is
+ * partial: only the capabilities it has needed, an agent or capability it does not hold being
+ * not loaded yet rather than missing (no error for it, nothing checked of its step).
+ */
+export function isAgentCatalogComplete(): boolean {
+	return wasmReady && agentCatalogComplete();
+}
+
+/** A whole catalog (tests, the mock server): the validator then knows every agent there is. */
 export async function setAgentCatalog(agents: WasmAgentInfo[]): Promise<InitAgentCatalogResult> {
 	await ensureWasmLoaded();
 	return parseJson<InitAgentCatalogResult>(initAgentCatalog(JSON.stringify(agents)));
@@ -190,32 +202,26 @@ export async function setAgentCatalog(agents: WasmAgentInfo[]): Promise<InitAgen
 
 export const initAgentCatalogWasm = setAgentCatalog;
 
-export async function initAgentCatalogFromApi(): Promise<InitAgentCatalogResult> {
+/**
+ * Merges agents, each with the capabilities to add (full schemas), into the loaded catalog,
+ * making a partial one when none is loaded. Takes `POST /capabilities/schemas`'s answer as is.
+ */
+export async function addAgentCapabilitiesToCatalog(
+	agents: WasmAgentInfo[] | { agents: WasmAgentInfo[] }
+): Promise<AddAgentCapabilitiesResult> {
 	await ensureWasmLoaded();
-	const agents = await core.agentCatalog();
-	return parseJson<InitAgentCatalogResult>(initAgentCatalog(JSON.stringify(agents)));
+	return parseJson<AddAgentCapabilitiesResult>(addAgentCapabilities(JSON.stringify(agents)));
 }
 
-export async function ensureAgentCatalogLoaded(): Promise<InitAgentCatalogResult> {
-	await ensureWasmLoaded();
-	if (agentCatalogLoaded()) {
-		const cached = parseJson<{ agents: WasmAgentInfo[] }>(getAgentsJson());
-		return { success: true, agentCount: cached.agents.length };
-	}
-	catalogPromise ??= initAgentCatalogFromApi()
-		.then((res) => {
-			if (!res.success) {
-				catalogPromise = null;
-			}
-			return res;
-		})
-		.catch((error: unknown) => {
-			catalogPromise = null;
-			throw error;
-		});
-	return catalogPromise;
+/** Whether the loaded catalog holds this capability's schema (false before the WASM loads). */
+export function hasCapabilitySchema(agentId: string, capabilityId: string): boolean {
+	if (!wasmReady || !agentCatalogLoaded()) return false;
+	return (
+		parseJson<WasmCapabilityInfo | null>(getCapabilitySchemaJson(agentId, capabilityId)) !== null
+	);
 }
 
+/** The agents the loaded catalog holds (in the Studio, only those it has needed so far). */
 export async function getAgentsFromWasm(): Promise<WasmAgentInfo[]> {
 	await ensureWasmLoaded();
 	return parseJson<{ agents: WasmAgentInfo[] }>(getAgentsJson()).agents;

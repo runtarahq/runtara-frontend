@@ -2,10 +2,9 @@
 // Fixture: ?fixture=acme|fresh (resets to it), else the saved state, else VITE_MOCK_FIXTURE, else acme.
 import { setupWorker } from 'msw/browser';
 import { liveClient } from '#lib/live/use-live.svelte.js';
-import { ensureWasmLoaded, isAgentCatalogLoaded, setAgentCatalog } from '#lib/studio/wasm.js';
+import { ensureWasmLoaded } from '#lib/studio/wasm.js';
 import { Engine } from './engine';
 import { handlers } from './handlers';
-import { AGENT_CATALOG_MOCK } from './repl';
 import { isFixture, loadBrowserDb, persistBrowser } from './runtime';
 import { createSimulator, type Simulator } from './simulator';
 
@@ -32,15 +31,11 @@ export async function startMocks(): Promise<void> {
 
 	const worker = setupWorker(...handlers(engine));
 	await worker.start({ onUnhandledFrame: 'bypass', quiet: true });
-	await ensureWasmLoaded()
-		.then(async () => {
-			if (!isAgentCatalogLoaded()) {
-				await setAgentCatalog(AGENT_CATALOG_MOCK);
-			}
-		})
-		.catch(() => {
-			/* ignore preload failure; callers retry lazily */
-		});
+	// The validator's agent catalog is not preloaded: the Studio loads the schemas it needs
+	// from the mock server, as it does from runtara-server.
+	await ensureWasmLoaded().catch(() => {
+		/* ignore preload failure; callers retry lazily */
+	});
 
 	window.__mock = Object.assign(createSimulator(engine), {
 		engine,

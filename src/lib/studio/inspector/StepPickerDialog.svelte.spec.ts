@@ -3,7 +3,16 @@ import '../studio-workspace.css';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
+import { core } from '#lib/api/client.js';
+import {
+	agentCapabilitiesPage,
+	capabilitySchemas,
+	findAgent,
+	searchCapabilities
+} from '../../../mocks/catalog';
+import { resetStudioCatalog } from '../catalog';
 import type { FlowGraphView, InsertAnchor, UiEdit, WasmAgentInfo } from '../types';
+import { PICKER_ACTIONS_PER_APP, PICKER_APPS_PAGE } from './picker-catalog';
 import StepPickerDialog from './StepPickerDialog.svelte';
 
 const ANCHOR: InsertAnchor = { kind: 'afterNode', afterNodeId: 'log-1' };
@@ -56,9 +65,59 @@ const AGENTS = [
 	}
 ] as unknown as WasmAgentInfo[];
 
+/** More apps than a page, one with more invoice actions than are shown at first. */
+const BIG_CATALOG = [
+	{
+		id: 'xero',
+		name: 'Xero',
+		description: 'Accounting',
+		hasSideEffects: true,
+		supportsConnections: true,
+		integrationIds: ['xero'],
+		capabilities: [
+			'create-invoice',
+			'get-invoice',
+			'list-invoices',
+			'void-invoice',
+			'email-invoice',
+			'update-invoice',
+			'pay-invoice'
+		].map((id) => cap(id, id))
+	},
+	...Array.from({ length: PICKER_APPS_PAGE + 5 }, (_, i) => ({
+		id: `app-${String(i).padStart(2, '0')}`,
+		name: `App${i}`,
+		description: 'Another app',
+		hasSideEffects: false,
+		supportsConnections: false,
+		integrationIds: [],
+		capabilities: [cap('ping', 'ping')]
+	}))
+] as unknown as WasmAgentInfo[];
+
 const DSL_NAMES = /\(wf\/|\(let\)|wf\/log|http\/http-request|defn|Pure binding|Checkpoint/;
 
-async function mountPicker(props: Record<string, unknown> = {}) {
+/** Answers the picker's catalog calls from `catalog`, as runtara-server would. */
+function serveCatalog(catalog: WasmAgentInfo[]) {
+	return {
+		search: vi
+			.spyOn(core, 'searchCapabilities')
+			.mockImplementation((q = {}) => Promise.resolve(searchCapabilities(catalog, q))),
+		more: vi.spyOn(core, 'agentCapabilities').mockImplementation((id, q = {}) => {
+			const agent = findAgent(catalog, id);
+			return agent
+				? Promise.resolve(agentCapabilitiesPage(agent, q))
+				: Promise.reject(new Error('no such agent'));
+		}),
+		schemas: vi
+			.spyOn(core, 'capabilitySchemas')
+			.mockImplementation((refs) => Promise.resolve(capabilitySchemas(catalog, refs)))
+	};
+}
+
+async function mountPicker(props: Record<string, unknown> = {}, catalog: WasmAgentInfo[] = AGENTS) {
+	resetStudioCatalog();
+	const served = serveCatalog(catalog);
 	const edits: UiEdit[] = [];
 	const onApplyEdit = vi.fn((edit: UiEdit) => {
 		edits.push(edit);
@@ -69,14 +128,20 @@ async function mountPicker(props: Record<string, unknown> = {}) {
 			open: true,
 			anchor: ANCHOR,
 			flowGraph: FLOW_GRAPH,
-			agents: AGENTS,
 			onApplyEdit,
 			...props
 		}
 	});
 	const dialog = page.getByRole('dialog', { name: 'Add step' });
 	await expect.element(dialog).toBeVisible();
-	return { screen, dialog, edits, onApplyEdit };
+	// The catalog's first answer is in.
+	await expect.poll(() => served.search.mock.calls.length).toBeGreaterThan(0);
+	await expect.poll(() => results().getAttribute('aria-busy')).toBe('false');
+	return { screen, dialog, edits, onApplyEdit, ...served };
+}
+
+function results(): HTMLElement {
+	return page.getByTestId('studio-step-picker-results').element() as HTMLElement;
 }
 
 function optionLabels(): string[] {
@@ -92,6 +157,7 @@ function groupNames(): string[] {
 }
 
 afterEach(() => {
+	vi.restoreAllMocks();
 	document.body.innerHTML = '';
 });
 
@@ -132,7 +198,7 @@ describe('StepPickerDialog', () => {
 		await expect.element(search).toHaveFocus();
 
 		await userEvent.type(search, 'wait');
-		expect(groupNames()).toEqual(['Waiting']);
+		await expect.poll(groupNames).toEqual(['Waiting']);
 		expect(optionLabels()).toEqual([
 			'Wait for a while',
 			'Wait for a signal',
@@ -141,11 +207,12 @@ describe('StepPickerDialog', () => {
 
 		await userEvent.clear(search);
 		await userEvent.type(search, 'channel');
-		expect(optionLabels()).toEqual(['S Send a message Slack']);
+		// Matched by the catalog's search, in the action's description.
+		await expect.poll(optionLabels).toEqual(['S Send a message Slack']);
 
 		await userEvent.clear(search);
 		await userEvent.type(search, 'loop');
-		expect(groupNames()).toEqual(['Paths']);
+		await expect.poll(groupNames).toEqual(['Paths']);
 		expect(optionLabels()).toEqual(['For each', 'Repeat']);
 
 		await userEvent.clear(search);
@@ -183,10 +250,12 @@ describe('StepPickerDialog', () => {
 	});
 
 	it('adds an app action at once, named in words but called by its id', async () => {
-		const { edits } = await mountPicker();
+		const { edits, schemas } = await mountPicker();
 		await userEvent.type(page.getByRole('combobox', { name: /Search steps/i }), 'send a message');
 		await userEvent.keyboard('{Enter}');
 		await expect.poll(() => edits.length).toBe(1);
+		// Its schema was loaded first, so the new step is checked and its panel shows its values.
+		expect(schemas).toHaveBeenCalledWith([{ agentId: 'slack', capabilityId: 'post-message' }]);
 		expect(edits[0]).toEqual({
 			op: 'insertAt',
 			anchor: ANCHOR,
@@ -299,5 +368,58 @@ describe('StepPickerDialog', () => {
 		await userEvent.click(dialog.getByRole('button', { name: 'Add step' }));
 		await expect.element(dialog.getByRole('alert')).toBeVisible();
 		expect(onApplyEdit).not.toHaveBeenCalled();
+	});
+	it('searches the catalog as the author types, once the typing pauses', async () => {
+		const { search } = await mountPicker();
+		expect(search).toHaveBeenCalledTimes(1);
+		expect(search.mock.calls[0][0]).toMatchObject({
+			limit: PICKER_APPS_PAGE,
+			perAgent: PICKER_ACTIONS_PER_APP
+		});
+		await userEvent.type(page.getByRole('combobox', { name: /Search steps/i }), 'request');
+		await expect.poll(() => search.mock.calls.at(-1)?.[0]?.q).toBe('request');
+		// One search for what was typed, not one per key.
+		expect(search).toHaveBeenCalledTimes(2);
+		await expect.poll(optionLabels).toEqual(['H Http request Http']);
+	});
+
+	it('groups actions by app, a few each, and lists more of one app on "More from"', async () => {
+		const { more } = await mountPicker({}, BIG_CATALOG);
+		// An action shows its app's initial, its words and the app.
+		const xero = () => optionLabels().filter((l) => /^X .* Xero$/.test(l));
+		await userEvent.type(page.getByRole('combobox', { name: /Search steps/i }), 'invoice');
+		await expect.poll(xero).toHaveLength(PICKER_ACTIONS_PER_APP);
+		const labels = optionLabels();
+		// An app's actions are together, its "More from" after them.
+		const at = labels.indexOf('More from Xero');
+		expect(labels.slice(at - PICKER_ACTIONS_PER_APP, at)).toEqual(xero());
+
+		await userEvent.click(page.getByRole('option', { name: 'More from Xero' }));
+		await expect.poll(xero).toHaveLength(7);
+		expect(more).toHaveBeenCalledWith('xero', expect.objectContaining({ q: 'invoice' }));
+		expect(optionLabels()).not.toContain('More from Xero');
+	});
+
+	it('loads the next page of apps when the list is scrolled to its end', async () => {
+		const { search } = await mountPicker({}, BIG_CATALOG);
+		const apps = () => new Set(optionLabels().map((l) => l.split(' ').at(-1))).size;
+		await expect.poll(() => optionLabels()).toContain('More apps');
+		const before = search.mock.calls.length;
+		const list = results();
+		list.scrollTop = list.scrollHeight;
+		list.dispatchEvent(new Event('scroll'));
+		await expect.poll(() => search.mock.calls.length).toBe(before + 1);
+		expect(search.mock.calls.at(-1)?.[0]?.cursor).toBeTruthy();
+		await expect.poll(() => optionLabels()).not.toContain('More apps');
+		expect(apps()).toBeGreaterThan(PICKER_APPS_PAGE);
+	});
+
+	it('says so when app actions cannot be loaded, and still offers its own steps', async () => {
+		vi.spyOn(core, 'searchCapabilities').mockRejectedValue(new Error('offline'));
+		await render(StepPickerDialog, {
+			props: { open: true, anchor: ANCHOR, flowGraph: FLOW_GRAPH, onApplyEdit: vi.fn() }
+		});
+		await expect.element(page.getByTestId('studio-step-picker-apps-failed')).toBeVisible();
+		expect(groupNames()).toEqual(['Paths', 'Waiting', 'Other']);
 	});
 });

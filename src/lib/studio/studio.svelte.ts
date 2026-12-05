@@ -18,12 +18,11 @@ import type {
 	Viewport
 } from './types';
 import { diffDraft, type DraftChange } from './draft-diff';
+import { loadCapabilities, missingCapabilities, workflowCapabilities } from './catalog';
 import {
 	applyLispUiEdit,
-	ensureAgentCatalogLoaded,
 	ensureWasmLoaded,
 	formatLispWorkflow,
-	isAgentCatalogLoaded,
 	isWasmLoaded,
 	normalizeLayoutSidecar,
 	projectLispFlowGraphSync,
@@ -70,6 +69,19 @@ export function defaultLispTemplate(name = 'Untitled Workflow'): string {
 (defn run [data]
   {:ok true})
 `;
+}
+
+/** The capabilities `source` uses, read from its graph (empty when it does not parse). */
+function capabilitiesOf(source: string) {
+	try {
+		const res = projectLispFlowGraphSync(source, null, {
+			includePureBindings: false,
+			includeHelpers: true
+		});
+		return res.success ? workflowCapabilities(res.flowGraph) : [];
+	} catch {
+		return [];
+	}
 }
 
 function errorMessage(err: unknown): string {
@@ -227,6 +239,7 @@ export class LispStudioState {
 
 		this.diagnostics = res.diagnostics;
 		if (res.success && res.flowGraph) {
+			this.loadMissingCapabilities(res.flowGraph, source);
 			const syncedFlowGraph =
 				this.layoutSidecar === sidecar
 					? res.flowGraph
@@ -249,6 +262,22 @@ export class LispStudioState {
 	}
 
 	/**
+	 * A step added or changed to use a capability the validator has not loaded: load its schema,
+	 * then validate again with it.
+	 */
+	private loadMissingCapabilities(graph: FlowGraphView, source: string): void {
+		const missing = missingCapabilities(workflowCapabilities(graph));
+		if (missing.length === 0) return;
+		void loadCapabilities(missing)
+			.then((added) => {
+				if (added && source === this.lispSource) {
+					void this.reproject(this.lispSource, this.layoutSidecar);
+				}
+			})
+			.catch(() => undefined);
+	}
+
+	/**
 	 * Load a workflow. `live`: show the version new runs get, not a newer draft (someone who
 	 * cannot edit sees, and test-runs, what is live).
 	 */
@@ -259,10 +288,6 @@ export class LispStudioState {
 		try {
 			await ensureWasmLoaded();
 			if (myFetchSeq !== this.fetchSeq) return;
-			if (!isAgentCatalogLoaded()) {
-				await ensureAgentCatalogLoaded().catch(() => undefined);
-				if (myFetchSeq !== this.fetchSeq) return;
-			}
 			[wf, stored] = await Promise.all([
 				core.workflowDetail(workflowId),
 				readStoredSource(workflowId)
@@ -293,6 +318,10 @@ export class LispStudioState {
 				? storedSource
 				: defaultLispTemplate(wf.name);
 		const sidecar = normalizeLayoutSidecar(stored?.layoutSidecarJson ?? wf.layoutSidecar);
+		// The schemas of the capabilities this workflow uses, in one request, before it is
+		// validated; nothing else of the agent catalog is loaded to open it.
+		await loadCapabilities(capabilitiesOf(source)).catch(() => false);
+		if (myFetchSeq !== this.fetchSeq) return;
 
 		this.loadSeq += 1;
 		this.sourceSeq += 1;

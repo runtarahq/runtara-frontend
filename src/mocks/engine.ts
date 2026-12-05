@@ -46,6 +46,11 @@ import type {
 	IssueStartRequest,
 	LayoutSidecar,
 	ListAgentsResponse,
+	AgentCapabilitiesPage,
+	AgentsPage,
+	CapabilityRef,
+	CapabilitySchemasResponse,
+	CapabilitySearchResponse,
 	Me,
 	Member,
 	MemberRole,
@@ -86,15 +91,24 @@ import type {
 	Workspace
 } from '#lib/api/types.js';
 import {
+	addAgentCapabilitiesToCatalog,
 	ensureWasmLoaded,
-	isAgentCatalogLoaded,
+	isAgentCatalogComplete,
 	normalizeLayoutSidecar,
 	projectLispFlowGraph,
 	projectLispFlowGraphSync,
-	setAgentCatalog,
 	validateLispWorkflow
 } from '#lib/studio/wasm.js';
 import { AGENT_CATALOG_MOCK, evaluateMockRepl } from './repl';
+import {
+	agentCapabilitiesPage,
+	CatalogQueryError,
+	capabilitySchemas,
+	findAgent,
+	listAgentsPage,
+	searchCapabilities,
+	type PageArgs as CatalogPageArgs
+} from './catalog';
 import { answerFromSchema, answerLabel, humanise } from '#lib/domain/decisions.js';
 import { compareRecent } from '#lib/domain/sections.js';
 import { runStatusLabel, spaceStatus, workflowStatus } from '#lib/domain/status.js';
@@ -2380,6 +2394,42 @@ export class Engine {
 		return found;
 	}
 
+	private catalogQuery<T>(fn: () => T): T {
+		try {
+			return fn();
+		} catch (e) {
+			if (e instanceof CatalogQueryError) throw new ApiFailure(400, 'invalid_query', e.message);
+			throw e;
+		}
+	}
+
+	/** `GET /agents?q=&limit=&cursor=`: a page of agent summaries. */
+	agentsPage(args: CatalogPageArgs): AgentsPage {
+		return this.catalogQuery(() => listAgentsPage(AGENT_CATALOG_MOCK, args));
+	}
+
+	/** `GET /agents/{id}/capabilities`: a page of one agent's capability summaries. */
+	agentCapabilities(agentId: string, args: CatalogPageArgs): AgentCapabilitiesPage {
+		const agent = findAgent(AGENT_CATALOG_MOCK, agentId);
+		if (!agent) throw new ApiFailure(404, 'not_found', `No such agent: ${agentId}`);
+		return this.catalogQuery(() => agentCapabilitiesPage(agent, args));
+	}
+
+	/** `GET /capabilities/search`: grouped by agent, best match first. */
+	searchCapabilities(
+		args: CatalogPageArgs & { perAgent?: number | null }
+	): CapabilitySearchResponse {
+		return this.catalogQuery(() => searchCapabilities(AGENT_CATALOG_MOCK, args));
+	}
+
+	/** `POST /capabilities/schemas`: the capabilities asked for, with their schemas. */
+	capabilitySchemas(refs: CapabilityRef[]): CapabilitySchemasResponse {
+		if (!Array.isArray(refs)) {
+			throw new ApiFailure(400, 'invalid_request', 'capabilities must be a list.');
+		}
+		return this.catalogQuery(() => capabilitySchemas(AGENT_CATALOG_MOCK, refs));
+	}
+
 	listWorkflowFolders(): {
 		folders: string[];
 		counts: Array<{ path: string; workflowCount: number }>;
@@ -2611,8 +2661,10 @@ export class Engine {
 		if (!w) throw new ApiFailure(404, 'not_found', 'No such workflow.');
 		if (w.lispSource) {
 			await ensureWasmLoaded();
-			if (!isAgentCatalogLoaded()) {
-				await setAgentCatalog(AGENT_CATALOG_MOCK);
+			// The page and the mock server share one validator: it is given every mock agent, as a
+			// partial catalog unless a whole one is loaded (so the Studio still loads what it needs).
+			if (!isAgentCatalogComplete()) {
+				await addAgentCapabilitiesToCatalog(AGENT_CATALOG_MOCK);
 			}
 			const val = await validateLispWorkflow(w.lispSource, w.layoutSidecar);
 			if (!val.valid) {

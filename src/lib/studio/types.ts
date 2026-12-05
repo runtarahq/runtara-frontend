@@ -954,3 +954,7 @@ export type ExtractLispWorkflowMetadataResult =
 
 export type InitAgentCatalogResult =
 	{ success: true; agentCount: number } | { success: false; error: string };
+
+export type AddAgentCapabilitiesResult =
+	| { success: true; agentCount: number; capabilityCount: number; complete: boolean }
+	| { success: false; error: string };

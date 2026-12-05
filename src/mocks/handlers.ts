@@ -3,6 +3,7 @@ import { http, HttpResponse, type HttpResponseResolver } from 'msw';
 import type {
 	AiTool,
 	AnswerManyRequest,
+	CapabilityRef,
 	CreateOrganisationRequest,
 	CreateWorkflowRequest,
 	ExecuteWorkflowPayload,
@@ -88,6 +89,15 @@ function listParams(url: URL): ListParams {
 		page: Number(q.get('page') ?? 0),
 		size: Number(q.get('size') ?? 50)
 	};
+}
+
+function pageArgs(q: URLSearchParams): {
+	q: string | null;
+	limit: number | null;
+	cursor: string | null;
+} {
+	const limit = q.get('limit');
+	return { q: q.get('q'), limit: limit === null ? null : Number(limit), cursor: q.get('cursor') };
 }
 
 async function body<T>(request: Request): Promise<T> {
@@ -295,9 +305,43 @@ export function handlers(engine: Engine) {
 		http.get(`${RT}/workflows/folders`, () =>
 			plainSafe(() => HttpResponse.json(engine.listWorkflowFolders()))
 		),
-		http.get(`${RT}/agents`, () => HttpResponse.json(engine.listAgents())),
+		// The agent catalog: without q, limit or cursor the full list (as before); with any, a page.
+		http.get(`${RT}/agents`, ({ request }) =>
+			plainSafe(() => {
+				const q = new URL(request.url).searchParams;
+				if (!q.has('q') && !q.has('limit') && !q.has('cursor')) {
+					return HttpResponse.json(engine.listAgents());
+				}
+				return HttpResponse.json(engine.agentsPage(pageArgs(q)));
+			})
+		),
+		http.get<{ name: string }>(`${RT}/agents/:name/capabilities`, ({ params, request }) =>
+			plainSafe(() =>
+				HttpResponse.json(
+					engine.agentCapabilities(String(params.name), pageArgs(new URL(request.url).searchParams))
+				)
+			)
+		),
 		http.get<{ name: string }>(`${RT}/agents/:name`, ({ params }) =>
 			plainSafe(() => HttpResponse.json(engine.getAgent(String(params.name))))
+		),
+		http.get(`${RT}/capabilities/search`, ({ request }) =>
+			plainSafe(() => {
+				const q = new URL(request.url).searchParams;
+				const perAgent = q.get('per_agent');
+				return HttpResponse.json(
+					engine.searchCapabilities({
+						...pageArgs(q),
+						perAgent: perAgent === null ? null : Number(perAgent)
+					})
+				);
+			})
+		),
+		http.post(`${RT}/capabilities/schemas`, ({ request }) =>
+			plainSafe(async () => {
+				const req = await body<{ capabilities?: CapabilityRef[] }>(request);
+				return HttpResponse.json(engine.capabilitySchemas(req.capabilities ?? []));
+			})
 		),
 		http.get(
 			`${RT}/connections`,

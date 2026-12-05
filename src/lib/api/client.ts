@@ -341,6 +341,18 @@ const get = <D>(path: string, query?: Query) => request<D>('GET', path, { query 
 const post = <D>(path: string, body?: unknown) => request<D>('POST', path, { body: body ?? {} });
 const enc = (v: string) => encodeURIComponent(v);
 
+/** A catalog query without its empty parts (an absent `q` and a null cursor are not sent). */
+function catalogQuery(
+	query: T.CatalogPageQuery,
+	extra: Record<string, string | number> = {}
+): Record<string, string | number> {
+	const out: Record<string, string | number> = { ...extra };
+	if (query.q?.trim()) out.q = query.q.trim();
+	if (query.limit !== undefined) out.limit = query.limit;
+	if (query.cursor) out.cursor = query.cursor;
+	return out;
+}
+
 const RT = '/api/runtime';
 const OB = '/api/onboarding';
 
@@ -499,17 +511,30 @@ export const core = {
 	agents: () => callGeneratedPlain<T.ListAgentsResponse>(runtimeApi.api.listAgentsHandler()),
 	agent: (name: string) =>
 		callGeneratedPlain<T.AgentInfo>(runtimeApi.api.getAgentHandler(enc(name))),
-	agentCatalog: async (): Promise<T.AgentInfo[]> => {
-		const { agents } = await core.agents();
-		const settled = await Promise.allSettled(agents.map((a) => core.agent(a.id || a.name)));
-		const catalog: T.AgentInfo[] = [];
-		for (const res of settled) {
-			if (res.status === 'fulfilled') {
-				catalog.push(res.value);
-			}
-		}
-		return catalog;
-	},
+	// The agent catalog as summaries, paged and searched; schemas only for the capabilities asked
+	// for (runtara-cloud docs/agent-catalog-api.md, A1–A3). The Studio never loads all of it.
+	/** A page of agent summaries (`GET /agents?q=&limit=&cursor=`), best match first. */
+	agentsPage: (query: T.CatalogPageQuery = {}) =>
+		callGeneratedPlain<T.AgentsPage>(
+			runtimeApi.api.listAgentsHandler(catalogQuery(query, { limit: query.limit ?? 50 }))
+		),
+	/** A page of one agent's capability summaries; a search group's cursor continues here. */
+	agentCapabilities: (agentId: string, query: T.CatalogPageQuery = {}) =>
+		callGeneratedPlain<T.AgentCapabilitiesPage>(
+			runtimeApi.api.listAgentCapabilitiesHandler(enc(agentId), catalogQuery(query))
+		),
+	/** One search across every agent, grouped by agent, a few capabilities each. */
+	searchCapabilities: (query: T.CapabilitySearchQuery = {}) =>
+		callGeneratedPlain<T.CapabilitySearchResponse>(
+			runtimeApi.api.searchCapabilitiesHandler(
+				catalogQuery(query, query.perAgent !== undefined ? { per_agent: query.perAgent } : {})
+			)
+		),
+	/** The full schemas of the capabilities asked for (at most 100), under their agents. */
+	capabilitySchemas: (capabilities: T.CapabilityRef[]) =>
+		callGeneratedPlain<T.CapabilitySchemasResponse>(
+			runtimeApi.api.capabilitySchemasHandler({ capabilities })
+		),
 	workflowDetail: (id: string) =>
 		callGeneratedEnvelope<T.WorkflowDetail>(runtimeApi.api.getWorkflowHandler(enc(id))).then(
 			(r) => r.data

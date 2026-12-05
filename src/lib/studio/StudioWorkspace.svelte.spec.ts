@@ -3,6 +3,12 @@ import { EditorView } from '@codemirror/view';
 import { page, userEvent } from 'vitest/browser';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
+import {
+	agentCapabilitiesPage,
+	findAgent,
+	listAgentsPage,
+	searchCapabilities
+} from '../../mocks/catalog';
 import { evaluateOnMockEngine } from '../../mocks/evaluate-spy';
 import { ApiRequestError, core } from '#lib/api/client.js';
 import type { Page, ReplEvalRequest, RunDetail, RunStep, RunSummary } from '#lib/api/types.js';
@@ -123,7 +129,6 @@ async function mountWorkspace(
 	store.publishedVersion = 1;
 	const screen = await render(StudioWorkspace, {
 		store,
-		agents: TEST_AGENTS,
 		readonly: opts?.readonly ?? false,
 		...(opts?.viewMode ? { initialViewMode: opts.viewMode } : {})
 	});
@@ -220,6 +225,19 @@ describe('StudioWorkspace.svelte (Chromium browser)', () => {
 		// The workspace is laid out at 1280×820; give it a viewport that size so the panel, the
 		// code pane and popovers placed next to the canvas "+" are on screen.
 		await page.viewport(1280, 900);
+		// The agent catalog's summaries, from the test agents, as the server answers them.
+		vi.spyOn(core, 'searchCapabilities').mockImplementation((q = {}) =>
+			Promise.resolve(searchCapabilities(TEST_AGENTS, q))
+		);
+		vi.spyOn(core, 'agentsPage').mockImplementation((q = {}) =>
+			Promise.resolve(listAgentsPage(TEST_AGENTS, q))
+		);
+		vi.spyOn(core, 'agentCapabilities').mockImplementation((id, q = {}) => {
+			const agent = findAgent(TEST_AGENTS, id);
+			return agent
+				? Promise.resolve(agentCapabilitiesPage(agent, q))
+				: Promise.reject(new Error('no such agent'));
+		});
 		// The draft saves itself (and on unmount); keep those writes off the network.
 		vi.spyOn(core, 'saveWorkflowSource').mockResolvedValue({
 			version: 2,
@@ -992,7 +1010,6 @@ describe('StudioWorkspace.svelte (Chromium browser)', () => {
 
 		const screen = await render(StudioWorkspace, {
 			store,
-			agents: TEST_AGENTS,
 			runId: 'run_ws_1',
 			onExitRun
 		});
@@ -1055,7 +1072,6 @@ describe('StudioWorkspace.svelte (Chromium browser)', () => {
 		);
 		const missingScreen = await render(StudioWorkspace, {
 			store,
-			agents: TEST_AGENTS,
 			runId: 'run_missing_999'
 		});
 		await expect.element(missingScreen.getByTestId('studio-canvas')).toBeVisible();
