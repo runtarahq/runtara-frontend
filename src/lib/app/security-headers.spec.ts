@@ -96,7 +96,8 @@ describe('static/_headers', () => {
 	// removes the framing headers of the rule for every path before its own.
 	const rules = new Map<string, string[]>();
 	let current = '';
-	for (const line of readFileSync(path.join(process.cwd(), 'static/_headers'), 'utf8').split('\n')) {
+	const headers = readFileSync(path.join(process.cwd(), 'static/_headers'), 'utf8');
+	for (const line of headers.split('\n')) {
 		if (!line.trim() || line.startsWith('#')) continue;
 		if (!line.startsWith(' ')) rules.set((current = line.trim()), []);
 		else rules.get(current)?.push(line.trim());
@@ -105,7 +106,9 @@ describe('static/_headers', () => {
 	it('lets the console frame silent-callback.html, and nothing frame anything else', () => {
 		const all = rules.get('/*') ?? [];
 		expect(all).toContain('X-Frame-Options: DENY');
-		expect(all.find((h) => h.startsWith('Content-Security-Policy:'))).toContain("frame-ancestors 'none'");
+		expect(all.find((h) => h.startsWith('Content-Security-Policy:'))).toContain(
+			"frame-ancestors 'none'"
+		);
 
 		const callback = rules.get('/silent-callback.html') ?? [];
 		expect(callback.slice(0, 2)).toEqual(['! Content-Security-Policy', '! X-Frame-Options']);
