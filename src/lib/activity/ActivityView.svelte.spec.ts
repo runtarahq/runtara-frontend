@@ -811,9 +811,21 @@ describe('ActivityView (M2)', () => {
 			minute: '2-digit',
 			timeZone: 'Europe/Berlin'
 		}).format(new Date(holderStart));
+		// Five minutes ago is yesterday just after midnight, when the line names its day too.
+		const berlinDay = (at: Date) =>
+			new Intl.DateTimeFormat('en-GB', { dateStyle: 'short', timeZone: 'Europe/Berlin' }).format(
+				at
+			);
+		const day = new Intl.DateTimeFormat('en-GB', {
+			day: 'numeric',
+			month: 'short',
+			timeZone: 'Europe/Berlin'
+		}).format(new Date(holderStart));
+		const when =
+			berlinDay(new Date(holderStart)) === berlinDay(new Date()) ? time : `${day} ${time}`;
 		await expect
 			.poll(() => waitRow.querySelector('[data-testid="waiting-line"]')?.textContent?.trim())
-			.toBe(`Behind the ${time} run · 1st in line`);
+			.toBe(`Behind the ${when} run · 1st in line`);
 		expect(waitRow.textContent).not.toContain('run_holder');
 
 		// Failed leaves turned-away runs out; Turned away shows only them, asking the server for all.
