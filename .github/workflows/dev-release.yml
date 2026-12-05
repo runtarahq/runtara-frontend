@@ -1,15 +1,17 @@
 name: Dev Release
 
-# The rolling development snapshot: every push to main (or the "Run workflow" button, on any
-# branch) rebuilds the console against runtara's rolling dev validator
-# (runtarahq/runtara's `dev` pre-release, runtara-validation-wasm-dev.tgz) and replaces:
-#   - the `dev` pre-release: runtara-frontend-dev.tar.gz (the contents of dist/) and its .sha256,
-#     with the `dev` tag moved to the commit it was built from;
-#   - the image ghcr.io/runtarahq/runtara-frontend:dev (RUNTARA_CONSOLE_TAG=dev in runtara's
-#     docker-compose.yml).
-# The bundle reports its version as <package.json version>-dev.<commit12>, as every runtara
-# repository names its dev builds; package.json's is the last shared release. Tagged releases
-# (release.yml) still build against the validator package-lock.json pins.
+# Every push to main (or the "Run workflow" button, on any branch) is built once, against
+# runtara's rolling dev validator (runtarahq/runtara's `dev` pre-release,
+# runtara-validation-wasm-dev.tgz), and published:
+#   - on the `dev` pre-release, under its commit (runtara-frontend-<commit12>.tar.gz, the
+#     contents of dist/, and its .sha256: the newest 10 commits and every one of the last 7
+#     days) and under the `dev` name that follows main (runtara-frontend-dev.tar.gz), the `dev`
+#     tag moved to it;
+#   - as the image ghcr.io/runtarahq/runtara-frontend:<commit12> and :dev (RUNTARA_CONSOLE_TAG=dev
+#     in runtara's docker-compose.yml), attested.
+# A release is such a build promoted unchanged, by runtara-cloud's Promote workflow: the commit
+# tagged vX.Y.Z, the files published as the release's, the image tagged :X.Y.Z. A build reports
+# its version as build-<commit12>; a deployment gives the release's (RUNTARA_UI_VERSION).
 
 on:
   push:
@@ -38,6 +40,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
+      commit: ${{ steps.version.outputs.commit }}
     steps:
       - uses: actions/checkout@v4
 
@@ -49,8 +52,8 @@ jobs:
       - name: Version
         id: version
         run: |
-          base="$(node -p "require('./package.json').version")"
-          echo "version=${base}-dev.${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+          echo "version=build-${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+          echo "commit=${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
 
       - run: npm ci --no-audit --no-fund
 
@@ -83,11 +86,20 @@ jobs:
         run: npm run build
 
       - name: Package dist/
+        env:
+          COMMIT: ${{ steps.version.outputs.commit }}
         run: |
           mkdir -p release
           tar -czf release/runtara-frontend-dev.tar.gz -C dist .
-          (cd release && sha256sum runtara-frontend-dev.tar.gz > runtara-frontend-dev.tar.gz.sha256)
+          cp release/runtara-frontend-dev.tar.gz "release/runtara-frontend-${COMMIT}.tar.gz"
+          (cd release && for f in runtara-frontend-*.tar.gz; do sha256sum "$f" > "$f.sha256"; done)
           cat release/*.sha256
+
+      # Signed by this workflow's identity: what a release promotes is checked to be
+      # what was built here.
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: release/runtara-frontend-${{ steps.version.outputs.commit }}.tar.gz
 
       # The image job builds with these same validator bytes.
       - uses: actions/upload-artifact@v4
@@ -96,23 +108,45 @@ jobs:
           path: ${{ env.VALIDATION_WASM }}
           retention-days: 1
 
-      - name: Replace the dev release
+      # Updated in place: the build beside the earlier ones, the `dev` name replaced, and the
+      # tag moved to this commit once its files are there. Builds beyond the newest 10 commits
+      # and older than 7 days (at most 100 kept) are removed: a release promotes a build dev
+      # ran, which is younger.
+      - name: Publish on the rolling dev pre-release
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
           WASM_VERSION: ${{ steps.validator.outputs.version }}
           WASM_SHA: ${{ steps.validator.outputs.sha }}
           RUNTARA_COMMIT: ${{ steps.validator.outputs.commit }}
+          REPO: ${{ github.repository }}
         run: |
           notes="$(printf '%s\n' \
-              "Rolling development snapshot ${VERSION}, built from ${GITHUB_REF_NAME} at ${GITHUB_SHA}." \
+              "Builds of main, each under its commit (runtara-frontend-COMMIT.tar.gz, the newest 10 and every one of the last 7 days), and the newest under the dev name and as the image :dev. Newest: ${VERSION}, built from ${GITHUB_REF_NAME} at ${GITHUB_SHA}." \
               "" \
               "Built against runtara's dev validator runtara-validation-wasm ${WASM_VERSION} (sha256 ${WASM_SHA}), runtara ${RUNTARA_COMMIT}." \
               "" \
-              "Image: ghcr.io/${GITHUB_REPOSITORY}:dev. Replaced on every push to main; not for production.")"
-          gh release delete dev --cleanup-tag --yes 2>/dev/null || true
-          gh release create dev --prerelease --latest=false --target "$GITHUB_SHA" \
-              --title "Development Snapshot (dev)" --notes "$notes" release/*
+              "A release is one of these builds, promoted unchanged.")"
+          if gh release view dev >/dev/null 2>&1; then
+              gh release upload dev --clobber release/*
+              gh api -X PATCH "repos/${REPO}/git/refs/tags/dev" -f sha="${GITHUB_SHA}" -F force=true >/dev/null
+              gh release edit dev --prerelease --latest=false --title "Builds of main (dev)" --notes "$notes"
+          else
+              gh release create dev --prerelease --latest=false --target "$GITHUB_SHA" \
+                  --title "Builds of main (dev)" --notes "$notes" release/*
+          fi
+          id=$(gh api "repos/${REPO}/releases/tags/dev" --jq .id)
+          gh api --paginate "repos/${REPO}/releases/${id}/assets?per_page=100" --jq '.[] | [.id, .name, .created_at] | @tsv' > assets.tsv
+          cutoff=$(date -u -d '7 days ago' +%Y-%m-%dT%H:%M:%SZ)
+          keep=$(sed -nE 's/^[0-9]+\truntara-frontend-([0-9a-f]{12})\.[^\t]*\t(.*)$/\2 \1/p' assets.tsv \
+              | sort -r | awk -v cutoff="${cutoff}" '!seen[$2]++ { n++; if (n <= 10 || ($1 >= cutoff && n <= 100)) print $2 }')
+          while IFS=$'\t' read -r asset name _; do
+              commit=$(sed -nE 's/^runtara-frontend-([0-9a-f]{12})\..*$/\1/p' <<< "${name}")
+              [ -n "${commit}" ] || continue
+              grep -qx "${commit}" <<< "${keep}" && continue
+              echo "removing ${name}"
+              gh api -X DELETE "repos/${REPO}/releases/assets/${asset}"
+          done < assets.tsv
 
   image:
     name: Publish dev image
@@ -142,7 +176,9 @@ jobs:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: ghcr.io/${{ github.repository }}:dev
+          tags: |
+            ghcr.io/${{ github.repository }}:dev
+            ghcr.io/${{ github.repository }}:${{ needs.release.outputs.commit }}
           build-args: |
             VERSION=${{ needs.release.outputs.version }}
             COMMIT=${{ github.sha }}

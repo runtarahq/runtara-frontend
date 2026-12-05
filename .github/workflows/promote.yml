@@ -1,11 +1,12 @@
 name: Promote
 
-# A tagged release is published as a pre-release (release.yml). Publishing it,
+# A release is a build of main, promoted unchanged as a pre-release by runtara-cloud's
+# Promote workflow (its image tagged :X.Y.Z). Publishing it,
 # once the console and runtara of that version have been checked together,
 # makes it the latest release, and this moves ghcr.io/runtarahq/runtara-frontend:latest
-# to its image. By hand: `gh release edit vX.Y.Z --prerelease=false --latest`, or
-# Runtara Cloud's scripts/release-upstream.sh, which publishes runtara, the
-# console, the compiler and fenders of one version together. The button below
+# to its image. By hand: `gh release edit vX.Y.Z --prerelease=false --latest`; Runtara
+# Cloud's Promote workflow publishes runtara, the console and fenders of one version
+# together. The button below
 # moves :latest to an image without touching the release.
 
 on:
