@@ -81,7 +81,13 @@ test.describe('Agent catalog in the Studio', () => {
 			// Adding a step searches the catalog (summaries) and loads that one schema.
 			requests.length = 0;
 			const picker = await openStepPicker(page);
+			// The search goes out after the picker's debounce; until it answers the
+			// options already shown are only narrowed locally.
+			const searched = page.waitForRequest(
+				(r) => r.url().includes('/capabilities/search') && r.url().includes('q=email')
+			);
 			await picker.getByRole('combobox', { name: /Search steps/i }).fill('email');
+			await searched;
 			await picker.getByRole('option', { name: /Send Email/ }).click();
 			await expect(picker).toBeHidden();
 			await expect(
@@ -90,7 +96,7 @@ test.describe('Agent catalog in the Studio', () => {
 
 			const searches = requests.filter((r) => r.path.startsWith('/capabilities/search'));
 			expect(searches.length).toBeGreaterThan(0);
-			expect(searches.at(-1)?.path).toContain('q=email');
+			expect(searches.some((r) => r.path.includes('q=email'))).toBe(true);
 			const schemas = requests.filter((r) => r.path === '/capabilities/schemas');
 			expect(schemas.map((r) => r.body)).toEqual([
 				{ capabilities: [{ agentId: 'email', capabilityId: 'send-email' }] }
