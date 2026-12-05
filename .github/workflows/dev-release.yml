@@ -7,7 +7,8 @@ name: Dev Release
 #     with the `dev` tag moved to the commit it was built from;
 #   - the image ghcr.io/runtarahq/runtara-frontend:dev (RUNTARA_CONSOLE_TAG=dev in runtara's
 #     docker-compose.yml).
-# The bundle reports its version as <package.json version>-dev-<run number>. Tagged releases
+# The bundle reports its version as <package.json version>-dev.<commit12>, as every runtara
+# repository names its dev builds; package.json's is the last shared release. Tagged releases
 # (release.yml) still build against the validator package-lock.json pins.
 
 on:
@@ -46,7 +47,7 @@ jobs:
         id: version
         run: |
           base="$(node -p "require('./package.json').version")"
-          echo "version=${base}-dev-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          echo "version=${base}-dev.${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
 
       - run: npm ci --no-audit --no-fund
 

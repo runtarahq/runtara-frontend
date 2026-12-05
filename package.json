@@ -2,7 +2,7 @@
 	"name": "runtara-frontend",
 	"description": "The Runtara console",
 	"private": true,
-	"version": "12.0.0",
+	"version": "14.0.4",
 	"license": "AGPL-3.0-or-later",
 	"author": "Runtara",
 	"repository": {

@@ -103,6 +103,9 @@ describe('console and server versions (13, 0.7)', () => {
 	});
 	it('say nothing for rolling dev builds, on either side', () => {
 		expect(isCompatibleServer('12.0.0-dev-57', '14.0.4-dev')).toBeNull();
+		// Dev builds as every runtara repository names them: X.Y.Z-dev.<commit12>.
+		expect(isCompatibleServer('14.0.4-dev.0a1b2c3d4e5f', '14.0.4')).toBeNull();
+		expect(isCompatibleServer('14.0.4', '14.1.0-dev.9f8e7d6c5b4a')).toBeNull();
 		expect(isCompatibleServer('14.1.0-dev.3+5a5bb22a788d', '14.0.4')).toBeNull();
 		expect(isCompatibleServer('14.0.4', '14.0.4-dev')).toBeNull();
 		expect(isCompatibleServer('14.0.4', 'dev-14.0.4')).toBeNull();
