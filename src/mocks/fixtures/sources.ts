@@ -317,11 +317,11 @@ const HAND_WRITTEN: Record<string, Author> = {
 		// calls inside it.
 		const [read, order, record, tell, update] = wf.steps;
 		const steps: StepDef[] = [
-			{ ...read, stepId: 'step_1' },
-			{ ...order, stepId: 'step_3' },
-			{ ...record, stepId: 'step_4' },
-			{ ...tell, stepId: 'step_5' },
-			{ ...update, stepId: 'step_6' }
+			{ ...read, stepId: 'step-1' },
+			{ ...order, stepId: 'step-3' },
+			{ ...record, stepId: 'step-4' },
+			{ ...tell, stepId: 'step-5' },
+			{ ...update, stepId: 'step-6' }
 		];
 		const source = `(ns ${nsOf(wf)}
   (:require [runtara.core :as wf]
@@ -340,7 +340,7 @@ const HAND_WRITTEN: Record<string, Author> = {
 (defn run [data]
   (let [stock (tables/query-rows {:table "Inventory"
                                   :where {:warehouse (:warehouse data)}}
-                                 {:id "step_1" :name "Read stock levels"})
+                                 {:id "step-1" :name "Read stock levels"})
         low (filter (fn [row] (< (:qty row) (:reorderPoint row))) (:rows stock))
         find-items-below-threshold
         (if (pos? (count low))
@@ -350,7 +350,7 @@ const HAND_WRITTEN: Record<string, Author> = {
                                           :body {:supplier "Lumen Supply"
                                                  :warehouse (:warehouse data)
                                                  :items low}}
-                                         {:id "step_3"
+                                         {:id "step-3"
                                           :name "Order from supplier"
                                           :connection "${order.connectionId}"
                                           :max-retries 3
@@ -360,15 +360,15 @@ const HAND_WRITTEN: Record<string, Author> = {
                                        :row {:order_number (:order_number (:body order))
                                              :supplier "Lumen Supply"
                                              :items (count low)}}
-                                      {:id "step_4" :name "Record the order"})
+                                      {:id "step-4" :name "Record the order"})
                 _ (slack/post-message {:channel "#warehouse"
                                        :text (str "Ordered stock for " (:sku (first low)))}
-                                      {:id "step_5" :name "Tell the warehouse" :connection "c_slack"})
+                                      {:id "step-5" :name "Tell the warehouse" :connection "c_slack"})
                 _ (tables/update-rows {:table "Inventory"
                                        :where {:sku (mapv :sku low)}
                                        :set {:on_order true
                                              :buffer_days (:min_buffer_days data)}}
-                                      {:id "step_6" :name "Update the forecast"})]
+                                      {:id "step-6" :name "Update the forecast"})]
             {:purchase_order (:id po) :updated true})
           {:purchase_order nil :updated false})]
     find-items-below-threshold))
@@ -379,18 +379,18 @@ const HAND_WRITTEN: Record<string, Author> = {
 	'Split shipments when stock is short': (wf, db) => {
 		const steps: StepDef[] = [
 			{
-				stepId: 'step_1',
+				stepId: 'step-1',
 				name: 'Read open shipment',
 				type: 'Table',
 				kindLabel: 'Table · Shipments',
 				tableId: tableIdByName(db, 'Shipments')
 			},
-			waitStep('step_ask_split'),
-			slackStep('step_notify_warehouse', 'Post in #fulfilment'),
-			logStep('step_route', 'Log the answer'),
+			waitStep('step-ask-split'),
+			slackStep('step-notify-warehouse', 'Post in #fulfilment'),
+			logStep('step-route', 'Log the answer'),
 			switchStep('route-by-answer'),
-			httpStep('step_dhl_split', 'Create split DHL label', 'c_dhl', db),
-			gmailStep('step_email_wait', 'Email customer about Friday')
+			httpStep('step-dhl-split', 'Create split DHL label', 'c_dhl', db),
+			gmailStep('step-email-wait', 'Email customer about Friday')
 		];
 		const source = `(ns ${nsOf(wf)}
   (:require [runtara.core :as wf]
@@ -411,7 +411,7 @@ const HAND_WRITTEN: Record<string, Author> = {
 
 (defn run [data]
   (let [shipment (tables/query-rows {:table "Shipments" :where {:order_id (:order_id data)}}
-                                    {:id "step_1" :name "Read open shipment"})
+                                    {:id "step-1" :name "Read open shipment"})
         answer (wf/wait-for-signal
                  {:timeout-ms ${21 * HOUR}
                   :action {:key "ask_split"
@@ -424,29 +424,29 @@ const HAND_WRITTEN: Record<string, Author> = {
                                                :required true
                                                :label "Ship order in two parts?"
                                                :enum ["split" "wait"]}}}
-                 {:id "step_ask_split"
+                 {:id "step-ask-split"
                   :name "Ask a person"
                   :on-wait (fn [signal]
                              (slack/post-message {:channel "#fulfilment"
                                                   :text "Waiting on split decision"}
-                                                 {:id "step_notify_warehouse"
+                                                 {:id "step-notify-warehouse"
                                                   :name "Post in #fulfilment"
                                                   :connection "c_slack"}))})
         _ (wf/log :info (str "Order " (:order_id data) ": " (:decision answer))
-                  {:id "step_route" :name "Log the answer"})
+                  {:id "step-route" :name "Log the answer"})
         route-by-answer
         (case (:decision answer)
           "split" (http/http-request {:method "POST"
                                       :url "https://api-eu.dhl.com/parcel/de/shipping/v2/orders"
                                       :body {:order (:order_id data)
                                              :parcels [(:in_stock data) (:back_friday data)]}}
-                                     {:id "step_dhl_split"
+                                     {:id "step-dhl-split"
                                       :name "Create split DHL label"
                                       :connection "c_dhl"})
           "wait" (email/send-email {:to (:email (first (:rows shipment)))
                                     :subject (str "Your order " (:order_id data) " ships on Friday")
                                     :body "Everything in your order ships together on Friday."}
-                                   {:id "step_email_wait"
+                                   {:id "step-email-wait"
                                     :name "Email customer about Friday"
                                     :connection "c_gmail"})
           nil)]
@@ -458,17 +458,17 @@ const HAND_WRITTEN: Record<string, Author> = {
 	'Pay approved vendor bills': (wf, db) => {
 		const steps: StepDef[] = [
 			{
-				stepId: 'step_1',
+				stepId: 'step-1',
 				name: 'Match bill to purchase order',
 				type: 'Table',
 				kindLabel: 'Table · Vendor bills',
 				tableId: tableIdByName(db, 'Vendor bills')
 			},
-			waitStep('step_ask_pay_bill'),
-			logStep('step_route', 'Log the answer'),
+			waitStep('step-ask-pay-bill'),
+			logStep('step-route', 'Log the answer'),
 			switchStep('route-by-answer'),
-			httpStep('step_bank_pay', 'Schedule Commerzbank transfer', 'c_bank', db),
-			gmailStep('step_email_hold', 'Ask vendor for PO number')
+			httpStep('step-bank-pay', 'Schedule Commerzbank transfer', 'c_bank', db),
+			gmailStep('step-email-hold', 'Ask vendor for PO number')
 			// `fail` raises its error, which the run reports: it is no step of its own.
 		];
 		const source = `(ns ${nsOf(wf)}
@@ -489,7 +489,7 @@ const HAND_WRITTEN: Record<string, Author> = {
 
 (defn run [data]
   (let [matched (tables/query-rows {:table "Vendor bills" :where {:bill (:bill data)}}
-                                   {:id "step_1" :name "Match bill to purchase order"})
+                                   {:id "step-1" :name "Match bill to purchase order"})
         answer (wf/wait-for-signal
                  {:timeout-ms ${48 * HOUR}
                   :action {:key "ask_pay_bill"
@@ -502,10 +502,10 @@ const HAND_WRITTEN: Record<string, Author> = {
                                                :required true
                                                :label "Pay the bill?"
                                                :enum ["pay" "hold" "reject"]}}}
-                 {:id "step_ask_pay_bill"
+                 {:id "step-ask-pay-bill"
                   :name "Ask a person"})
         _ (wf/log :info (str "Bill " (:bill data) ": " (:decision answer))
-                  {:id "step_route" :name "Log the answer"})
+                  {:id "step-route" :name "Log the answer"})
         route-by-answer
         (case (:decision answer)
           "pay" (http/http-request {:method "POST"
@@ -513,19 +513,19 @@ const HAND_WRITTEN: Record<string, Author> = {
                                     :body {:creditor (:supplier data)
                                            :amount (:amount data)
                                            :reference (:bill data)}}
-                                   {:id "step_bank_pay"
+                                   {:id "step-bank-pay"
                                     :name "Schedule Commerzbank transfer"
                                     :connection "c_bank"})
           "hold" (email/send-email {:to "billing@nordlicht-leuchten.de"
                                     :subject (str "Purchase order for bill " (:bill data) "?")
                                     :body "We could not match your bill to a purchase order. Which order is it for?"}
-                                   {:id "step_email_hold"
+                                   {:id "step-email-hold"
                                     :name "Ask vendor for PO number"
                                     :connection "c_gmail"})
           "reject" (fail {:category :permanent
                           :code "BUDGET_REJECTED"
                           :message "Bill was rejected during approval."
-                          :id "step_err_reject"
+                          :id "step-err-reject"
                           :name "Reject unapproved bill"})
           nil)]
     {:bill (:bill data) :matched (count (:rows matched)) :result route-by-answer}))
@@ -537,22 +537,22 @@ const HAND_WRITTEN: Record<string, Author> = {
 		const target = db.workflows.find((x) => x.id === wf.calls);
 		const steps: StepDef[] = [
 			{
-				stepId: 'step_1',
+				stepId: 'step-1',
 				name: 'Look up return',
 				type: 'Table',
 				kindLabel: 'Table · Returns',
 				tableId: tableIdByName(db, 'Returns')
 			},
-			waitStep('step_ask_refund'),
-			logStep('step_route', 'Log the answer'),
+			waitStep('step-ask-refund'),
+			logStep('step-route', 'Log the answer'),
 			switchStep('route-by-answer'),
 			{
-				stepId: 'step_issue_refunds',
+				stepId: 'step-issue-refunds',
 				name: target?.name ?? 'Issue refunds',
 				type: 'Workflow',
 				kindLabel: 'Workflow'
 			},
-			httpStep('step_dhl_replace', 'Ship replacement lamp', 'c_dhl', db)
+			httpStep('step-dhl-replace', 'Ship replacement lamp', 'c_dhl', db)
 		];
 		const source = `(ns ${nsOf(wf)}
   (:require [runtara.core :as wf]
@@ -572,7 +572,7 @@ const HAND_WRITTEN: Record<string, Author> = {
 
 (defn run [data]
   (let [returned (tables/query-rows {:table "Returns" :where {:order_id (:order_id data)}}
-                                    {:id "step_1" :name "Look up return"})
+                                    {:id "step-1" :name "Look up return"})
         answer (wf/wait-for-signal
                  {:timeout-ms ${20 * HOUR}
                   :action {:key "ask_refund"
@@ -584,20 +584,20 @@ const HAND_WRITTEN: Record<string, Author> = {
                                                :required true
                                                :label "Refund or replace?"
                                                :enum ["refund" "replace"]}}}
-                 {:id "step_ask_refund"
+                 {:id "step-ask-refund"
                   :name "Ask a person"})
         _ (wf/log :info (str "Return " (:order_id data) ": " (:decision answer))
-                  {:id "step_route" :name "Log the answer"})
+                  {:id "step-route" :name "Log the answer"})
         route-by-answer
         (case (:decision answer)
           "refund" (issue-refunds/run {:order_id (:order_id data)
                                        :amount (:refund data)
                                        :reason (:reason (first (:rows returned)))}
-                                      {:id "step_issue_refunds" :name ${str(target?.name ?? 'Issue refunds')}})
+                                      {:id "step-issue-refunds" :name ${str(target?.name ?? 'Issue refunds')}})
           "replace" (http/http-request {:method "POST"
                                         :url "https://api-eu.dhl.com/parcel/de/shipping/v2/orders"
                                         :body {:order (:order_id data) :item (:item data)}}
-                                       {:id "step_dhl_replace"
+                                       {:id "step-dhl-replace"
                                         :name "Ship replacement lamp"
                                         :connection "c_dhl"})
           nil)]
@@ -608,9 +608,9 @@ const HAND_WRITTEN: Record<string, Author> = {
 
 	'Approve partner discounts': (wf, db) => {
 		const steps: StepDef[] = [
-			httpStep('step_1', 'Fetch partner renewal', 'c_salesforce', db),
-			waitStep('step_ask_discount'),
-			httpStep('step_send_quote', 'Update renewal quote', 'c_salesforce', db)
+			httpStep('step-1', 'Fetch partner renewal', 'c_salesforce', db),
+			waitStep('step-ask-discount'),
+			httpStep('step-send-quote', 'Update renewal quote', 'c_salesforce', db)
 		];
 		const source = `(ns ${nsOf(wf)}
   (:require [runtara.core :as wf]
@@ -628,7 +628,7 @@ const HAND_WRITTEN: Record<string, Author> = {
   (let [renewal (http/http-request {:method "GET"
                                     :url (str "https://acme.my.salesforce.com/services/data/v61.0/sobjects/Opportunity/"
                                               (:deal_id data))}
-                                   {:id "step_1" :name "Fetch partner renewal" :connection "c_salesforce"})
+                                   {:id "step-1" :name "Fetch partner renewal" :connection "c_salesforce"})
         answer (wf/wait-for-signal
                  {:timeout-ms ${40 * HOUR}
                   :action {:key "ask_discount"
@@ -640,14 +640,14 @@ const HAND_WRITTEN: Record<string, Author> = {
                                                :required true
                                                :label "Discount"
                                                :enum ["fifteen" "ten"]}}}
-                 {:id "step_ask_discount"
+                 {:id "step-ask-discount"
                   :name "Ask a person"})
         discount (if (= (:decision answer) "fifteen") 15 (:usualDiscount variables))
         quote (http/http-request {:method "PATCH"
                                   :url (str "https://acme.my.salesforce.com/services/data/v61.0/sobjects/Quote/"
                                             (:QuoteId (:body renewal)))
                                   :body {:Discount discount}}
-                                 {:id "step_send_quote" :name "Update renewal quote" :connection "c_salesforce"})]
+                                 {:id "step-send-quote" :name "Update renewal quote" :connection "c_salesforce"})]
     {:discount discount :quote (:status quote)}))
 `;
 		return { source, steps };
@@ -655,12 +655,12 @@ const HAND_WRITTEN: Record<string, Author> = {
 
 	'Pause keywords over budget': (wf, db) => {
 		const steps: StepDef[] = [
-			httpStep('step_1', 'Read campaign spend', 'c_gads', db),
-			waitStep('step_ask_pause_ads'),
-			logStep('step_route', 'Log the answer'),
+			httpStep('step-1', 'Read campaign spend', 'c_gads', db),
+			waitStep('step-ask-pause-ads'),
+			logStep('step-route', 'Log the answer'),
 			switchStep('route-by-answer'),
-			httpStep('step_pause', 'Pause Google Ads keyword', 'c_gads', db),
-			httpStep('step_raise', 'Raise monthly budget', 'c_gads', db)
+			httpStep('step-pause', 'Pause Google Ads keyword', 'c_gads', db),
+			httpStep('step-raise', 'Raise monthly budget', 'c_gads', db)
 		];
 		const ads = 'https://googleads.googleapis.com/v17/customers/4410387712';
 		const source = `(ns ${nsOf(wf)}
@@ -677,7 +677,7 @@ const HAND_WRITTEN: Record<string, Author> = {
 (defn run [data]
   (let [spend (http/http-request {:method "GET"
                                   :url (str "${ads}/keywordSpend?keyword=" (:keyword data))}
-                                 {:id "step_1" :name "Read campaign spend" :connection "c_gads"})
+                                 {:id "step-1" :name "Read campaign spend" :connection "c_gads"})
         answer (wf/wait-for-signal
                  {:timeout-ms ${8 * HOUR}
                   :action {:key "ask_pause_ads"
@@ -688,20 +688,20 @@ const HAND_WRITTEN: Record<string, Author> = {
                                                :required true
                                                :label "Pause or raise?"
                                                :enum ["pause" "raise"]}}}
-                 {:id "step_ask_pause_ads"
+                 {:id "step-ask-pause-ads"
                   :name "Ask a person"})
         _ (wf/log :info (str "Keyword " (:keyword data) ": " (:decision answer))
-                  {:id "step_route" :name "Log the answer"})
+                  {:id "step-route" :name "Log the answer"})
         route-by-answer
         (case (:decision answer)
           "pause" (http/http-request {:method "POST"
                                       :url "${ads}/adGroupCriteria:mutate"
                                       :body {:keyword (:keyword data) :status "PAUSED"}}
-                                     {:id "step_pause" :name "Pause Google Ads keyword" :connection "c_gads"})
+                                     {:id "step-pause" :name "Pause Google Ads keyword" :connection "c_gads"})
           "raise" (http/http-request {:method "POST"
                                       :url "${ads}/campaignBudgets:mutate"
                                       :body {:keyword (:keyword data) :amount_micros 2500000000}}
-                                     {:id "step_raise" :name "Raise monthly budget" :connection "c_gads"})
+                                     {:id "step-raise" :name "Raise monthly budget" :connection "c_gads"})
           nil)]
     {:keyword (:keyword data) :decision (:decision answer) :result (:status route-by-answer)}))
 `;
@@ -711,15 +711,15 @@ const HAND_WRITTEN: Record<string, Author> = {
 	'Approve return requests': (wf, db) => {
 		const steps: StepDef[] = [
 			{
-				stepId: 'step_1',
+				stepId: 'step-1',
 				name: 'Read return request',
 				type: 'Table',
 				kindLabel: 'Table · Returns',
 				tableId: tableIdByName(db, 'Returns')
 			},
-			waitStep('step_ask_return'),
+			waitStep('step-ask-return'),
 			{
-				stepId: 'step_save_decision',
+				stepId: 'step-save-decision',
 				name: 'Save the decision',
 				type: 'Table',
 				kindLabel: 'Table · Returns',
@@ -738,7 +738,7 @@ const HAND_WRITTEN: Record<string, Author> = {
 
 (defn run [data]
   (let [request (tables/query-rows {:table "Returns" :where {:order_id (:order_id data)}}
-                                   {:id "step_1" :name "Read return request"})
+                                   {:id "step-1" :name "Read return request"})
         row (first (:rows request))
         answer (wf/wait-for-signal
                  {:timeout-ms ${72 * HOUR}
@@ -750,12 +750,12 @@ const HAND_WRITTEN: Record<string, Author> = {
                                                :required true
                                                :label "Accept the return?"
                                                :enum ["approve" "reject"]}}}
-                 {:id "step_ask_return"
+                 {:id "step-ask-return"
                   :name "Ask a person"})
         _ (tables/update-rows {:table "Returns"
                                :where {:order_id (:order_id data)}
                                :set {:status (:decision answer)}}
-                              {:id "step_save_decision" :name "Save the decision"})]
+                              {:id "step-save-decision" :name "Save the decision"})]
     {:order_id (:order_id data) :decision (:decision answer)}))
 `;
 		return { source, steps };
@@ -771,15 +771,15 @@ const HAND_WRITTEN: Record<string, Author> = {
 				type: 'Parallel',
 				kindLabel: 'Parallel'
 			},
-			httpStep('step_crm', 'Update Salesforce deal', 'c_salesforce', db),
-			slackStep('step_error_notify', 'Notify Sales ops'),
+			httpStep('step-crm', 'Update Salesforce deal', 'c_salesforce', db),
+			slackStep('step-error-notify', 'Notify Sales ops'),
 			{
-				stepId: 'step_embed_invoice',
+				stepId: 'step-embed-invoice',
 				name: 'Create invoice',
 				type: 'Workflow',
 				kindLabel: 'Workflow'
 			},
-			slackStep('step_notify_slack', 'Confirm in #orders')
+			slackStep('step-notify-slack', 'Confirm in #orders')
 		];
 		const source = `(ns ${nsOf(wf)}
   (:require [runtara.core :as wf]
@@ -805,22 +805,22 @@ const HAND_WRITTEN: Record<string, Author> = {
                                                     :url (str "https://acme.my.salesforce.com/services/data/v61.0/sobjects/Opportunity/"
                                                               (:order_id data))
                                                     :body {:StageName "Closed Won"}}
-                                                   {:id "step_crm"
+                                                   {:id "step-crm"
                                                     :name "Update Salesforce deal"
                                                     :connection "c_salesforce"}))
                               (fn [err]
                                 (slack/post-message {:channel "#sales-ops"
                                                      :text (str "Could not update the deal for " (:order_id data))}
-                                                    {:id "step_error_notify"
+                                                    {:id "step-error-notify"
                                                      :name "Notify Sales ops"
                                                      :connection "c_slack"}))))
                       invoice (future
                                 (create-invoice/run {:order_id (:order_id data) :total (:total data)}
-                                                    {:id "step_embed_invoice" :name "Create invoice" :version 2}))]
+                                                    {:id "step-embed-invoice" :name "Create invoice" :version 2}))]
                   {:crm @crm :invoice @invoice})
                 _ (slack/post-message {:channel "#orders"
                                        :text (str "Order " (:order_id data) " confirmed")}
-                                      {:id "step_notify_slack" :name "Confirm in #orders" :connection "c_slack"})]
+                                      {:id "step-notify-slack" :name "Confirm in #orders" :connection "c_slack"})]
             {:confirmed true :invoice (:invoice update-systems-at-once)})
           {:confirmed false})]
     {:order_id (:order_id data) :result order-is-paid}))
@@ -831,25 +831,25 @@ const HAND_WRITTEN: Record<string, Author> = {
 	'Translate articles for DACH': (wf, db) => {
 		const steps: StepDef[] = [
 			{
-				stepId: 'step_fetch_articles',
+				stepId: 'step-fetch-articles',
 				name: 'Find untranslated articles',
 				type: 'Table',
 				kindLabel: 'Table · Editorial calendar',
 				tableId: tableIdByName(db, 'Editorial calendar')
 			},
 			{
-				stepId: 'step_for_each',
+				stepId: 'step-for-each',
 				name: 'Translate each article',
 				type: 'Split',
 				kindLabel: 'For each'
 			},
 			{
-				stepId: 'step_ai_translate',
+				stepId: 'step-ai-translate',
 				name: 'Translate to German',
 				type: 'AiAgent',
 				kindLabel: 'AI agent'
 			},
-			slackStep('step_post_summary', 'Post summary to #content')
+			slackStep('step-post-summary', 'Post summary to #content')
 		];
 		const source = `(ns ${nsOf(wf)}
   (:require [runtara.core :as wf]
@@ -865,8 +865,8 @@ const HAND_WRITTEN: Record<string, Author> = {
 (defn run [data]
   (let [articles (tables/query-rows {:table "Editorial calendar"
                                      :where {:status "published" :translated_de false}}
-                                    {:id "step_fetch_articles" :name "Find untranslated articles"})
-        translated ^{:id "step_for_each"
+                                    {:id "step-fetch-articles" :name "Find untranslated articles"})
+        translated ^{:id "step-for-each"
                      :name "Translate each article"
                      :parallelism 3}
                    (pmap
@@ -881,12 +881,12 @@ const HAND_WRITTEN: Record<string, Author> = {
                                              :capability-id "query-rows"}}
                           :output-schema {:title_de {:type :string :label "German title" :required true}
                                           :body_de {:type :string :label "German body" :required true}}}
-                         {:id "step_ai_translate"
+                         {:id "step-ai-translate"
                           :name "Translate to German"}))
                      (:rows articles))
         _ (slack/post-message {:channel "#content"
                                :text (str "Translated " (count translated) " articles for DACH")}
-                              {:id "step_post_summary" :name "Post summary to #content" :connection "c_slack"})]
+                              {:id "step-post-summary" :name "Post summary to #content" :connection "c_slack"})]
     {:translated_count (count translated)}))
 `;
 		return { source, steps };
@@ -894,23 +894,23 @@ const HAND_WRITTEN: Record<string, Author> = {
 
 	"Chase customers who haven't paid after 30 days": (wf, db) => {
 		const steps: StepDef[] = [
-			httpStep('step_query_overdue', 'Find overdue invoices', 'c_stripe', db),
+			httpStep('step-query-overdue', 'Find overdue invoices', 'c_stripe', db),
 			{
 				stepId: 'escalate-large-amounts',
 				name: 'Escalate large amounts',
 				type: 'Condition',
 				kindLabel: 'Condition'
 			},
-			slackStep('step_slack_vip', 'Alert Finance lead'),
+			slackStep('step-slack-vip', 'Alert Finance lead'),
 			{
-				stepId: 'step_while_unpaid',
+				stepId: 'step-while-unpaid',
 				name: 'Follow up until paid',
 				type: 'While',
 				kindLabel: 'Repeat while'
 			},
-			{ stepId: 'step_wait_days', name: 'Wait 7 days', type: 'Delay', kindLabel: 'Wait' },
-			gmailStep('step_send_reminder', 'Send reminder email'),
-			httpStep('step_check_paid', 'Check if paid', 'c_stripe', db)
+			{ stepId: 'step-wait-days', name: 'Wait 7 days', type: 'Delay', kindLabel: 'Wait' },
+			gmailStep('step-send-reminder', 'Send reminder email'),
+			httpStep('step-check-paid', 'Check if paid', 'c_stripe', db)
 		];
 		const source = `(ns ${nsOf(wf)}
   (:require [runtara.core :as wf]
@@ -929,26 +929,26 @@ const HAND_WRITTEN: Record<string, Author> = {
 (defn run [data {:keys [variables]}]
   (let [overdue (http/http-request {:method "GET"
                                     :url (str "https://api.stripe.com/v1/invoices/" (:invoice_id data))}
-                                   {:id "step_query_overdue" :name "Find overdue invoices" :connection "c_stripe"})
+                                   {:id "step-query-overdue" :name "Find overdue invoices" :connection "c_stripe"})
         amount (/ (:amount_remaining (:body overdue)) 100)
         escalate-large-amounts
         (if (>= amount (:vipThreshold variables))
           (slack/post-message {:channel "#finance"
                                :text (str "Overdue invoice " (:invoice_id data) " for " amount " EUR")}
-                              {:id "step_slack_vip" :name "Alert Finance lead" :connection "c_slack"})
-          ^{:id "step_while_unpaid" :name "Follow up until paid"}
+                              {:id "step-slack-vip" :name "Alert Finance lead" :connection "c_slack"})
+          ^{:id "step-while-unpaid" :name "Follow up until paid"}
           (loop [prev nil idx 0]
             (if (and (< idx 20) (not (:paid prev)))
               (recur
                 (do
-                  (wf/delay ${7 * 24 * HOUR} {:id "step_wait_days" :name "Wait 7 days"})
+                  (wf/delay ${7 * 24 * HOUR} {:id "step-wait-days" :name "Wait 7 days"})
                   (email/send-email {:to (:customer_email data)
                                      :subject (str "Reminder: invoice " (:invoice_id data) " is overdue")
                                      :body (str "Please pay the " amount " EUR still open on your invoice.")}
-                                    {:id "step_send_reminder" :name "Send reminder email" :connection "c_gmail"})
+                                    {:id "step-send-reminder" :name "Send reminder email" :connection "c_gmail"})
                   (let [latest (http/http-request {:method "GET"
                                                    :url (str "https://api.stripe.com/v1/invoices/" (:invoice_id data))}
-                                                  {:id "step_check_paid" :name "Check if paid" :connection "c_stripe"})]
+                                                  {:id "step-check-paid" :name "Check if paid" :connection "c_stripe"})]
                     {:paid (= (:status (:body latest)) "paid") :round idx}))
                 (inc idx))
               prev)))]
@@ -961,20 +961,20 @@ const HAND_WRITTEN: Record<string, Author> = {
 		const inventory = tableIdByName(db, 'Inventory');
 		const steps: StepDef[] = [
 			{
-				stepId: 'step_read_stock',
+				stepId: 'step-read-stock',
 				name: 'Read stock levels',
 				type: 'Table',
 				kindLabel: 'Table · Inventory',
 				tableId: inventory
 			},
 			{
-				stepId: 'step_wait_children',
+				stepId: 'step-wait-children',
 				name: 'Wait for shelf counts',
 				type: 'WaitForInstances',
 				kindLabel: 'Wait for runs'
 			},
 			{
-				stepId: 'step_save_counts',
+				stepId: 'step-save-counts',
 				name: 'Save the counts',
 				type: 'Table',
 				kindLabel: 'Table · Inventory',
@@ -998,12 +998,12 @@ const HAND_WRITTEN: Record<string, Author> = {
                     "AT" "Vienna"
                     "Leipzig")
         stock (tables/query-rows {:table "Inventory" :where {:warehouse warehouse}}
-                                 {:id "step_read_stock" :name "Read stock levels"})
+                                 {:id "step-read-stock" :name "Read stock levels"})
         active (filter (fn [row] (:active row)) (:rows stock))
         counts (try
                  (fn []
                    (wf/wait-for-instances (:scanner_runs data)
-                                          {:id "step_wait_children"
+                                          {:id "step-wait-children"
                                            :name "Wait for shelf counts"
                                            :mode :all
                                            :deadline-ms ${2 * HOUR}}))
@@ -1012,12 +1012,12 @@ const HAND_WRITTEN: Record<string, Author> = {
                      (fail {:category :transient
                             :code "STOCK_SYNC_ERROR"
                             :message (str "Warehouse scanner did not report in time: " reason)
-                            :id "step_stock_error"
+                            :id "step-stock-error"
                             :name "Stock sync failed"}))))
         _ (tables/update-rows {:table "Inventory"
                                :where {:warehouse warehouse :sku (mapv :sku active)}
                                :set {:counts counts}}
-                              {:id "step_save_counts" :name "Save the counts"})]
+                              {:id "step-save-counts" :name "Save the counts"})]
     {:warehouse warehouse :counted (count active)}))
 `;
 		return { source, steps };

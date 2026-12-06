@@ -72,46 +72,46 @@ describe('deterministic layout engine', () => {
 					name: 'Has order?',
 					stepType: 'Condition',
 					onTrue: 'par',
-					onFalse: 'f_done',
-					onError: 'err_slack'
+					onFalse: 'f-done',
+					onError: 'err-slack'
 				},
-				err_slack: { id: 'err_slack', name: 'Alert on error', stepType: 'Slack' },
+				'err-slack': { id: 'err-slack', name: 'Alert on error', stepType: 'Slack' },
 				par: {
 					id: 'par',
 					name: 'Run together',
 					stepType: 'Parallel',
 					branches: [
-						{ id: 'b1', label: 'CRM', entryPoint: 's_crm' },
-						{ id: 'b2', label: 'Billing', entryPoint: 's_bill' }
+						{ id: 'b1', label: 'CRM', entryPoint: 's-crm' },
+						{ id: 'b2', label: 'Billing', entryPoint: 's-bill' }
 					],
 					joinStepId: 'sw'
 				},
-				s_crm: { id: 's_crm', name: 'Update CRM', stepType: 'Http', next: 'sw' },
-				s_bill: { id: 's_bill', name: 'Create bill', stepType: 'Http', next: 'sw' },
+				's-crm': { id: 's-crm', name: 'Update CRM', stepType: 'Http', next: 'sw' },
+				's-bill': { id: 's-bill', name: 'Create bill', stepType: 'Http', next: 'sw' },
 				sw: {
 					id: 'sw',
 					name: 'Route tier',
 					stepType: 'Switch',
-					cases: [{ value: 'vip', label: 'VIP', next: 'loop_split' }],
-					defaultCase: 'f_done'
+					cases: [{ value: 'vip', label: 'VIP', next: 'loop-split' }],
+					defaultCase: 'f-done'
 				},
-				loop_split: {
-					id: 'loop_split',
+				'loop-split': {
+					id: 'loop-split',
 					name: 'Each item',
 					stepType: 'Split',
-					loopBody: 'inner_while',
-					next: 'f_done'
+					loopBody: 'inner-while',
+					next: 'f-done'
 				},
-				inner_while: {
-					id: 'inner_while',
+				'inner-while': {
+					id: 'inner-while',
 					name: 'Retry check',
 					stepType: 'While',
-					loopBody: 'inner_step',
-					next: 'f_item'
+					loopBody: 'inner-step',
+					next: 'f-item'
 				},
-				inner_step: { id: 'inner_step', name: 'Ping', stepType: 'Http' },
-				f_item: { id: 'f_item', name: 'Item done', stepType: 'Finish' },
-				f_done: { id: 'f_done', name: 'Done', stepType: 'Finish' }
+				'inner-step': { id: 'inner-step', name: 'Ping', stepType: 'Http' },
+				'f-item': { id: 'f-item', name: 'Item done', stepType: 'Finish' },
+				'f-done': { id: 'f-done', name: 'Done', stepType: 'Finish' }
 			}
 		};
 
@@ -126,14 +126,14 @@ describe('deterministic layout engine', () => {
 		expect(swPills[0].position.x).toBeLessThan(swPills[1].position.x);
 
 		// Boxes emitted before their inner children
-		const splitIdx = res.nodes.findIndex((n) => n.id === 'loop_split');
-		const whileIdx = res.nodes.findIndex((n) => n.id === 'inner_while');
-		const innerIdx = res.nodes.findIndex((n) => n.id === 'inner_step');
+		const splitIdx = res.nodes.findIndex((n) => n.id === 'loop-split');
+		const whileIdx = res.nodes.findIndex((n) => n.id === 'inner-while');
+		const innerIdx = res.nodes.findIndex((n) => n.id === 'inner-step');
 		expect(splitIdx).toBeLessThan(whileIdx);
 		expect(whileIdx).toBeLessThan(innerIdx);
 
-		// Shared Finish has 3 copies (cond.onFalse, sw.defaultCase, loop_split.next)
-		const doneCopies = res.nodes.filter((n) => n.type === 'endPill' && n.data.stepId === 'f_done');
+		// Shared Finish has 3 copies (cond.onFalse, sw.defaultCase, loop-split.next)
+		const doneCopies = res.nodes.filter((n) => n.type === 'endPill' && n.data.stepId === 'f-done');
 		expect(doneCopies).toHaveLength(3);
 		expect(doneCopies.every((c) => c.data.totalCopies === 3)).toBe(true);
 	});
@@ -147,10 +147,10 @@ describe('deterministic layout engine', () => {
 					name: 'Translate each',
 					stepType: 'Split',
 					loopBody: 'ai1',
-					next: 's_end'
+					next: 's-end'
 				},
 				ai1: { id: 'ai1', name: 'Translate', stepType: 'AiAgent' },
-				s_end: { id: 's_end', name: 'Post summary', stepType: 'Slack' },
+				's-end': { id: 's-end', name: 'Post summary', stepType: 'Slack' },
 				orphan1: { id: 'orphan1', name: 'Detached step', stepType: 'Http' }
 			}
 		};
@@ -164,6 +164,8 @@ describe('deterministic layout engine', () => {
 					stepName: 'Translate each',
 					stepType: 'Split',
 					kindLabel: 'For each',
+					named: true,
+					continuationOf: null,
 					status: 'failed',
 					startedAt: '2026-11-27T10:00:00Z',
 					durationMs: 1200,
@@ -182,7 +184,7 @@ describe('deterministic layout engine', () => {
 		if (box?.type === 'box') {
 			expect(box.data.iterationStats).toEqual({ completed: 3, total: 5, failed: 1 });
 		}
-		const sEnd = res.nodes.find((n) => n.id === 's_end');
+		const sEnd = res.nodes.find((n) => n.id === 's-end');
 		expect(sEnd?.type === 'step' && sEnd.data.faded).toBe(true);
 		expect(res.nodes.some((n) => n.type === 'endPill' && n.data.variant === 'implicit')).toBe(true);
 		expect(res.nodes.some((n) => n.type === 'orphanGroup' && n.data.rootStepId === 'orphan1')).toBe(
@@ -193,48 +195,48 @@ describe('deterministic layout engine', () => {
 	it('avoids bounding-box overlaps on Parallel+onError (wf_013 shape), nested Switch/Split, wide Box+sidePath, and wide orphan groups', () => {
 		// 1. wf_013-shaped Parallel with onError on left column
 		const wf013Plan: ExecutionPlan = {
-			entryPoint: 'step_parallel',
+			entryPoint: 'step-parallel',
 			steps: {
-				step_parallel: {
-					id: 'step_parallel',
+				'step-parallel': {
+					id: 'step-parallel',
 					name: 'Update systems at once',
 					stepType: 'Parallel',
 					branches: [
-						{ id: 'b_crm', label: 'Update CRM', entryPoint: 'step_crm' },
-						{ id: 'b_inv', label: 'Invoice', entryPoint: 'step_embed_invoice' }
+						{ id: 'b_crm', label: 'Update CRM', entryPoint: 'step-crm' },
+						{ id: 'b_inv', label: 'Invoice', entryPoint: 'step-embed-invoice' }
 					],
-					joinStepId: 'step_notify_slack'
+					joinStepId: 'step-notify-slack'
 				},
-				step_crm: {
-					id: 'step_crm',
+				'step-crm': {
+					id: 'step-crm',
 					name: 'Update Salesforce deal',
 					stepType: 'Http',
-					onError: 'step_error_notify',
-					next: 'step_notify_slack'
+					onError: 'step-error-notify',
+					next: 'step-notify-slack'
 				},
-				step_error_notify: {
-					id: 'step_error_notify',
+				'step-error-notify': {
+					id: 'step-error-notify',
 					name: 'Notify Sales ops',
 					stepType: 'Slack'
 				},
-				step_embed_invoice: {
-					id: 'step_embed_invoice',
+				'step-embed-invoice': {
+					id: 'step-embed-invoice',
 					name: 'Create invoice',
 					stepType: 'EmbedWorkflow',
-					next: 'step_notify_slack'
+					next: 'step-notify-slack'
 				},
-				step_notify_slack: {
-					id: 'step_notify_slack',
+				'step-notify-slack': {
+					id: 'step-notify-slack',
 					name: 'Confirm in #orders',
 					stepType: 'Slack',
-					next: 'finish_done'
+					next: 'finish-done'
 				},
-				finish_done: { id: 'finish_done', name: 'Done', stepType: 'Finish' }
+				'finish-done': { id: 'finish-done', name: 'Done', stepType: 'Finish' }
 			}
 		};
 		const res013 = layoutExecutionPlan(wf013Plan);
 		expectNoNodeOverlaps(res013.nodes);
-		// No spurious W003 implicit end on step_error_notify
+		// No spurious W003 implicit end on step-error-notify
 		expect(res013.nodes.some((n) => n.type === 'endPill' && n.data.variant === 'implicit')).toBe(
 			false
 		);
@@ -251,7 +253,7 @@ describe('deterministic layout engine', () => {
 						{ id: 'b1', label: 'Left', entryPoint: 'sw' },
 						{ id: 'b2', label: 'Right', entryPoint: 'sp' }
 					],
-					joinStepId: 'join_s'
+					joinStepId: 'join-s'
 				},
 				sw: {
 					id: 'sw',
@@ -260,46 +262,46 @@ describe('deterministic layout engine', () => {
 					cases: [{ value: 'a', label: 'A', next: 'sa' }],
 					defaultCase: 'sb'
 				},
-				sa: { id: 'sa', name: 'SA', stepType: 'Http', next: 'join_s' },
-				sb: { id: 'sb', name: 'SB', stepType: 'Http', next: 'join_s' },
+				sa: { id: 'sa', name: 'SA', stepType: 'Http', next: 'join-s' },
+				sb: { id: 'sb', name: 'SB', stepType: 'Http', next: 'join-s' },
 				sp: {
 					id: 'sp',
 					name: 'Each',
 					stepType: 'Split',
-					loopBody: 'sp_in',
-					next: 'join_s'
+					loopBody: 'sp-in',
+					next: 'join-s'
 				},
-				sp_in: { id: 'sp_in', name: 'Inner', stepType: 'Slack' },
-				join_s: { id: 'join_s', name: 'Done', stepType: 'Finish' }
+				'sp-in': { id: 'sp-in', name: 'Inner', stepType: 'Slack' },
+				'join-s': { id: 'join-s', name: 'Done', stepType: 'Finish' }
 			}
 		};
 		expectNoNodeOverlaps(layoutExecutionPlan(nestedPlan).nodes);
 
 		// 3. Wide Split box containing 2-column Switch + onError side path + wide 3-column Switch orphan group
 		const widePlan: ExecutionPlan = {
-			entryPoint: 'wide_box',
+			entryPoint: 'wide-box',
 			steps: {
-				wide_box: {
-					id: 'wide_box',
+				'wide-box': {
+					id: 'wide-box',
 					name: 'Wide loop',
 					stepType: 'Split',
-					loopBody: 'inner_sw',
-					onError: 'box_err',
-					next: 'f_main'
+					loopBody: 'inner-sw',
+					onError: 'box-err',
+					next: 'f-main'
 				},
-				inner_sw: {
-					id: 'inner_sw',
+				'inner-sw': {
+					id: 'inner-sw',
 					name: 'Inner switch',
 					stepType: 'Switch',
-					cases: [{ value: 'x', label: 'X', next: 'x_step' }],
-					defaultCase: 'y_step'
+					cases: [{ value: 'x', label: 'X', next: 'x-step' }],
+					defaultCase: 'y-step'
 				},
-				x_step: { id: 'x_step', name: 'X', stepType: 'Http' },
-				y_step: { id: 'y_step', name: 'Y', stepType: 'Http' },
-				box_err: { id: 'box_err', name: 'Box err', stepType: 'Slack' },
-				f_main: { id: 'f_main', name: 'Done', stepType: 'Finish' },
-				orphan_sw: {
-					id: 'orphan_sw',
+				'x-step': { id: 'x-step', name: 'X', stepType: 'Http' },
+				'y-step': { id: 'y-step', name: 'Y', stepType: 'Http' },
+				'box-err': { id: 'box-err', name: 'Box err', stepType: 'Slack' },
+				'f-main': { id: 'f-main', name: 'Done', stepType: 'Finish' },
+				'orphan-sw': {
+					id: 'orphan-sw',
 					name: 'Wide orphan switch',
 					stepType: 'Switch',
 					cases: [
@@ -315,8 +317,8 @@ describe('deterministic layout engine', () => {
 		};
 		const wideRes = layoutExecutionPlan(widePlan);
 		expectNoNodeOverlaps(wideRes.nodes);
-		const boxNode = wideRes.nodes.find((n) => n.id === 'wide_box')!;
-		const errNode = wideRes.nodes.find((n) => n.id === 'box_err')!;
+		const boxNode = wideRes.nodes.find((n) => n.id === 'wide-box')!;
+		const errNode = wideRes.nodes.find((n) => n.id === 'box-err')!;
 		const spacerNode = wideRes.nodes.find((n) => n.type === 'spacer')!;
 		expect(errNode.position.x).toBeGreaterThanOrEqual(boxNode.position.x + (boxNode.width ?? 0));
 		expect(spacerNode.position.x + (spacerNode.width ?? 0)).toBeLessThanOrEqual(boxNode.position.x);
@@ -328,34 +330,36 @@ describe('deterministic layout engine', () => {
 
 	it('fades untaken shared Finish arms (wf_reorder run_8f2c41) and direct-to-merge / empty branch columns in A run mode', () => {
 		const reorderPlan: ExecutionPlan = {
-			entryPoint: 'step_1',
+			entryPoint: 'step-1',
 			steps: {
-				step_1: { id: 'step_1', name: 'Read inventory', stepType: 'Table', next: 'step_2' },
-				step_2: {
-					id: 'step_2',
+				'step-1': { id: 'step-1', name: 'Read inventory', stepType: 'Table', next: 'step-2' },
+				'step-2': {
+					id: 'step-2',
 					name: 'Any below reorder point?',
 					stepType: 'Condition',
-					onTrue: 'step_3',
-					onFalse: 'finish_done'
+					onTrue: 'step-3',
+					onFalse: 'finish-done'
 				},
-				step_3: {
-					id: 'step_3',
+				'step-3': {
+					id: 'step-3',
 					name: 'Order from supplier',
 					stepType: 'Http',
-					next: 'finish_done'
+					next: 'finish-done'
 				},
-				finish_done: { id: 'finish_done', name: 'Done', stepType: 'Finish' }
+				'finish-done': { id: 'finish-done', name: 'Done', stepType: 'Finish' }
 			}
 		};
 		const reorderRes = layoutExecutionPlan(reorderPlan, {
 			runMode: true,
 			runSteps: [
 				{
-					stepId: 'step_1',
+					stepId: 'step-1',
 					number: 1,
 					stepName: 'Read inventory',
 					stepType: 'Table',
 					kindLabel: 'Table',
+					named: true,
+					continuationOf: null,
 					status: 'completed',
 					startedAt: '2026-11-27T10:00:00Z',
 					durationMs: 50,
@@ -366,11 +370,13 @@ describe('deterministic layout engine', () => {
 					attempts: []
 				},
 				{
-					stepId: 'step_2',
+					stepId: 'step-2',
 					number: 2,
 					stepName: 'Any below reorder point?',
 					stepType: 'Condition',
 					kindLabel: 'Yes / no',
+					named: true,
+					continuationOf: null,
 					status: 'completed',
 					startedAt: '2026-11-27T10:00:01Z',
 					durationMs: 10,
@@ -381,11 +387,13 @@ describe('deterministic layout engine', () => {
 					attempts: []
 				},
 				{
-					stepId: 'step_3',
+					stepId: 'step-3',
 					number: 3,
 					stepName: 'Order from supplier',
 					stepType: 'Http',
 					kindLabel: 'HTTP',
+					named: true,
+					continuationOf: null,
 					status: 'failed',
 					startedAt: '2026-11-27T10:00:02Z',
 					durationMs: 30000,
@@ -398,9 +406,9 @@ describe('deterministic layout engine', () => {
 			]
 		});
 		const noPill = reorderRes.nodes.find(
-			(n) => n.type === 'pill' && n.data.ownerStepId === 'step_2' && n.data.label === 'No'
+			(n) => n.type === 'pill' && n.data.ownerStepId === 'step-2' && n.data.label === 'No'
 		)!;
-		const end1 = reorderRes.nodes.find((n) => n.id === 'end:finish_done#1')!;
+		const end1 = reorderRes.nodes.find((n) => n.id === 'end:finish-done#1')!;
 		expect(noPill.type === 'pill' && noPill.data.faded).toBe(true);
 		expect(end1.type === 'endPill' && end1.data.faded).toBe(true);
 		expect(end1.type === 'endPill' && end1.data.runStatus).toBeUndefined();
@@ -417,10 +425,10 @@ describe('deterministic layout engine', () => {
 						{ value: 'a', label: 'A', next: 'sa' },
 						{ value: 'b', label: 'B', next: null }
 					],
-					defaultCase: 'merge_s'
+					defaultCase: 'merge-s'
 				},
-				sa: { id: 'sa', name: 'Step A', stepType: 'Http', next: 'merge_s' },
-				merge_s: { id: 'merge_s', name: 'Merge', stepType: 'Slack', next: 'f1' },
+				sa: { id: 'sa', name: 'Step A', stepType: 'Http', next: 'merge-s' },
+				'merge-s': { id: 'merge-s', name: 'Merge', stepType: 'Slack', next: 'f1' },
 				f1: { id: 'f1', name: 'Done', stepType: 'Finish' }
 			}
 		};
@@ -433,6 +441,8 @@ describe('deterministic layout engine', () => {
 					stepName: 'Route',
 					stepType: 'Switch',
 					kindLabel: 'Switch',
+					named: true,
+					continuationOf: null,
 					status: 'completed',
 					startedAt: '2026-11-27T10:00:00Z',
 					durationMs: 5,
@@ -448,6 +458,8 @@ describe('deterministic layout engine', () => {
 					stepName: 'Step A',
 					stepType: 'Http',
 					kindLabel: 'HTTP',
+					named: true,
+					continuationOf: null,
 					status: 'completed',
 					startedAt: '2026-11-27T10:00:01Z',
 					durationMs: 20,
@@ -458,11 +470,13 @@ describe('deterministic layout engine', () => {
 					attempts: []
 				},
 				{
-					stepId: 'merge_s',
+					stepId: 'merge-s',
 					number: 3,
 					stepName: 'Merge',
 					stepType: 'Slack',
 					kindLabel: 'Slack',
+					named: true,
+					continuationOf: null,
 					status: 'completed',
 					startedAt: '2026-11-27T10:00:02Z',
 					durationMs: 20,
@@ -483,7 +497,7 @@ describe('deterministic layout engine', () => {
 		expect(pillB.type === 'pill' && pillB.data.faded).toBe(true);
 		expect(pillOther.type === 'pill' && pillOther.data.faded).toBe(true);
 		const edgeOtherToMerge = mergeRes.edges.find(
-			(e) => e.source === pillOther.id && e.target === 'merge_s'
+			(e) => e.source === pillOther.id && e.target === 'merge-s'
 		)!;
 		expect(edgeOtherToMerge.data?.tone).toBe('faded');
 	});
@@ -498,27 +512,27 @@ describe('deterministic layout engine', () => {
 					stepType: 'WaitForSignal',
 					onWait: 'w1',
 					onError: 'e1',
-					next: 'main_after'
+					next: 'main-after'
 				},
 				w1: { id: 'w1', name: 'Log wait', stepType: 'Http', next: 'w2' },
 				w2: { id: 'w2', name: 'Notify Slack', stepType: 'Slack' },
 				e1: { id: 'e1', name: 'Retry prep', stepType: 'Transform', next: 'e2' },
-				e2: { id: 'e2', name: 'Recover', stepType: 'Http', next: 'main_after' },
-				main_after: { id: 'main_after', name: 'Continue', stepType: 'Slack', next: 'f_done' },
-				f_done: { id: 'f_done', name: 'Done', stepType: 'Finish' }
+				e2: { id: 'e2', name: 'Recover', stepType: 'Http', next: 'main-after' },
+				'main-after': { id: 'main-after', name: 'Continue', stepType: 'Slack', next: 'f-done' },
+				'f-done': { id: 'f-done', name: 'Done', stepType: 'Finish' }
 			}
 		};
 		const chainRes = layoutExecutionPlan(chainPlan);
 		expectNoNodeOverlaps(chainRes.nodes);
 		expect(chainRes.nodes.some((n) => n.id === 'w2')).toBe(true);
 		expect(chainRes.nodes.some((n) => n.id === 'e2')).toBe(true);
-		// main_after appears exactly once and stays centered under Start (same center x as ask)
-		const mainAfterNodes = chainRes.nodes.filter((n) => n.id === 'main_after');
+		// main-after appears exactly once and stays centered under Start (same center x as ask)
+		const mainAfterNodes = chainRes.nodes.filter((n) => n.id === 'main-after');
 		expect(mainAfterNodes).toHaveLength(1);
 		const askNode = chainRes.nodes.find((n) => n.id === 'ask')!;
 		expect(mainAfterNodes[0].position.x).toBe(askNode.position.x);
-		// Rejoin edge from e2 to main_after exists
-		expect(chainRes.edges.some((e) => e.source === 'e2' && e.target === 'main_after')).toBe(true);
+		// Rejoin edge from e2 to main-after exists
+		expect(chainRes.edges.some((e) => e.source === 'e2' && e.target === 'main-after')).toBe(true);
 
 		// Out-of-order conditionalPaths preserves origIdx, and direct-to-merge preserves tail.slot
 		const cpPlan: ExecutionPlan = {
@@ -529,26 +543,26 @@ describe('deterministic layout engine', () => {
 					name: 'Check',
 					stepType: 'Http',
 					conditionalPaths: [
-						{ priority: 2, condition: { logic: 'and', rules: [] }, next: 'merge_s' },
-						{ priority: 1, condition: { logic: 'and', rules: [] }, next: 'p_high' }
+						{ priority: 2, condition: { logic: 'and', rules: [] }, next: 'merge-s' },
+						{ priority: 1, condition: { logic: 'and', rules: [] }, next: 'p-high' }
 					],
-					next: 'merge_s'
+					next: 'merge-s'
 				},
-				p_high: { id: 'p_high', name: 'High', stepType: 'Slack', next: 'merge_s' },
-				merge_s: { id: 'merge_s', name: 'After', stepType: 'Http', next: 'f1' },
+				'p-high': { id: 'p-high', name: 'High', stepType: 'Slack', next: 'merge-s' },
+				'merge-s': { id: 'merge-s', name: 'After', stepType: 'Http', next: 'f1' },
 				f1: { id: 'f1', name: 'Done', stepType: 'Finish' }
 			}
 		};
 		const cpRes = layoutExecutionPlan(cpPlan);
 		const pill1 = cpRes.nodes.find((n) => n.type === 'pill' && n.data.label.startsWith('1 ·'))!;
 		const pill2 = cpRes.nodes.find((n) => n.type === 'pill' && n.data.label.startsWith('2 ·'))!;
-		const edgeHigh = cpRes.edges.find((e) => e.source === pill1.id && e.target === 'p_high')!;
+		const edgeHigh = cpRes.edges.find((e) => e.source === pill1.id && e.target === 'p-high')!;
 		expect(edgeHigh.data?.insertTarget).toEqual({
 			kind: 'conditional-path',
 			fromStepId: 'router',
 			pathIndex: 1
 		});
-		const edgeMerge = cpRes.edges.find((e) => e.source === pill2.id && e.target === 'merge_s')!;
+		const edgeMerge = cpRes.edges.find((e) => e.source === pill2.id && e.target === 'merge-s')!;
 		expect(edgeMerge.data?.insertTarget).toEqual({
 			kind: 'conditional-path',
 			fromStepId: 'router',
@@ -557,7 +571,7 @@ describe('deterministic layout engine', () => {
 	});
 
 	it('handles nested direct-to-outer-merge arms, empty null columns, onError recovery to Finish, and distinct Finish arms in A run mode', () => {
-		// 1. Nested Switch inside outer Condition whose arms jump directly to outer_merge (in stopAtIds)
+		// 1. Nested Switch inside outer Condition whose arms jump directly to outer-merge (in stopAtIds)
 		const nestedMergePlan: ExecutionPlan = {
 			entryPoint: 'outer',
 			steps: {
@@ -565,21 +579,21 @@ describe('deterministic layout engine', () => {
 					id: 'outer',
 					name: 'Outer',
 					stepType: 'Condition',
-					onTrue: 'inner_sw',
-					onFalse: 'outer_merge'
+					onTrue: 'inner-sw',
+					onFalse: 'outer-merge'
 				},
-				inner_sw: {
-					id: 'inner_sw',
+				'inner-sw': {
+					id: 'inner-sw',
 					name: 'Inner',
 					stepType: 'Switch',
 					cases: [
-						{ value: 'a', label: 'CaseA', next: 'a_step' },
-						{ value: 'b', label: 'CaseB', next: 'outer_merge' }
+						{ value: 'a', label: 'CaseA', next: 'a-step' },
+						{ value: 'b', label: 'CaseB', next: 'outer-merge' }
 					],
-					defaultCase: 'outer_merge'
+					defaultCase: 'outer-merge'
 				},
-				a_step: { id: 'a_step', name: 'Step A', stepType: 'Http', next: 'outer_merge' },
-				outer_merge: { id: 'outer_merge', name: 'Merge', stepType: 'Slack', next: 'fin' },
+				'a-step': { id: 'a-step', name: 'Step A', stepType: 'Http', next: 'outer-merge' },
+				'outer-merge': { id: 'outer-merge', name: 'Merge', stepType: 'Slack', next: 'fin' },
 				fin: { id: 'fin', name: 'Done', stepType: 'Finish' }
 			}
 		};
@@ -594,6 +608,8 @@ describe('deterministic layout engine', () => {
 			stepName,
 			stepType,
 			kindLabel: stepType,
+			named: true,
+			continuationOf: null,
 			status,
 			startedAt: status === 'not_run' ? null : '2026-11-27T10:00:00Z',
 			durationMs: status === 'not_run' ? null : 10,
@@ -608,13 +624,13 @@ describe('deterministic layout engine', () => {
 			runMode: true,
 			runSteps: [
 				mkRunStep('outer', 'Outer', 'Condition', 'completed'),
-				mkRunStep('inner_sw', 'Inner', 'Switch', 'completed'),
-				mkRunStep('a_step', 'Step A', 'Http', 'completed'),
-				mkRunStep('outer_merge', 'Merge', 'Slack', 'completed')
+				mkRunStep('inner-sw', 'Inner', 'Switch', 'completed'),
+				mkRunStep('a-step', 'Step A', 'Http', 'completed'),
+				mkRunStep('outer-merge', 'Merge', 'Slack', 'completed')
 			]
 		});
 		const innerPillsA = caseARes.nodes.filter(
-			(n) => n.type === 'pill' && n.data.ownerStepId === 'inner_sw'
+			(n) => n.type === 'pill' && n.data.ownerStepId === 'inner-sw'
 		);
 		expect(
 			innerPillsA.filter((p) => p.type === 'pill' && !p.data.faded).map((p) => p.data.label)
@@ -624,13 +640,13 @@ describe('deterministic layout engine', () => {
 			runMode: true,
 			runSteps: [
 				mkRunStep('outer', 'Outer', 'Condition', 'completed'),
-				mkRunStep('inner_sw', 'Inner', 'Switch', 'completed'),
-				mkRunStep('a_step', 'Step A', 'Http', 'not_run'),
-				mkRunStep('outer_merge', 'Merge', 'Slack', 'completed')
+				mkRunStep('inner-sw', 'Inner', 'Switch', 'completed'),
+				mkRunStep('a-step', 'Step A', 'Http', 'not_run'),
+				mkRunStep('outer-merge', 'Merge', 'Slack', 'completed')
 			]
 		});
 		const innerPillsOth = otherwiseRes.nodes.filter(
-			(n) => n.type === 'pill' && n.data.ownerStepId === 'inner_sw'
+			(n) => n.type === 'pill' && n.data.ownerStepId === 'inner-sw'
 		);
 		expect(
 			innerPillsOth.filter((p) => p.type === 'pill' && !p.data.faded).map((p) => p.data.label)
@@ -743,24 +759,24 @@ describe('deterministic layout engine', () => {
 		const twoFinCond: ExecutionPlan = {
 			entryPoint: 'c',
 			steps: {
-				c: { id: 'c', name: 'Check', stepType: 'Condition', onTrue: 'f_yes', onFalse: 'f_no' },
-				f_yes: { id: 'f_yes', name: 'Approved', stepType: 'Finish' },
-				f_no: { id: 'f_no', name: 'Rejected', stepType: 'Finish' }
+				c: { id: 'c', name: 'Check', stepType: 'Condition', onTrue: 'f-yes', onFalse: 'f-no' },
+				'f-yes': { id: 'f-yes', name: 'Approved', stepType: 'Finish' },
+				'f-no': { id: 'f-no', name: 'Rejected', stepType: 'Finish' }
 			}
 		};
 		const twoFinExplicit = layoutExecutionPlan(twoFinCond, {
 			runMode: true,
 			runSteps: [
 				mkRunStep('c', 'Check', 'Condition', 'completed'),
-				mkRunStep('f_no', 'Rejected', 'Finish', 'completed')
+				mkRunStep('f-no', 'Rejected', 'Finish', 'completed')
 			]
 		});
 		expect(
-			twoFinExplicit.nodes.find((n) => n.type === 'endPill' && n.data.stepId === 'f_yes')?.data
+			twoFinExplicit.nodes.find((n) => n.type === 'endPill' && n.data.stepId === 'f-yes')?.data
 				.faded
 		).toBe(true);
 		expect(
-			twoFinExplicit.nodes.find((n) => n.type === 'endPill' && n.data.stepId === 'f_no')?.data.faded
+			twoFinExplicit.nodes.find((n) => n.type === 'endPill' && n.data.stepId === 'f-no')?.data.faded
 		).toBe(false);
 
 		const twoFinNoRunSteps = layoutExecutionPlan(twoFinCond, {
@@ -780,26 +796,26 @@ describe('deterministic layout engine', () => {
 		const errPlan: ExecutionPlan = {
 			entryPoint: 'c',
 			steps: {
-				c: { id: 'c', name: 'Branch', stepType: 'Condition', onTrue: 'e_ws', onFalse: 'e_pad' },
-				e_ws: { id: 'e_ws', name: '', stepType: 'Error', errorCode: '   ' },
-				e_pad: { id: 'e_pad', name: '', stepType: 'Error', errorCode: '  BUDGET_TOO_LOW  ' }
+				c: { id: 'c', name: 'Branch', stepType: 'Condition', onTrue: 'e-ws', onFalse: 'e-pad' },
+				'e-ws': { id: 'e-ws', name: '', stepType: 'Error', errorCode: '   ' },
+				'e-pad': { id: 'e-pad', name: '', stepType: 'Error', errorCode: '  BUDGET_TOO_LOW  ' }
 			}
 		};
 		const errRes = layoutExecutionPlan(errPlan);
-		const wsNode = errRes.nodes.find((n) => n.type === 'endPill' && n.data.stepId === 'e_ws');
-		const padNode = errRes.nodes.find((n) => n.type === 'endPill' && n.data.stepId === 'e_pad');
+		const wsNode = errRes.nodes.find((n) => n.type === 'endPill' && n.data.stepId === 'e-ws');
+		const padNode = errRes.nodes.find((n) => n.type === 'endPill' && n.data.stepId === 'e-pad');
 		expect(wsNode?.type === 'endPill' && wsNode.data.detail).toBeNull();
 		expect(padNode?.type === 'endPill' && padNode.data.detail).toBe('BUDGET_TOO_LOW');
 		expectNoNodeOverlaps(errRes.nodes);
 
 		// 2. END_PILL_WIDTH (280) bounds on empty Split box, Parallel without joinStepId, linear implicit end, and side-path Condition
 		const emptyBoxRes = layoutExecutionPlan({
-			entryPoint: 'sp_empty',
+			entryPoint: 'sp-empty',
 			steps: {
-				sp_empty: { id: 'sp_empty', name: 'Empty loop', stepType: 'Split', loopBody: null }
+				'sp-empty': { id: 'sp-empty', name: 'Empty loop', stepType: 'Split', loopBody: null }
 			}
 		});
-		const emptyBox = emptyBoxRes.nodes.find((n) => n.id === 'sp_empty')!;
+		const emptyBox = emptyBoxRes.nodes.find((n) => n.id === 'sp-empty')!;
 		const emptyInnerEnd = emptyBoxRes.nodes.find(
 			(n) => n.type === 'endPill' && n.data.afterTarget?.kind === 'loop-body'
 		)!;
@@ -845,56 +861,56 @@ describe('deterministic layout engine', () => {
 					id: 'cond',
 					name: 'Check',
 					stepType: 'Condition',
-					onTrue: 'main_step',
-					onFalse: 'side_step'
+					onTrue: 'main-step',
+					onFalse: 'side-step'
 				},
-				main_step: { id: 'main_step', name: 'Main', stepType: 'Http' },
-				side_step: { id: 'side_step', name: 'Side', stepType: 'Slack' }
+				'main-step': { id: 'main-step', name: 'Main', stepType: 'Http' },
+				'side-step': { id: 'side-step', name: 'Side', stepType: 'Slack' }
 			}
 		});
 		expectNoNodeOverlaps(sideCondRes.nodes);
 
 		// 3. Nested Split -> Split (depth >= 2) and Split -> While -> Finish preserving inForEach
 		const nestedSplitPlan: ExecutionPlan = {
-			entryPoint: 'outer_split',
+			entryPoint: 'outer-split',
 			steps: {
-				outer_split: {
-					id: 'outer_split',
+				'outer-split': {
+					id: 'outer-split',
 					name: 'Each batch',
 					stepType: 'Split',
-					loopBody: 'inner_split',
-					next: 'f_done'
+					loopBody: 'inner-split',
+					next: 'f-done'
 				},
-				inner_split: {
-					id: 'inner_split',
+				'inner-split': {
+					id: 'inner-split',
 					name: 'Each item',
 					stepType: 'Split',
-					loopBody: 'inner_while',
-					next: 'f_batch'
+					loopBody: 'inner-while',
+					next: 'f-batch'
 				},
-				inner_while: {
-					id: 'inner_while',
+				'inner-while': {
+					id: 'inner-while',
 					name: 'Retry item',
 					stepType: 'While',
-					loopBody: 'item_http',
-					next: 'f_item'
+					loopBody: 'item-http',
+					next: 'f-item'
 				},
-				item_http: { id: 'item_http', name: 'Process item', stepType: 'Http' },
-				f_item: {
-					id: 'f_item',
+				'item-http': { id: 'item-http', name: 'Process item', stepType: 'Http' },
+				'f-item': {
+					id: 'f-item',
 					name: 'Item done',
 					stepType: 'Finish',
 					outputs: { ok: { type: 'immediate', value: true } }
 				},
-				f_batch: { id: 'f_batch', name: 'Batch done', stepType: 'Finish' },
-				f_done: { id: 'f_done', name: 'Done', stepType: 'Finish' }
+				'f-batch': { id: 'f-batch', name: 'Batch done', stepType: 'Finish' },
+				'f-done': { id: 'f-done', name: 'Done', stepType: 'Finish' }
 			}
 		};
 		const nestedSplitRes = layoutExecutionPlan(nestedSplitPlan);
 		expectNoNodeOverlaps(nestedSplitRes.nodes);
-		const outerBox = nestedSplitRes.nodes.find((n) => n.id === 'outer_split')!;
-		const innerBox = nestedSplitRes.nodes.find((n) => n.id === 'inner_split')!;
-		const whileBox = nestedSplitRes.nodes.find((n) => n.id === 'inner_while')!;
+		const outerBox = nestedSplitRes.nodes.find((n) => n.id === 'outer-split')!;
+		const innerBox = nestedSplitRes.nodes.find((n) => n.id === 'inner-split')!;
+		const whileBox = nestedSplitRes.nodes.find((n) => n.id === 'inner-while')!;
 		expect(outerBox.type).toBe('box');
 		expect(innerBox.type).toBe('box');
 		expect(whileBox.type).toBe('box');
@@ -902,7 +918,7 @@ describe('deterministic layout engine', () => {
 		expect(outerBox.width ?? 0).toBeGreaterThan(innerBox.width ?? 0);
 		expect(innerBox.position.y).toBeGreaterThanOrEqual(outerBox.position.y + 70);
 		const itemFinish = nestedSplitRes.nodes.find(
-			(n) => n.type === 'endPill' && n.data.stepId === 'f_item'
+			(n) => n.type === 'endPill' && n.data.stepId === 'f-item'
 		);
 		expect(itemFinish?.type === 'endPill' && itemFinish.data.detail).toBe('Each item returns ok');
 	});

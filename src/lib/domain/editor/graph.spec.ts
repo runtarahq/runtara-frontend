@@ -333,24 +333,24 @@ describe('editor graph analyzer, scoping & mutations', () => {
 		expect(atRejoin.entries.find((e) => e.key === 'p1.chargeId')?.guaranteed).toBe(false);
 
 		const aiPlan: ExecutionPlan = {
-			entryPoint: 'step_fetch_articles',
+			entryPoint: 'step-fetch-articles',
 			steps: {
-				step_fetch_articles: {
-					id: 'step_fetch_articles',
+				'step-fetch-articles': {
+					id: 'step-fetch-articles',
 					name: 'Fetch articles',
 					stepType: 'Table',
 					outputSchema: { rows: { type: 'array', label: 'Rows' } },
-					next: 'step_for_each'
+					next: 'step-for-each'
 				},
-				step_for_each: {
-					id: 'step_for_each',
+				'step-for-each': {
+					id: 'step-for-each',
 					name: 'Each article',
 					stepType: 'Split',
-					loopBody: 'step_ai_translate',
+					loopBody: 'step-ai-translate',
 					next: 'f_done'
 				},
-				step_ai_translate: {
-					id: 'step_ai_translate',
+				'step-ai-translate': {
+					id: 'step-ai-translate',
 					name: 'Translate',
 					stepType: 'AiAgent',
 					tools: ['tool_glossary'],
@@ -367,7 +367,7 @@ describe('editor graph analyzer, scoping & mutations', () => {
 		};
 		for (const sideId of ['tool_glossary', 'mem_style', 'mcp_deepl']) {
 			const scope = availableValuesAt(aiPlan, sideId);
-			expect(scope.entries.find((e) => e.key === 'step_fetch_articles.rows')?.guaranteed).toBe(
+			expect(scope.entries.find((e) => e.key === 'step-fetch-articles.rows')?.guaranteed).toBe(
 				true
 			);
 			expect(scope.entries.some((e) => e.path === 'item')).toBe(true);

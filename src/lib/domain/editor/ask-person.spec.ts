@@ -67,8 +67,8 @@ function makeDuplicateLabelScope(): AvailableValueScope {
 			scopeKind: 'input' as const
 		},
 		{
-			key: 'step_a.status',
-			stepId: 'step_a',
+			key: 'step-a.status',
+			stepId: 'step-a',
 			path: 'status',
 			label: 'Status',
 			sourceLabel: 'Check warehouse',
@@ -78,8 +78,8 @@ function makeDuplicateLabelScope(): AvailableValueScope {
 			scopeKind: 'step' as const
 		},
 		{
-			key: 'step_b.status',
-			stepId: 'step_b',
+			key: 'step-b.status',
+			stepId: 'step-b',
 			path: 'status',
 			label: 'Status',
 			sourceLabel: 'Read shipping',
@@ -101,7 +101,7 @@ describe('ask-person DSL compiler & domain model', () => {
 		expect(bracketLabelForEntry(scope.entries[3], scope)).toBe('Read shipping › Status');
 
 		expect(mustacheToBracketText('Ship {{__input.order_id}}?', scope)).toBe('Ship [Order]?');
-		expect(mustacheToBracketText('State: {{step_b.status}}', scope)).toBe(
+		expect(mustacheToBracketText('State: {{step-b.status}}', scope)).toBe(
 			'State: [Read shipping › Status]'
 		);
 
@@ -129,7 +129,7 @@ describe('ask-person DSL compiler & domain model', () => {
 		});
 
 		expect(
-			mappingValueToBracketText({ type: 'reference', stepId: 'step_a', path: 'status' }, scope)
+			mappingValueToBracketText({ type: 'reference', stepId: 'step-a', path: 'status' }, scope)
 		).toBe('[Check warehouse › Status]');
 		expect(
 			mappingValueToBracketText({ type: 'template', template: 'Order {{__input.order_id}}' }, scope)
@@ -138,7 +138,7 @@ describe('ask-person DSL compiler & domain model', () => {
 
 	it('decompiles acme Ask-a-person fixtures (wfSplit, wfPayBill, wfDiscount, wfReturn) accurately', () => {
 		const split = getAcmePlan('Split shipments when stock is short');
-		const mSplit = decompileAskPerson(split.plan, 'step_ask_split');
+		const mSplit = decompileAskPerson(split.plan, 'step-ask-split');
 		expect(mSplit.started).toBe(true);
 		expect(mSplit.actionKey).toBe('ask_split');
 		expect(mSplit.mode).toBe('choice');
@@ -151,17 +151,17 @@ describe('ask-person DSL compiler & domain model', () => {
 			['Extra shipping', '[Extra shipping]']
 		]);
 		expect(mSplit.answers.map((a) => [a.value, a.label, a.next])).toEqual([
-			['split', 'Split it', 'step_dhl_split'],
-			['wait', 'Wait for Friday', 'step_email_wait']
+			['split', 'Split it', 'step-dhl-split'],
+			['wait', 'Wait for Friday', 'step-email-wait']
 		]);
 		expect(mSplit.defaultAnswer).toBe('split');
-		expect(mSplit.onWait).toBe('step_notify_warehouse');
+		expect(mSplit.onWait).toBe('step-notify-warehouse');
 		expect(mSplit.within).toBe(21 * 3_600_000);
 		expect(mSplit.onTimeout).toBe('remind');
 		expect(mSplit.assignee).toEqual({ kind: 'person', personId: 'u_me', name: 'Lena Fischer' });
 
 		const payBill = getAcmePlan('Pay approved vendor bills');
-		const mPay = decompileAskPerson(payBill.plan, 'step_ask_pay_bill');
+		const mPay = decompileAskPerson(payBill.plan, 'step-ask-pay-bill');
 		expect(mPay.answers).toHaveLength(3);
 		expect(mPay.facts.find((f) => f.label === 'Due')?.value).toBe('in 6 days');
 		expect(mPay.warning).toEqual({
@@ -172,10 +172,10 @@ describe('ask-person DSL compiler & domain model', () => {
 		});
 
 		const ret = getAcmePlan('Approve return requests');
-		const mRet = decompileAskPerson(ret.plan, 'step_ask_return');
+		const mRet = decompileAskPerson(ret.plan, 'step-ask-return');
 		expect(mRet.started).toBe(true);
 		expect(mRet.switchStepId).toBeNull();
-		expect(mRet.fallbackNext).toBe('finish_done');
+		expect(mRet.fallbackNext).toBe('finish-done');
 		expect(mRet.facts.map((f) => [f.key, f.label])).toEqual([
 			['return_reason', 'Return reason'],
 			['refund_amount', 'Refund amount'],
@@ -239,12 +239,12 @@ describe('ask-person DSL compiler & domain model', () => {
 
 	it('enforces immutable actionKey across question renames and Draft it responses', () => {
 		const split = getAcmePlan('Split shipments when stock is short');
-		const mSplit = decompileAskPerson(split.plan, 'step_ask_split');
+		const mSplit = decompileAskPerson(split.plan, 'step-ask-split');
 		mSplit.question = 'Completely renamed question?';
 		mSplit.actionKey = 'attempt_to_overwrite';
 
 		const compiledSplit = compileAskPersonToPlan(split.plan, mSplit);
-		expect(compiledSplit.steps.step_ask_split.actionKey).toBe('ask_split');
+		expect(compiledSplit.steps['step-ask-split'].actionKey).toBe('ask_split');
 
 		// New uninitialized step derives actionKey once on first non-empty question, then locks
 		const freshPlan: ExecutionPlan = {
@@ -304,71 +304,71 @@ describe('ask-person DSL compiler & domain model', () => {
 
 	it('syncs Switch cases, retains removed branch steps as orphans, and keeps shared steps reachable', () => {
 		const split = getAcmePlan('Split shipments when stock is short');
-		const m = decompileAskPerson(split.plan, 'step_ask_split');
+		const m = decompileAskPerson(split.plan, 'step-ask-split');
 
 		// Add a 3rd answer
 		m.answers.push({ id: 'a3', value: 'cancel', label: 'Cancel order', effect: '', next: null });
 		const withThree = compileAskPersonToPlan(split.plan, m);
-		expect(withThree.steps.step_route.cases).toHaveLength(3);
-		expect(withThree.steps.step_route.cases?.[2]).toEqual({
+		expect(withThree.steps['step-route'].cases).toHaveLength(3);
+		expect(withThree.steps['step-route'].cases?.[2]).toEqual({
 			value: 'cancel',
 			label: 'Cancel order',
 			next: null
 		});
 
-		// Remove the 2nd answer ("Wait for Friday" -> step_email_wait)
-		const mRemoved = decompileAskPerson(withThree, 'step_ask_split');
+		// Remove the 2nd answer ("Wait for Friday" -> step-email-wait)
+		const mRemoved = decompileAskPerson(withThree, 'step-ask-split');
 		mRemoved.answers = mRemoved.answers.filter((a) => a.value !== 'wait');
 		const afterRemove = compileAskPersonToPlan(withThree, mRemoved);
-		expect(afterRemove.steps.step_email_wait).toBeTruthy();
+		expect(afterRemove.steps['step-email-wait']).toBeTruthy();
 		const metaAfterRemove = analyzePlan(afterRemove);
-		expect(metaAfterRemove.orphanGroups.some((g) => g.stepIds.includes('step_email_wait'))).toBe(
+		expect(metaAfterRemove.orphanGroups.some((g) => g.stepIds.includes('step-email-wait'))).toBe(
 			true
 		);
 
-		// Shared downstream step (wfDiscount): removing 1 of 2 cases pointing to step_send_quote keeps it reachable
+		// Shared downstream step (wfDiscount): removing 1 of 2 cases pointing to step-send-quote keeps it reachable
 		const discount = getAcmePlan('Approve partner discounts');
-		const mDisc = decompileAskPerson(discount.plan, 'step_ask_discount');
+		const mDisc = decompileAskPerson(discount.plan, 'step-ask-discount');
 		mDisc.answers = mDisc.answers.slice(0, 1);
 		const afterDisc = compileAskPersonToPlan(discount.plan, mDisc);
 		expect(analyzePlan(afterDisc).orphanGroups).toHaveLength(0);
-		expect(analyzePlan(afterDisc).reachableStepIds.has('step_send_quote')).toBe(true);
+		expect(analyzePlan(afterDisc).reachableStepIds.has('step-send-quote')).toBe(true);
 	});
 
-	it('lazily creates Switch on wfReturn via ensureAskSwitchStep without losing finish_done', () => {
+	it('lazily creates Switch on wfReturn via ensureAskSwitchStep without losing finish-done', () => {
 		const ret = getAcmePlan('Approve return requests');
-		const mRet = decompileAskPerson(ret.plan, 'step_ask_return');
+		const mRet = decompileAskPerson(ret.plan, 'step-ask-return');
 		const { plan: withSwitch, switchStepId } = ensureAskSwitchStep(ret.plan, mRet);
 
-		expect(switchStepId).toBe('switch_step_ask_return');
-		expect(withSwitch.steps.step_ask_return.next).toBe(switchStepId);
+		expect(switchStepId).toBe('switch-step-ask-return');
+		expect(withSwitch.steps['step-ask-return'].next).toBe(switchStepId);
 		expect(withSwitch.steps[switchStepId].stepType).toBe('Switch');
-		expect(withSwitch.steps[switchStepId].defaultCase).toBe('finish_done');
-		expect(analyzePlan(withSwitch).reachableStepIds.has('finish_done')).toBe(true);
+		expect(withSwitch.steps[switchStepId].defaultCase).toBe('finish-done');
+		expect(analyzePlan(withSwitch).reachableStepIds.has('finish-done')).toBe(true);
 	});
 
 	it('supports choice -> yesno and choice -> form mode switching and orphan retention', () => {
 		const split = getAcmePlan('Split shipments when stock is short');
-		const m = decompileAskPerson(split.plan, 'step_ask_split');
+		const m = decompileAskPerson(split.plan, 'step-ask-split');
 
 		const mYesNo = switchDraftMode(m, 'yesno');
 		const planYesNo = compileAskPersonToPlan(split.plan, mYesNo);
-		expect(planYesNo.steps.step_ask_split.responseSchema?.decision.type).toBe('boolean');
-		expect(planYesNo.steps.step_route.cases?.map((c) => c.value)).toEqual([true, false]);
+		expect(planYesNo.steps['step-ask-split'].responseSchema?.decision.type).toBe('boolean');
+		expect(planYesNo.steps['step-route'].cases?.map((c) => c.value)).toEqual([true, false]);
 		expect(analyzePlan(planYesNo).orphanGroups.length).toBeGreaterThan(0);
 
 		const mForm = switchDraftMode(m, 'form');
 		const planForm = compileAskPersonToPlan(split.plan, mForm);
-		expect(planForm.steps.step_ask_split.mode).toBe('form');
-		expect(planForm.steps.step_route).toBeUndefined();
-		expect(planForm.steps.step_ask_split.next).toBe('finish_done');
-		expect(planForm.steps.step_dhl_split).toBeTruthy();
+		expect(planForm.steps['step-ask-split'].mode).toBe('form');
+		expect(planForm.steps['step-route']).toBeUndefined();
+		expect(planForm.steps['step-ask-split'].next).toBe('finish-done');
+		expect(planForm.steps['step-dhl-split']).toBeTruthy();
 		expect(analyzePlan(planForm).orphanGroups.length).toBeGreaterThan(0);
 	});
 
 	it('clones safely with Proxy inputs (zero structuredClone) and produces clean MappingValues', () => {
 		const split = getAcmePlan('Split shipments when stock is short');
-		const m = decompileAskPerson(split.plan, 'step_ask_split');
+		const m = decompileAskPerson(split.plan, 'step-ask-split');
 		m.why = '[In stock] delayed; custom [ManualVar]';
 		m.facts.push({ id: 'f_manual', key: 'manual', label: 'Manual', value: '[ManualVar]' });
 
@@ -377,12 +377,12 @@ describe('ask-person DSL compiler & domain model', () => {
 		const compiled = compileAskPersonToPlan(proxiedPlan, proxiedModel);
 
 		expect(compiled).not.toBe(split.plan);
-		expect(compiled.steps.step_ask_split.context?.manual).toEqual({
+		expect(compiled.steps['step-ask-split'].context?.manual).toEqual({
 			type: 'immediate',
 			value: '[ManualVar]'
 		});
-		const scope = availableValuesAt(compiled, 'step_ask_split');
-		const diags = collectStepDiagnostics(compiled.steps.step_ask_split, compiled, { scope });
+		const scope = availableValuesAt(compiled, 'step-ask-split');
+		const diags = collectStepDiagnostics(compiled.steps['step-ask-split'], compiled, { scope });
 		expect(diags.filter((d) => d.code === 'invalid_template_ref')).toHaveLength(0);
 	});
 
@@ -411,8 +411,8 @@ describe('ask-person DSL compiler & domain model', () => {
 
 		// Preview & warning evaluation
 		const payBill = getAcmePlan('Pay approved vendor bills');
-		const mPay = decompileAskPerson(payBill.plan, 'step_ask_pay_bill');
-		const scope = availableValuesAt(payBill.plan, 'step_ask_pay_bill');
+		const mPay = decompileAskPerson(payBill.plan, 'step-ask-pay-bill');
+		const scope = availableValuesAt(payBill.plan, 'step-ask-pay-bill');
 		const preview = buildLocalPreviewDecision({
 			model: mPay,
 			plan: payBill.plan,
@@ -447,10 +447,10 @@ describe('ask-person DSL compiler & domain model', () => {
 		expect(deriveActionKey('Ship order [Order] in two parts?')).toBe('ask_ship_order_in_two_parts');
 
 		const split = getAcmePlan('Split shipments when stock is short');
-		const splitScope = availableValuesAt(split.plan, 'step_ask_split');
+		const splitScope = availableValuesAt(split.plan, 'step-ask-split');
 		const tokens = collectRunValueTokens(splitScope, null);
 		expect(tokens.map((t) => t.label)).toContain('Order');
-		const mSplit = decompileAskPerson(split.plan, 'step_ask_split');
+		const mSplit = decompileAskPerson(split.plan, 'step-ask-split');
 		expect(listUnusedFactTokens(mSplit.facts, splitScope, null).map((u) => u.label)).not.toContain(
 			'Order'
 		);
@@ -461,25 +461,25 @@ describe('ask-person DSL compiler & domain model', () => {
 		const restoredFacts = addFactFromScopeEntry(reducedFacts, orderTok, splitScope);
 		expect(restoredFacts[restoredFacts.length - 1].value).toBe('[Order]');
 
-		const branches = getAskPersonBranches(split.plan, 'step_ask_split');
-		expect(branches.switchStepId).toBe('step_route');
+		const branches = getAskPersonBranches(split.plan, 'step-ask-split');
+		expect(branches.switchStepId).toBe('step-route');
 		expect(branches.branches).toHaveLength(2);
 		expect(
-			isTargetOwnedByAskStep(split.plan, 'step_ask_split', {
+			isTargetOwnedByAskStep(split.plan, 'step-ask-split', {
 				kind: 'on-wait',
-				fromStepId: 'step_ask_split'
+				fromStepId: 'step-ask-split'
 			})
 		).toBe(true);
 		expect(
-			isTargetOwnedByAskStep(split.plan, 'step_ask_split', {
+			isTargetOwnedByAskStep(split.plan, 'step-ask-split', {
 				kind: 'step-next',
-				fromStepId: 'step_dhl_split'
+				fromStepId: 'step-dhl-split'
 			})
 		).toBe(true);
 		expect(
-			isTargetOwnedByAskStep(split.plan, 'step_ask_split', {
+			isTargetOwnedByAskStep(split.plan, 'step-ask-split', {
 				kind: 'step-next',
-				fromStepId: 'step_1'
+				fromStepId: 'step-1'
 			})
 		).toBe(false);
 	});
@@ -487,18 +487,18 @@ describe('ask-person DSL compiler & domain model', () => {
 	it('preserves blank answer labels across compile/decompile round-trip, handles form before-finish-copy, supports allowRederiveActionKey, and ignores empty gt thresholds', () => {
 		// Defect 3: choice & yesno blank labels survive round-trip and fail validation
 		const split = getAcmePlan('Split shipments when stock is short');
-		const mChoice = decompileAskPerson(split.plan, 'step_ask_split');
+		const mChoice = decompileAskPerson(split.plan, 'step-ask-split');
 		mChoice.answers[0].label = '';
 		mChoice.answers[1].label = '';
 		const compiledChoice = compileAskPersonToPlan(split.plan, mChoice);
-		const roundChoice = decompileAskPerson(compiledChoice, 'step_ask_split');
+		const roundChoice = decompileAskPerson(compiledChoice, 'step-ask-split');
 		expect(roundChoice.answers.map((a) => a.label)).toEqual(['', '']);
 		expect(validateAskPersonModel(roundChoice).map((p) => p.code)).toContain('too_few_answers');
 
-		const mYesNo = switchDraftMode(decompileAskPerson(split.plan, 'step_ask_split'), 'yesno');
+		const mYesNo = switchDraftMode(decompileAskPerson(split.plan, 'step-ask-split'), 'yesno');
 		mYesNo.answers[0].label = '';
 		const compiledYesNo = compileAskPersonToPlan(split.plan, mYesNo);
-		const roundYesNo = decompileAskPerson(compiledYesNo, 'step_ask_split');
+		const roundYesNo = decompileAskPerson(compiledYesNo, 'step-ask-split');
 		expect(roundYesNo.answers[0].label).toBe('');
 		expect(validateAskPersonModel(roundYesNo).map((p) => p.code)).toContain('too_few_answers');
 
@@ -534,14 +534,14 @@ describe('ask-person DSL compiler & domain model', () => {
 
 		// Defect 5: form mode before-finish-copy is owned by Ask step
 		const ret = getAcmePlan('Approve return requests');
-		const mForm = switchDraftMode(decompileAskPerson(ret.plan, 'step_ask_return'), 'form');
+		const mForm = switchDraftMode(decompileAskPerson(ret.plan, 'step-ask-return'), 'form');
 		const formPlan = compileAskPersonToPlan(ret.plan, mForm);
 		expect(
-			isTargetOwnedByAskStep(formPlan, 'step_ask_return', {
+			isTargetOwnedByAskStep(formPlan, 'step-ask-return', {
 				kind: 'before-finish-copy',
-				fromStepId: 'step_ask_return',
+				fromStepId: 'step-ask-return',
 				edgeSlot: { kind: 'next' },
-				finishStepId: 'finish_done'
+				finishStepId: 'finish-done'
 			})
 		).toBe(true);
 

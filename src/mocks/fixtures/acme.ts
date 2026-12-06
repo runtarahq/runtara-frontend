@@ -1209,7 +1209,7 @@ function seedWorkflowPlans(db: Db) {
 	const wfReorder = db.workflows.find((x) => x.id === 'wf_reorder');
 	if (wfReorder) {
 		const plan: ExecutionPlan = {
-			entryPoint: 'step_1',
+			entryPoint: 'step-1',
 			inputSchema: {
 				warehouse: { type: 'string', label: 'Warehouse', default: 'Leipzig' },
 				min_buffer_days: { type: 'integer', label: 'Buffer days', default: 7 }
@@ -1219,12 +1219,12 @@ function seedWorkflowPlans(db: Db) {
 				{
 					id: 'note_supplier',
 					text: 'Uses Lumen Supply API; retries 3 times on timeout.',
-					anchorStepId: 'step_3'
+					anchorStepId: 'step-3'
 				}
 			],
 			steps: {
-				step_1: {
-					id: 'step_1',
+				'step-1': {
+					id: 'step-1',
 					name: 'Read stock levels',
 					stepType: 'Table',
 					tableId: inv,
@@ -1240,27 +1240,27 @@ function seedWorkflowPlans(db: Db) {
 					outputs: {
 						rows: { type: 'immediate', value: [{ sku: 'LMP-ARC-01', qty: 4, reorderPoint: 15 }] }
 					},
-					next: 'step_2'
+					next: 'step-2'
 				},
-				step_2: {
-					id: 'step_2',
+				'step-2': {
+					id: 'step-2',
 					name: 'Find items below threshold',
 					stepType: 'Condition',
 					condition: {
 						logic: 'and',
 						rules: [
 							{
-								fact: { type: 'reference', stepId: 'step_1', path: 'rows.0.qty' },
+								fact: { type: 'reference', stepId: 'step-1', path: 'rows.0.qty' },
 								op: 'lt',
 								value: { type: 'immediate', value: 15 }
 							}
 						]
 					},
-					onTrue: 'step_3',
-					onFalse: 'finish_done'
+					onTrue: 'step-3',
+					onFalse: 'finish-done'
 				},
-				step_3: {
-					id: 'step_3',
+				'step-3': {
+					id: 'step-3',
 					name: 'Order from supplier',
 					stepType: 'Http',
 					connectionId: 'c_supplier',
@@ -1270,47 +1270,47 @@ function seedWorkflowPlans(db: Db) {
 					timeoutMs: 30000,
 					inputMapping: {
 						supplier: { type: 'immediate', value: 'Lumen Supply' },
-						items: { type: 'reference', stepId: 'step_1', path: 'rows' }
+						items: { type: 'reference', stepId: 'step-1', path: 'rows' }
 					},
-					next: 'step_4'
+					next: 'step-4'
 				},
-				step_4: {
-					id: 'step_4',
+				'step-4': {
+					id: 'step-4',
 					name: 'Record the order',
 					stepType: 'Table',
 					tableId: po,
 					action: 'insert',
 					inputMapping: {
-						purchase_order: { type: 'reference', stepId: 'step_3', path: 'order_number' }
+						purchase_order: { type: 'reference', stepId: 'step-3', path: 'order_number' }
 					},
-					next: 'step_5'
+					next: 'step-5'
 				},
-				step_5: {
-					id: 'step_5',
+				'step-5': {
+					id: 'step-5',
 					name: 'Tell the warehouse',
 					stepType: 'Slack',
 					connectionId: 'c_slack',
 					action: 'post_message',
 					inputMapping: {
 						channel: { type: 'immediate', value: '#warehouse' },
-						text: { type: 'template', template: 'Ordered stock for {{step_1.rows.0.sku}}' }
+						text: { type: 'template', template: 'Ordered stock for {{step-1.rows.0.sku}}' }
 					},
-					next: 'step_6'
+					next: 'step-6'
 				},
-				step_6: {
-					id: 'step_6',
+				'step-6': {
+					id: 'step-6',
 					name: 'Update the forecast',
 					stepType: 'Table',
 					tableId: inv,
 					action: 'update',
-					next: 'finish_done'
+					next: 'finish-done'
 				},
-				finish_done: {
-					id: 'finish_done',
+				'finish-done': {
+					id: 'finish-done',
 					name: 'Done',
 					stepType: 'Finish',
 					outputs: {
-						purchase_order: { type: 'reference', stepId: 'step_4', path: 'id' },
+						purchase_order: { type: 'reference', stepId: 'step-4', path: 'id' },
 						updated: { type: 'immediate', value: true }
 					}
 				}
@@ -1331,7 +1331,7 @@ function seedWorkflowPlans(db: Db) {
 	if (wfSplit) {
 		db.plans[wfSplit.id] = {
 			live: {
-				entryPoint: 'step_1',
+				entryPoint: 'step-1',
 				inputSchema: {
 					order_id: { type: 'string', label: 'Order', default: '#1042' },
 					customer: { type: 'string', label: 'Customer', default: 'Jana Weber, Leipzig' },
@@ -1340,8 +1340,8 @@ function seedWorkflowPlans(db: Db) {
 					extra_shipping: { type: 'number', label: 'Extra shipping', default: 6.9 }
 				},
 				steps: {
-					step_1: {
-						id: 'step_1',
+					'step-1': {
+						id: 'step-1',
 						name: 'Read open shipment',
 						stepType: 'Table',
 						tableId: shipments,
@@ -1349,16 +1349,16 @@ function seedWorkflowPlans(db: Db) {
 						inputMapping: {
 							order_id: { type: 'reference', stepId: '__input', path: 'order_id' }
 						},
-						next: 'step_helper'
+						next: 'step-helper'
 					},
-					step_helper: {
-						id: 'step_helper',
+					'step-helper': {
+						id: 'step-helper',
 						name: 'Current timestamp',
 						stepType: 'CurrentTimestamp',
-						next: 'step_ask_split'
+						next: 'step-ask-split'
 					},
-					step_ask_split: {
-						id: 'step_ask_split',
+					'step-ask-split': {
+						id: 'step-ask-split',
 						name: 'Ask a person',
 						stepType: 'WaitForSignal',
 						actionKey: 'ask_split',
@@ -1398,11 +1398,11 @@ function seedWorkflowPlans(db: Db) {
 						assignee: { kind: 'person', personId: 'u_me', name: 'Lena Fischer' },
 						timeoutMs: 21 * 3_600_000,
 						onTimeout: 'remind',
-						onWait: 'step_notify_warehouse',
-						next: 'step_route'
+						onWait: 'step-notify-warehouse',
+						next: 'step-route'
 					},
-					step_notify_warehouse: {
-						id: 'step_notify_warehouse',
+					'step-notify-warehouse': {
+						id: 'step-notify-warehouse',
 						name: 'Post in #fulfilment',
 						stepType: 'Slack',
 						connectionId: 'c_slack',
@@ -1412,38 +1412,38 @@ function seedWorkflowPlans(db: Db) {
 							text: { type: 'immediate', value: 'Waiting on split decision' }
 						}
 					},
-					step_route: {
-						id: 'step_route',
+					'step-route': {
+						id: 'step-route',
 						name: 'Route by answer',
 						stepType: 'Switch',
 						cases: [
-							{ value: 'split', label: 'Split it', next: 'step_dhl_split' },
-							{ value: 'wait', label: 'Wait for Friday', next: 'step_email_wait' }
+							{ value: 'split', label: 'Split it', next: 'step-dhl-split' },
+							{ value: 'wait', label: 'Wait for Friday', next: 'step-email-wait' }
 						],
-						defaultCase: 'finish_done'
+						defaultCase: 'finish-done'
 					},
-					step_dhl_split: {
-						id: 'step_dhl_split',
+					'step-dhl-split': {
+						id: 'step-dhl-split',
 						name: 'Create split DHL label',
 						stepType: 'Http',
 						connectionId: 'c_dhl',
 						action: 'create_shipment',
-						next: 'finish_done'
+						next: 'finish-done'
 					},
-					step_email_wait: {
-						id: 'step_email_wait',
+					'step-email-wait': {
+						id: 'step-email-wait',
 						name: 'Email customer about Friday',
 						stepType: 'Gmail',
 						connectionId: 'c_gmail',
 						action: 'send_email',
-						next: 'finish_done'
+						next: 'finish-done'
 					},
-					finish_done: {
-						id: 'finish_done',
+					'finish-done': {
+						id: 'finish-done',
 						name: 'Done',
 						stepType: 'Finish',
 						outputs: {
-							decision: { type: 'reference', stepId: 'step_ask_split', path: 'decision' }
+							decision: { type: 'reference', stepId: 'step-ask-split', path: 'decision' }
 						}
 					}
 				}
@@ -1466,7 +1466,7 @@ function seedWorkflowPlans(db: Db) {
 	if (wfPayBill) {
 		db.plans[wfPayBill.id] = {
 			live: {
-				entryPoint: 'step_1',
+				entryPoint: 'step-1',
 				inputSchema: {
 					supplier: { type: 'string', label: 'Supplier', default: 'Nordlicht Leuchten GmbH' },
 					bill: { type: 'string', label: 'Bill', default: 'NL-2026-1187' },
@@ -1474,16 +1474,16 @@ function seedWorkflowPlans(db: Db) {
 					purchase_order: { type: 'string', label: 'Purchase order', default: 'None found' }
 				},
 				steps: {
-					step_1: {
-						id: 'step_1',
+					'step-1': {
+						id: 'step-1',
 						name: 'Match bill to purchase order',
 						stepType: 'Table',
 						tableId: bills,
 						action: 'query',
-						next: 'step_ask_pay_bill'
+						next: 'step-ask-pay-bill'
 					},
-					step_ask_pay_bill: {
-						id: 'step_ask_pay_bill',
+					'step-ask-pay-bill': {
+						id: 'step-ask-pay-bill',
 						name: 'Ask a person',
 						stepType: 'WaitForSignal',
 						actionKey: 'ask_pay_bill',
@@ -1532,45 +1532,45 @@ function seedWorkflowPlans(db: Db) {
 						assignee: { kind: 'person', personId: 'u_me', name: 'Lena Fischer' },
 						timeoutMs: 48 * 3_600_000,
 						onTimeout: 'remind',
-						next: 'step_route'
+						next: 'step-route'
 					},
-					step_route: {
-						id: 'step_route',
+					'step-route': {
+						id: 'step-route',
 						name: 'Route by answer',
 						stepType: 'Switch',
 						cases: [
-							{ value: 'pay', label: 'Pay it', next: 'step_bank_pay' },
-							{ value: 'hold', label: 'Hold and ask Nordlicht', next: 'step_email_hold' },
-							{ value: 'reject', label: 'Reject it', next: 'step_err_reject' }
+							{ value: 'pay', label: 'Pay it', next: 'step-bank-pay' },
+							{ value: 'hold', label: 'Hold and ask Nordlicht', next: 'step-email-hold' },
+							{ value: 'reject', label: 'Reject it', next: 'step-err-reject' }
 						],
-						defaultCase: 'finish_done'
+						defaultCase: 'finish-done'
 					},
-					step_bank_pay: {
-						id: 'step_bank_pay',
+					'step-bank-pay': {
+						id: 'step-bank-pay',
 						name: 'Schedule Commerzbank transfer',
 						stepType: 'Http',
 						connectionId: 'c_bank',
 						action: 'transfer',
-						next: 'finish_done'
+						next: 'finish-done'
 					},
-					step_email_hold: {
-						id: 'step_email_hold',
+					'step-email-hold': {
+						id: 'step-email-hold',
 						name: 'Ask vendor for PO number',
 						stepType: 'Gmail',
 						connectionId: 'c_gmail',
 						action: 'send_email',
-						next: 'finish_done'
+						next: 'finish-done'
 					},
-					step_err_reject: {
-						id: 'step_err_reject',
+					'step-err-reject': {
+						id: 'step-err-reject',
 						name: 'Reject unapproved bill',
 						stepType: 'Error',
 						errorCode: 'BUDGET_REJECTED',
 						errorMessage: 'Bill was rejected during approval.',
 						errorKind: 'permanent'
 					},
-					finish_done: {
-						id: 'finish_done',
+					'finish-done': {
+						id: 'finish-done',
 						name: 'Done',
 						stepType: 'Finish'
 					}
@@ -1583,18 +1583,18 @@ function seedWorkflowPlans(db: Db) {
 	if (wfRefund) {
 		db.plans[wfRefund.id] = {
 			live: {
-				entryPoint: 'step_1',
+				entryPoint: 'step-1',
 				steps: {
-					step_1: {
-						id: 'step_1',
+					'step-1': {
+						id: 'step-1',
 						name: 'Look up return',
 						stepType: 'Table',
 						tableId: returnsTbl,
 						action: 'query',
-						next: 'step_ask_refund'
+						next: 'step-ask-refund'
 					},
-					step_ask_refund: {
-						id: 'step_ask_refund',
+					'step-ask-refund': {
+						id: 'step-ask-refund',
 						name: 'Ask a person',
 						stepType: 'WaitForSignal',
 						actionKey: 'ask_refund',
@@ -1630,35 +1630,35 @@ function seedWorkflowPlans(db: Db) {
 						assignee: { kind: 'person', personId: 'u_me', name: 'Lena Fischer' },
 						timeoutMs: 20 * 3_600_000,
 						onTimeout: 'fail',
-						next: 'step_route'
+						next: 'step-route'
 					},
-					step_route: {
-						id: 'step_route',
+					'step-route': {
+						id: 'step-route',
 						name: 'Route by answer',
 						stepType: 'Switch',
 						cases: [
-							{ value: 'refund', label: 'Refund it', next: 'step_stripe_refund' },
-							{ value: 'replace', label: 'Send a replacement', next: 'step_dhl_replace' }
+							{ value: 'refund', label: 'Refund it', next: 'step-stripe-refund' },
+							{ value: 'replace', label: 'Send a replacement', next: 'step-dhl-replace' }
 						],
-						defaultCase: 'finish_done'
+						defaultCase: 'finish-done'
 					},
-					step_stripe_refund: {
-						id: 'step_stripe_refund',
+					'step-stripe-refund': {
+						id: 'step-stripe-refund',
 						name: 'Issue Stripe refund',
 						stepType: 'Http',
 						connectionId: 'c_stripe',
 						action: 'refund',
-						next: 'finish_done'
+						next: 'finish-done'
 					},
-					step_dhl_replace: {
-						id: 'step_dhl_replace',
+					'step-dhl-replace': {
+						id: 'step-dhl-replace',
 						name: 'Ship replacement lamp',
 						stepType: 'Http',
 						connectionId: 'c_dhl',
 						action: 'create_shipment',
-						next: 'finish_done'
+						next: 'finish-done'
 					},
-					finish_done: { id: 'finish_done', name: 'Done', stepType: 'Finish' }
+					'finish-done': { id: 'finish-done', name: 'Done', stepType: 'Finish' }
 				}
 			}
 		};
@@ -1668,18 +1668,18 @@ function seedWorkflowPlans(db: Db) {
 	if (wfDiscount) {
 		db.plans[wfDiscount.id] = {
 			live: {
-				entryPoint: 'step_1',
+				entryPoint: 'step-1',
 				steps: {
-					step_1: {
-						id: 'step_1',
+					'step-1': {
+						id: 'step-1',
 						name: 'Fetch partner renewal',
 						stepType: 'Http',
 						connectionId: 'c_salesforce',
 						action: 'get_deal',
-						next: 'step_ask_discount'
+						next: 'step-ask-discount'
 					},
-					step_ask_discount: {
-						id: 'step_ask_discount',
+					'step-ask-discount': {
+						id: 'step-ask-discount',
 						name: 'Ask a person',
 						stepType: 'WaitForSignal',
 						actionKey: 'ask_discount',
@@ -1716,27 +1716,27 @@ function seedWorkflowPlans(db: Db) {
 						assignee: { kind: 'team', teamId: 't_ops', teamName: 'Operations leads' },
 						timeoutMs: 40 * 3_600_000,
 						onTimeout: 'remind',
-						next: 'step_route'
+						next: 'step-route'
 					},
-					step_route: {
-						id: 'step_route',
+					'step-route': {
+						id: 'step-route',
 						name: 'Route by answer',
 						stepType: 'Switch',
 						cases: [
-							{ value: 'fifteen', label: 'Give 15%', next: 'step_send_quote' },
-							{ value: 'ten', label: 'Offer 10%', next: 'step_send_quote' }
+							{ value: 'fifteen', label: 'Give 15%', next: 'step-send-quote' },
+							{ value: 'ten', label: 'Offer 10%', next: 'step-send-quote' }
 						],
-						defaultCase: 'finish_done'
+						defaultCase: 'finish-done'
 					},
-					step_send_quote: {
-						id: 'step_send_quote',
+					'step-send-quote': {
+						id: 'step-send-quote',
 						name: 'Update renewal quote',
 						stepType: 'Http',
 						connectionId: 'c_salesforce',
 						action: 'update_quote',
-						next: 'finish_done'
+						next: 'finish-done'
 					},
-					finish_done: { id: 'finish_done', name: 'Done', stepType: 'Finish' }
+					'finish-done': { id: 'finish-done', name: 'Done', stepType: 'Finish' }
 				}
 			}
 		};
@@ -1746,18 +1746,18 @@ function seedWorkflowPlans(db: Db) {
 	if (wfPauseAds) {
 		db.plans[wfPauseAds.id] = {
 			live: {
-				entryPoint: 'step_1',
+				entryPoint: 'step-1',
 				steps: {
-					step_1: {
-						id: 'step_1',
+					'step-1': {
+						id: 'step-1',
 						name: 'Read campaign spend',
 						stepType: 'Http',
 						connectionId: 'c_gads',
 						action: 'get_spend',
-						next: 'step_ask_pause_ads'
+						next: 'step-ask-pause-ads'
 					},
-					step_ask_pause_ads: {
-						id: 'step_ask_pause_ads',
+					'step-ask-pause-ads': {
+						id: 'step-ask-pause-ads',
 						name: 'Ask a person',
 						stepType: 'WaitForSignal',
 						actionKey: 'ask_pause_ads',
@@ -1792,35 +1792,35 @@ function seedWorkflowPlans(db: Db) {
 						assignee: { kind: 'team', teamId: 't_mkt', teamName: 'Marketing' },
 						timeoutMs: 8 * 3_600_000,
 						onTimeout: 'fail',
-						next: 'step_route'
+						next: 'step-route'
 					},
-					step_route: {
-						id: 'step_route',
+					'step-route': {
+						id: 'step-route',
 						name: 'Route by answer',
 						stepType: 'Switch',
 						cases: [
-							{ value: 'pause', label: 'Pause it', next: 'step_pause' },
-							{ value: 'raise', label: 'Raise the budget by €500', next: 'step_raise' }
+							{ value: 'pause', label: 'Pause it', next: 'step-pause' },
+							{ value: 'raise', label: 'Raise the budget by €500', next: 'step-raise' }
 						],
-						defaultCase: 'finish_done'
+						defaultCase: 'finish-done'
 					},
-					step_pause: {
-						id: 'step_pause',
+					'step-pause': {
+						id: 'step-pause',
 						name: 'Pause Google Ads keyword',
 						stepType: 'Http',
 						connectionId: 'c_gads',
 						action: 'pause_keyword',
-						next: 'finish_done'
+						next: 'finish-done'
 					},
-					step_raise: {
-						id: 'step_raise',
+					'step-raise': {
+						id: 'step-raise',
 						name: 'Raise monthly budget',
 						stepType: 'Http',
 						connectionId: 'c_gads',
 						action: 'update_budget',
-						next: 'finish_done'
+						next: 'finish-done'
 					},
-					finish_done: { id: 'finish_done', name: 'Done', stepType: 'Finish' }
+					'finish-done': { id: 'finish-done', name: 'Done', stepType: 'Finish' }
 				}
 			}
 		};
@@ -1830,18 +1830,18 @@ function seedWorkflowPlans(db: Db) {
 	if (wfReturn) {
 		db.plans[wfReturn.id] = {
 			live: {
-				entryPoint: 'step_1',
+				entryPoint: 'step-1',
 				steps: {
-					step_1: {
-						id: 'step_1',
+					'step-1': {
+						id: 'step-1',
 						name: 'Read return request',
 						stepType: 'Table',
 						tableId: returnsTbl,
 						action: 'query',
-						next: 'step_ask_return'
+						next: 'step-ask-return'
 					},
-					step_ask_return: {
-						id: 'step_ask_return',
+					'step-ask-return': {
+						id: 'step-ask-return',
 						name: 'Ask a person',
 						stepType: 'WaitForSignal',
 						actionKey: 'ask_return',
@@ -1863,9 +1863,9 @@ function seedWorkflowPlans(db: Db) {
 						assignee: null,
 						timeoutMs: 72 * 3_600_000,
 						onTimeout: 'fail',
-						next: 'finish_done'
+						next: 'finish-done'
 					},
-					finish_done: { id: 'finish_done', name: 'Done', stepType: 'Finish' }
+					'finish-done': { id: 'finish-done', name: 'Done', stepType: 'Finish' }
 				}
 			}
 		};
@@ -1878,14 +1878,14 @@ function seedWorkflowPlans(db: Db) {
 		wfInvoice.version = Math.max(wfInvoice.version, 4);
 		db.plans[wfConfirm.id] = {
 			live: {
-				entryPoint: 'step_check_order',
+				entryPoint: 'step-check-order',
 				inputSchema: {
 					order_id: { type: 'string', label: 'Order', default: '#2091' },
 					total: { type: 'number', label: 'Total', default: 320 }
 				},
 				steps: {
-					step_check_order: {
-						id: 'step_check_order',
+					'step-check-order': {
+						id: 'step-check-order',
 						name: 'Order is paid',
 						stepType: 'Condition',
 						condition: {
@@ -1898,30 +1898,30 @@ function seedWorkflowPlans(db: Db) {
 								}
 							]
 						},
-						onTrue: 'step_parallel',
-						onFalse: 'finish_done'
+						onTrue: 'step-parallel',
+						onFalse: 'finish-done'
 					},
-					step_parallel: {
-						id: 'step_parallel',
+					'step-parallel': {
+						id: 'step-parallel',
 						name: 'Update systems at once',
 						stepType: 'Parallel',
 						branches: [
-							{ id: 'b_crm', label: 'Update CRM', entryPoint: 'step_crm' },
-							{ id: 'b_invoice', label: 'Invoice', entryPoint: 'step_embed_invoice' }
+							{ id: 'b_crm', label: 'Update CRM', entryPoint: 'step-crm' },
+							{ id: 'b_invoice', label: 'Invoice', entryPoint: 'step-embed-invoice' }
 						],
-						joinStepId: 'step_notify_slack'
+						joinStepId: 'step-notify-slack'
 					},
-					step_crm: {
-						id: 'step_crm',
+					'step-crm': {
+						id: 'step-crm',
 						name: 'Update Salesforce deal',
 						stepType: 'Http',
 						connectionId: 'c_salesforce',
 						action: 'update_deal',
-						onError: 'step_error_notify',
-						next: 'step_notify_slack'
+						onError: 'step-error-notify',
+						next: 'step-notify-slack'
 					},
-					step_embed_invoice: {
-						id: 'step_embed_invoice',
+					'step-embed-invoice': {
+						id: 'step-embed-invoice',
 						name: 'Create invoice',
 						stepType: 'EmbedWorkflow',
 						workflowId: wfInvoice.id,
@@ -1929,25 +1929,25 @@ function seedWorkflowPlans(db: Db) {
 						inputMapping: {
 							order_id: { type: 'reference', stepId: '__input', path: 'order_id' }
 						},
-						next: 'step_notify_slack'
+						next: 'step-notify-slack'
 					},
-					step_error_notify: {
-						id: 'step_error_notify',
+					'step-error-notify': {
+						id: 'step-error-notify',
 						name: 'Notify Sales ops',
 						stepType: 'Slack',
 						connectionId: 'c_slack',
 						action: 'post_message'
 					},
-					step_notify_slack: {
-						id: 'step_notify_slack',
+					'step-notify-slack': {
+						id: 'step-notify-slack',
 						name: 'Confirm in #orders',
 						stepType: 'Slack',
 						connectionId: 'c_slack',
 						action: 'post_message',
-						next: 'finish_done'
+						next: 'finish-done'
 					},
-					finish_done: {
-						id: 'finish_done',
+					'finish-done': {
+						id: 'finish-done',
 						name: 'Done',
 						stepType: 'Finish',
 						outputs: {
@@ -1963,29 +1963,29 @@ function seedWorkflowPlans(db: Db) {
 	if (wfTranslate) {
 		db.plans[wfTranslate.id] = {
 			live: {
-				entryPoint: 'step_fetch_articles',
+				entryPoint: 'step-fetch-articles',
 				steps: {
-					step_fetch_articles: {
-						id: 'step_fetch_articles',
+					'step-fetch-articles': {
+						id: 'step-fetch-articles',
 						name: 'Find untranslated articles',
 						stepType: 'Table',
 						tableId: ordersTbl,
 						action: 'query',
-						next: 'step_for_each'
+						next: 'step-for-each'
 					},
-					step_for_each: {
-						id: 'step_for_each',
+					'step-for-each': {
+						id: 'step-for-each',
 						name: 'Translate each article',
 						stepType: 'Split',
-						items: { type: 'reference', stepId: 'step_fetch_articles', path: 'rows' },
+						items: { type: 'reference', stepId: 'step-fetch-articles', path: 'rows' },
 						parallel: true,
 						maxConcurrency: 3,
 						onItemError: 'continue',
-						loopBody: 'step_ai_translate',
-						next: 'step_post_summary'
+						loopBody: 'step-ai-translate',
+						next: 'step-post-summary'
 					},
-					step_ai_translate: {
-						id: 'step_ai_translate',
+					'step-ai-translate': {
+						id: 'step-ai-translate',
 						name: 'Translate to German',
 						stepType: 'AiAgent',
 						model: 'claude-sonnet-4-5',
@@ -1998,7 +1998,7 @@ function seedWorkflowPlans(db: Db) {
 							title_de: { type: 'string', label: 'German title', required: true },
 							body_de: { type: 'string', label: 'German body', required: true }
 						},
-						next: 'finish_item'
+						next: 'finish-item'
 					},
 					tool_glossary: {
 						id: 'tool_glossary',
@@ -2019,30 +2019,30 @@ function seedWorkflowPlans(db: Db) {
 						connectionId: 'c_hubspot',
 						action: 'glossary'
 					},
-					finish_item: {
-						id: 'finish_item',
+					'finish-item': {
+						id: 'finish-item',
 						name: 'Translated',
 						stepType: 'Finish',
 						outputs: {
-							title_de: { type: 'reference', stepId: 'step_ai_translate', path: 'title_de' }
+							title_de: { type: 'reference', stepId: 'step-ai-translate', path: 'title_de' }
 						}
 					},
-					step_post_summary: {
-						id: 'step_post_summary',
+					'step-post-summary': {
+						id: 'step-post-summary',
 						name: 'Post summary to #content',
 						stepType: 'Slack',
 						connectionId: 'c_slack',
 						action: 'post_message',
-						next: 'finish_done'
+						next: 'finish-done'
 					},
-					finish_done: {
-						id: 'finish_done',
+					'finish-done': {
+						id: 'finish-done',
 						name: 'Done',
 						stepType: 'Finish',
 						outputs: {
 							translated_count: {
 								type: 'reference',
-								stepId: 'step_for_each',
+								stepId: 'step-for-each',
 								path: 'completedCount'
 							}
 						}
@@ -2056,10 +2056,10 @@ function seedWorkflowPlans(db: Db) {
 	if (wfChase) {
 		db.plans[wfChase.id] = {
 			live: {
-				entryPoint: 'step_query_overdue',
+				entryPoint: 'step-query-overdue',
 				steps: {
-					step_query_overdue: {
-						id: 'step_query_overdue',
+					'step-query-overdue': {
+						id: 'step-query-overdue',
 						name: 'Find overdue invoices',
 						stepType: 'Http',
 						connectionId: 'c_stripe',
@@ -2071,28 +2071,28 @@ function seedWorkflowPlans(db: Db) {
 									logic: 'and',
 									rules: [
 										{
-											fact: { type: 'reference', stepId: 'step_query_overdue', path: 'amount' },
+											fact: { type: 'reference', stepId: 'step-query-overdue', path: 'amount' },
 											op: 'gte',
 											value: { type: 'immediate', value: 5000 }
 										}
 									]
 								},
-								next: 'step_slack_vip'
+								next: 'step-slack-vip'
 							}
 						],
-						next: 'step_while_unpaid'
+						next: 'step-while-unpaid'
 					},
-					step_slack_vip: {
-						id: 'step_slack_vip',
+					'step-slack-vip': {
+						id: 'step-slack-vip',
 						name: 'Alert Finance lead',
 						stepType: 'Slack',
 						connectionId: 'c_slack',
 						action: 'post_message',
-						next: 'finish_vip'
+						next: 'finish-vip'
 					},
-					finish_vip: { id: 'finish_vip', name: 'Escalated', stepType: 'Finish' },
-					step_while_unpaid: {
-						id: 'step_while_unpaid',
+					'finish-vip': { id: 'finish-vip', name: 'Escalated', stepType: 'Finish' },
+					'step-while-unpaid': {
+						id: 'step-while-unpaid',
 						name: 'Follow up until paid',
 						stepType: 'While',
 						maxIterations: 20,
@@ -2100,32 +2100,32 @@ function seedWorkflowPlans(db: Db) {
 							logic: 'and',
 							rules: [
 								{
-									fact: { type: 'reference', stepId: 'step_query_overdue', path: 'unpaid' },
+									fact: { type: 'reference', stepId: 'step-query-overdue', path: 'unpaid' },
 									op: 'eq',
 									value: { type: 'immediate', value: true }
 								}
 							]
 						},
-						loopBody: 'step_wait_days',
-						next: 'finish_done'
+						loopBody: 'step-wait-days',
+						next: 'finish-done'
 					},
-					step_wait_days: {
-						id: 'step_wait_days',
+					'step-wait-days': {
+						id: 'step-wait-days',
 						name: 'Wait 7 days',
 						stepType: 'Delay',
 						durationMs: 7 * 86_400_000,
-						next: 'step_send_reminder'
+						next: 'step-send-reminder'
 					},
-					step_send_reminder: {
-						id: 'step_send_reminder',
+					'step-send-reminder': {
+						id: 'step-send-reminder',
 						name: 'Send reminder email',
 						stepType: 'Gmail',
 						connectionId: 'c_gmail',
 						action: 'send_email',
-						next: 'finish_round'
+						next: 'finish-round'
 					},
-					finish_round: { id: 'finish_round', name: 'Round done', stepType: 'Finish' },
-					finish_done: { id: 'finish_done', name: 'Done', stepType: 'Finish' }
+					'finish-round': { id: 'finish-round', name: 'Round done', stepType: 'Finish' },
+					'finish-done': { id: 'finish-done', name: 'Done', stepType: 'Finish' }
 				}
 			}
 		};
@@ -2135,10 +2135,10 @@ function seedWorkflowPlans(db: Db) {
 	if (wfCountStock) {
 		db.plans[wfCountStock.id] = {
 			live: {
-				entryPoint: 'step_lookup_warehouse',
+				entryPoint: 'step-lookup-warehouse',
 				steps: {
-					step_lookup_warehouse: {
-						id: 'step_lookup_warehouse',
+					'step-lookup-warehouse': {
+						id: 'step-lookup-warehouse',
 						name: 'Pick warehouse region',
 						stepType: 'Switch',
 						cases: [
@@ -2153,40 +2153,40 @@ function seedWorkflowPlans(db: Db) {
 								outputs: { warehouse: { type: 'immediate', value: 'Vienna' } }
 							}
 						],
-						next: 'step_filter'
+						next: 'step-filter'
 					},
-					step_filter: {
-						id: 'step_filter',
+					'step-filter': {
+						id: 'step-filter',
 						name: 'Keep active SKUs',
 						stepType: 'Filter',
 						condition: {
 							logic: 'and',
 							rules: [
 								{
-									fact: { type: 'reference', stepId: 'step_lookup_warehouse', path: 'warehouse' },
+									fact: { type: 'reference', stepId: 'step-lookup-warehouse', path: 'warehouse' },
 									op: 'exists'
 								}
 							]
 						},
-						next: 'step_wait_children'
+						next: 'step-wait-children'
 					},
-					step_wait_children: {
-						id: 'step_wait_children',
+					'step-wait-children': {
+						id: 'step-wait-children',
 						name: 'Wait for shelf counts',
 						stepType: 'WaitForInstances',
 						waitForMode: 'all',
-						onError: 'step_stock_error',
-						next: 'finish_done'
+						onError: 'step-stock-error',
+						next: 'finish-done'
 					},
-					step_stock_error: {
-						id: 'step_stock_error',
+					'step-stock-error': {
+						id: 'step-stock-error',
 						name: 'Stock sync failed',
 						stepType: 'Error',
 						errorCode: 'STOCK_SYNC_ERROR',
 						errorMessage: 'Warehouse scanner did not report in time.',
 						errorKind: 'temporary'
 					},
-					finish_done: { id: 'finish_done', name: 'Done', stepType: 'Finish' }
+					'finish-done': { id: 'finish-done', name: 'Done', stepType: 'Finish' }
 				}
 			}
 		};
