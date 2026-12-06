@@ -157,7 +157,7 @@ describe('why a run stopped (10)', () => {
 		expect(stopReason('host lost the lease')).toBe('Host lost the lease');
 		expect(stopReason(null)).toBeNull();
 		const env =
-			'{"category":"permanent","code":"TOO_MANY_UNMATCHED","context":{},"message":"3 payments could not be matched","stepId":"error_2","stepName":"Unnamed"}';
+			'{"category":"permanent","code":"TOO_MANY_UNMATCHED","context":{},"message":"3 payments could not be matched","stepId":"error-2","stepName":"Unnamed"}';
 		expect(stopReason(env)).toBe('3 payments could not be matched (TOO_MANY_UNMATCHED)');
 		expect(statusHead(`Failed at step 2: ${env}`)).toBe('Failed at step 2');
 		expect(statusWords(`Failed at step 2: ${env}`)).toBe(
@@ -165,11 +165,13 @@ describe('why a run stopped (10)', () => {
 		);
 		expect(statusWords('Failed at step 2')).toBe('Failed at step 2');
 		expect(errorEnvelope('not json {oops')).toBeNull();
-		expect(errorEnvelope(env)?.stepId).toBe('error_2');
-		expect(stepTitle({ stepId: 'cond_1', stepName: 'cond_1', kindLabel: 'Conditional' })).toBe(
-			'Conditional'
-		);
-		expect(stepTitle({ stepId: 'answer', stepName: 'Approve', kindLabel: 'Wait' })).toBe('Approve');
+		expect(errorEnvelope(env)?.stepId).toBe('error-2');
+		expect(
+			stepTitle({ stepId: 'cond-1', stepName: 'cond-1', kindLabel: 'Conditional', named: false })
+		).toBe('Conditional');
+		expect(
+			stepTitle({ stepId: 'answer', stepName: 'Approve', kindLabel: 'Wait', named: true })
+		).toBe('Approve');
 		expect(stopReason('  ')).toBeNull();
 	});
 });

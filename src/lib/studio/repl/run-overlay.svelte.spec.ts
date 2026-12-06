@@ -59,6 +59,8 @@ function makeStep(stepId: string, over: Partial<RunStep> = {}): RunStep {
 		error: null,
 		connection: null,
 		attempts: [],
+		named: true,
+		continuationOf: null,
 		...over
 	};
 }
@@ -838,7 +840,7 @@ describe('RunOverlayController (Chromium browser)', () => {
 		controller.destroy();
 	});
 
-	it('regression (Finding 4): maps catch-arm continuation clones (b__2) and nested split steps onto canvas nodes without overwriting primary steps', async () => {
+	it('regression (Finding 4): maps catch-arm continuation clones (continuationOf) and nested split steps onto canvas nodes without overwriting primary steps', async () => {
 		const trySplitSource = `(ns p.p1
   (:require [runtara.core :as wf]
             [http :as http]))
@@ -877,7 +879,8 @@ describe('RunOverlayController (Chromium browser)', () => {
 				steps: [
 					makeStep('a', { number: 1, status: 'failed' }),
 					makeStep('catch-log', { number: 2, status: 'completed', durationMs: 3 }),
-					makeStep('b__2', {
+					makeStep('b-continued', {
+						continuationOf: 'b',
 						number: 3,
 						stepType: 'Split',
 						kindLabel: 'Split',
@@ -900,7 +903,7 @@ describe('RunOverlayController (Chromium browser)', () => {
 		controller.setRunId('run_try_cont');
 
 		await vi.waitFor(() => {
-			expect(controller.stepsById?.['b__2']?.status).toBe('completed');
+			expect(controller.stepsById?.['b-continued']?.status).toBe('completed');
 			expect(controller.stepsById?.['b']?.status).toBe('completed');
 			expect(controller.stepsById?.['in-split']?.status).toBe('completed');
 		});
@@ -929,7 +932,7 @@ describe('RunOverlayController (Chromium browser)', () => {
 		await canvasScreen.unmount();
 		controller.destroy();
 
-		// Also verify primary step is NOT overwritten when both primary `b` and clone `b__2` exist
+		// Also verify primary step is NOT overwritten when both primary `b` and its clone `b-continued` exist
 		vi.spyOn(core, 'run').mockResolvedValue({
 			data: makeRunDetail({ id: 'run_primary_wins', status: 'completed' }),
 			cursor: '2'
@@ -944,7 +947,14 @@ describe('RunOverlayController (Chromium browser)', () => {
 				totalCount: 2,
 				steps: [
 					makeStep('b', { number: 1, status: 'failed', durationMs: 4 }),
-					makeStep('b__2', { number: 2, status: 'completed', durationMs: 9 })
+					makeStep('b-continued', {
+						continuationOf: 'b',
+						number: 2,
+						status: 'completed',
+						durationMs: 9
+					}),
+					// An id shaped like a clone's is not one: only `continuationOf` says so.
+					makeStep('c-2', { number: 3, status: 'completed', durationMs: 2 })
 				]
 			},
 			cursor: '2'
@@ -954,7 +964,8 @@ describe('RunOverlayController (Chromium browser)', () => {
 		primaryController.setRunId('run_primary_wins');
 		await vi.waitFor(() => {
 			expect(primaryController.stepsById?.['b']?.status).toBe('failed');
-			expect(primaryController.stepsById?.['b__2']?.status).toBe('completed');
+			expect(primaryController.stepsById?.['b-continued']?.status).toBe('completed');
+			expect(primaryController.stepsById?.['c']).toBeUndefined();
 		});
 		primaryController.destroy();
 	});

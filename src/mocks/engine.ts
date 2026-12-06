@@ -3378,6 +3378,9 @@ function synthesiseSteps(db: Db, r: RunRec): RunStep[] {
 		kindLabel: string;
 		connectionId?: Id;
 		tableId?: Id;
+		/** Whether the author named the step; the projection says so from runtara 16. */
+		named?: boolean;
+		continuationOf?: Id | null;
 	}[] = [];
 
 	if (w.lispSource) {
@@ -3389,7 +3392,9 @@ function synthesiseSteps(db: Db, r: RunRec): RunStep[] {
 					id: n.runtimeStepId!,
 					name: stepName(n),
 					type: n.kind,
-					kindLabel: kindWords(n.kind)
+					kindLabel: kindWords(n.kind),
+					named: n.named ?? true,
+					continuationOf: n.continuationOf ?? null
 				}));
 		}
 	}
@@ -3398,7 +3403,7 @@ function synthesiseSteps(db: Db, r: RunRec): RunStep[] {
 		entries = plan?.entryPoint
 			? walkPlanOperationalSteps(plan, db)
 			: w.steps.map((def, i) => ({
-					id: def.stepId ?? `step_${i + 1}`,
+					id: def.stepId ?? `step-${i + 1}`,
 					name: def.name,
 					type: def.type,
 					kindLabel: def.kindLabel,
@@ -3442,6 +3447,8 @@ function synthesiseSteps(db: Db, r: RunRec): RunStep[] {
 			stepName: def.name,
 			stepType: def.type,
 			kindLabel: def.kindLabel,
+			named: def.named ?? true,
+			continuationOf: def.continuationOf ?? null,
 			status,
 			startedAt: ran ? iso(at) : null,
 			durationMs: status === 'completed' ? per : failed ? 30_000 : null,

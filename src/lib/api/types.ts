@@ -659,6 +659,13 @@ export interface RunStep {
 	connection: { id: Id; title: string } | null;
 	attempts: StepAttempt[];
 	iterationStats?: { completed: number; total: number; failed: number };
+	/**
+	 * NEW (runtara 16): whether the author named the step. An unnamed step is shown by its kind;
+	 * its id says nothing about it.
+	 */
+	named: boolean;
+	/** NEW (runtara 16): the step this one is a continuation clone of, by id; null when none. */
+	continuationOf: Id | null;
 }
 
 /** Existing StepSummariesResponseData, with RunStep rows. */

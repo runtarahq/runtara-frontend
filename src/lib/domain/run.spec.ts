@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RunDetail, RunStep } from '#lib/api/types.js';
-import { defaultStep, explanation, timeline } from './run';
+import { defaultStep, explanation, stepTitle, timeline } from './run';
 
 const step = (
 	n: number,
@@ -20,7 +20,9 @@ const step = (
 	outputs: null,
 	error: null,
 	connection: null,
-	attempts: []
+	attempts: [],
+	named: true,
+	continuationOf: null
 });
 const run = (p: Partial<RunDetail>): RunDetail => ({
 	id: 'r',
@@ -101,5 +103,21 @@ describe('run detail', () => {
 		expect(t.get('s1')!.left).toBe(0);
 		expect(t.get('s3')!.left).toBeGreaterThan(t.get('s2')!.left);
 		expect(t.has('s4')).toBe(false);
+	});
+});
+
+describe('stepTitle', () => {
+	it('names an unnamed step by its kind, whatever its id looks like', () => {
+		const s = { ...step(1, 'completed', null, null), stepId: 'call-1', stepName: 'call-1' };
+		expect(stepTitle({ ...s, named: false })).toBe('HTTP');
+		expect(stepTitle({ ...s, stepId: 'order-total', stepName: 'order-total', named: false })).toBe(
+			'HTTP'
+		);
+	});
+
+	it("keeps a named step's own name, even one shaped like a generated id", () => {
+		const s = { ...step(1, 'completed', null, null), stepId: 'cond-1', stepName: 'cond-1' };
+		expect(stepTitle({ ...s, named: true })).toBe('cond-1');
+		expect(stepTitle({ ...s, stepId: 'fetch', stepName: 'Fetch orders' })).toBe('Fetch orders');
 	});
 });

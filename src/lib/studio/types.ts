@@ -349,6 +349,13 @@ export interface FlowNode {
 	id: string;
 	runtimeStepId?: string;
 	altRuntimeStepIds?: string[];
+	/**
+	 * Whether the author named the step (runtara 16); absent from an older projection, read as
+	 * named.
+	 */
+	named?: boolean;
+	/** The step this one continues, by runtime step id (runtara 16); absent or null when none. */
+	continuationOf?: string | null;
 	kind: FlowNodeKind;
 	label: string;
 	subtitle?: string;

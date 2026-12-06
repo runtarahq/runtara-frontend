@@ -3,6 +3,7 @@
 	// with an error, another workflow, and the patterns (yes/no, paths, route by value, at the
 	// same time, for each, repeat, if it fails). Edits apply as they are made.
 	import { onDestroy, untrack, type Snippet } from 'svelte';
+	import { stepIdProblem } from '#lib/domain/step-id.js';
 	import type {
 		ErrorCategory,
 		ErrorSeverity,
@@ -65,6 +66,10 @@
 	const suggestions = $derived(buildExpressionSuggestions(flowGraph, node));
 
 	let idDraft = $state('');
+	/** A changed reference that can't be a step id: said under the field, never applied. */
+	const idProblem = $derived(
+		idDraft.trim() && idDraft.trim() !== node.id ? stepIdProblem(idDraft.trim()) : null
+	);
 	let breakpointDraft = $state(false);
 	let durableDraft = $state<'inherit' | 'true' | 'false'>('inherit');
 	let timeoutMsDraft = $state('');
@@ -286,7 +291,7 @@
 	}
 
 	function buildEdit(): UiEdit | null {
-		const idPatch = toPatchString(node.id, idDraft.trim());
+		const idPatch = idProblem ? undefined : toPatchString(node.id, idDraft.trim());
 		const idPart = idPatch ? { id: idPatch } : {};
 		const bp = (current: boolean) =>
 			breakpointDraft !== current ? { breakpoint: breakpointDraft } : {};
@@ -1156,8 +1161,13 @@
 					bind:value={idDraft}
 					onblur={settle}
 					class={CODE_FIELD_CLASS}
+					aria-invalid={idProblem ? true : undefined}
 				/>
-				<p class={HINT_CLASS}>How the code and other steps refer to this step.</p>
+				{#if idProblem}
+					<p role="alert" class="mt-1 text-meta text-failed-text">{idProblem}</p>
+				{:else}
+					<p class={HINT_CLASS}>How the code and other steps refer to this step.</p>
+				{/if}
 			</div>
 		{/if}
 	</PanelMore>

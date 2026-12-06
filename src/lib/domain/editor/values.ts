@@ -238,12 +238,7 @@ export function findRunStep(
 		const byNumber = previewSteps.find((rs) => rs.number === opIdx + 1);
 		if (byNumber) return byNumber;
 	}
-
-	const m = /^step_(\d+)$/.exec(stepId);
-	if (m) {
-		const num = Number(m[1]);
-		return previewSteps.find((rs) => rs.number === num);
-	}
+	// Step ids are opaque: no number is read out of one.
 	return undefined;
 }
 

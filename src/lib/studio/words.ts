@@ -49,15 +49,24 @@ export function sentenceCase(raw: string): string {
  * A step's name: what the author wrote (its label) when it is not just the id, else the id
  * in words. A node with neither says what it does by its kind (rule 2).
  */
-export function stepName(node: Pick<FlowNode, 'id' | 'label' | 'kind'>): string {
+export function stepName(node: Pick<FlowNode, 'id' | 'label' | 'kind' | 'named'>): string {
 	const label = node.label?.trim();
 	if (label && label !== node.id) return label;
 	if (node.kind === 'Finish') return 'Done';
 	if (node.kind === 'Start') return label || 'Start';
+	if (node.named === false) return kindWords(node.kind);
 	const fromId =
-		node.id && !/^(merge|node|step)[:_-]?\d*$/.test(node.id) ? sentenceCase(node.id) : '';
+		node.id && (node.named === true || !LEGACY_GENERATED_ID.test(node.id))
+			? sentenceCase(node.id)
+			: '';
 	return fromId || kindWords(node.kind);
 }
+
+/**
+ * Ids an older projection made up for nodes it had no name for. Read only when the projection
+ * does not say whether a node is `named` (before runtara 16); never for a run's steps.
+ */
+const LEGACY_GENERATED_ID = /^(merge|node|step)[:_-]?\d*$/;
 
 /** A branch or slot pill: "true" → "Yes", "false"/"else" → "No", "default" → "Otherwise". */
 export function branchWords(raw: string | undefined | null): string {

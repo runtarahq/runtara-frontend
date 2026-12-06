@@ -82,6 +82,37 @@ describe('AiAgentForm.svelte (Chromium browser)', () => {
 		wasmState.buildReplStepContextOverride = null;
 	});
 
+	it('refuses a reference that is not a step id (D1), saying why, and applies a valid one', async () => {
+		const { node, flowGraph } = await projectNode('ai-second');
+		const edits: UiEdit[] = [];
+		const screen = await render(AiAgentForm, {
+			node,
+			flowGraph,
+			lispSource: SPLIT_THEN_AI_SOURCE,
+			readonly: false,
+			onApplyEdit: (edit: UiEdit) => {
+				edits.push(edit);
+				return Promise.resolve(true);
+			}
+		});
+		await userEvent.click(page.getByTestId('inspector-more').getByRole('button').first());
+		const reference = page.getByLabelText(/^Reference$/);
+		await expect.element(reference).toHaveValue('ai-second');
+
+		await userEvent.fill(reference, 'AI_Second');
+		await userEvent.tab();
+		await expect
+			.element(page.getByRole('alert'))
+			.toMatchTextContent(/lowercase letters, digits and dashes, like .ai-second./);
+		await expect.element(reference).toHaveAttribute('aria-invalid', 'true');
+		expect(edits.some((e) => 'id' in e)).toBe(false);
+
+		await userEvent.fill(reference, 'ask-the-model');
+		await userEvent.tab();
+		await expect.poll(() => edits.some((e) => 'id' in e && e.id === 'ask-the-model')).toBe(true);
+		expect(screen.container.querySelector('[role="alert"]')).toBeNull();
+	});
+
 	it('shows the model and the prompts as text, without code quotes or Apply', async () => {
 		const { node, flowGraph } = await projectNode('ai-after-split');
 		const screen = await render(AiAgentForm, {
