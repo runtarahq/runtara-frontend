@@ -205,11 +205,15 @@ export function cardName(node: FlowNode): string {
 	if (node.kind === 'Parallel' && (!label || label === node.id || /^parallel/i.test(label))) {
 		return kindWords('Parallel');
 	}
-	if (/^(if|cond|case|try|parallel|split|while|merge):\d+$/.test(node.id) && label === node.id) {
+	if (node.named === false && label === node.id) return kindWords(node.kind);
+	// Before runtara 16 the projection did not say `named`; its made-up ids were `<kind>:<n>`.
+	if (node.named === undefined && LEGACY_SYNTHETIC_ID.test(node.id) && label === node.id) {
 		return kindWords(node.kind);
 	}
 	return stepName(node);
 }
+
+const LEGACY_SYNTHETIC_ID = /^(if|cond|case|try|parallel|split|while|merge):\d+$/;
 
 /** The settings line on a card, by a fixed rule per kind (spec 15, rule 2). */
 export function cardSettings(node: FlowNode): string {

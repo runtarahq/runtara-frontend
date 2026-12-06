@@ -25,6 +25,8 @@ function step(over: Partial<RunStep> = {}): RunStep {
 		stepName: 's',
 		stepType: 'Log',
 		kindLabel: 'Log',
+		named: true,
+		continuationOf: null,
 		status: 'completed',
 		startedAt: null,
 		durationMs: 240,
@@ -221,7 +223,7 @@ describe('the way a run took', () => {
 	it('reads a node’s record by its own id, then the ids it may run under', () => {
 		const s = step();
 		expect(
-			readRunStep({ finish_2: s }, { runtimeStepId: 'finish_3', altRuntimeStepIds: ['finish_2'] })
+			readRunStep({ 'finish-2': s }, { runtimeStepId: 'finish-3', altRuntimeStepIds: ['finish-2'] })
 		).toBe(s);
 		expect(readRunStep(new Map([['a', s]]), { runtimeStepId: 'a' })).toBe(s);
 		expect(readRunStep(null, { runtimeStepId: 'a' })).toBeUndefined();

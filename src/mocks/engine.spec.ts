@@ -273,23 +273,29 @@ describe('mock engine Spec 14/15 editor foundations', () => {
 		const reorderSteps = e.steps('run_8f2c41');
 		expect(reorderSteps).toHaveLength(5);
 		expect(reorderSteps[1]).toMatchObject({
-			stepId: 'step_3',
+			stepId: 'step-3',
 			number: 2,
 			stepName: 'Order from supplier',
 			status: 'failed'
 		});
+		// Every step says whether it was named and what it continues; every id is a step id (D1).
+		for (const s of reorderSteps) {
+			expect(s.stepId).toMatch(/^[a-z0-9-]{1,64}$/);
+			expect(s.named).toBe(true);
+			expect(s.continuationOf).toBeNull();
+		}
 		const reorderDetail = e.runDetail('run_8f2c41');
 		expect(reorderDetail.runLabel).toBe('hourly reorder');
 		expect(reorderDetail.inputs).toMatchObject({ warehouse: 'Leipzig' });
 
-		// Split shipments waiting run stops at WaitForSignal step_ask_split
+		// Split shipments waiting run stops at WaitForSignal step-ask-split
 		const splitDecision = e
 			.decisions('me', 'open')
 			.items.find((d) => d.question.includes('#1042'))!;
 		const splitSteps = e.steps(splitDecision.runId);
-		const waitStep = splitSteps.find((s) => s.stepId === 'step_ask_split');
+		const waitStep = splitSteps.find((s) => s.stepId === 'step-ask-split');
 		expect(waitStep?.status).toBe('suspended');
-		expect(splitSteps.find((s) => s.stepId === 'step_route')?.status).toBe('not_run');
+		expect(splitSteps.find((s) => s.stepId === 'step-route')?.status).toBe('not_run');
 
 		// Translate articles for DACH emits iterationStats on Split step
 		const wfTranslate = e.db.workflows.find((w) => w.name === 'Translate articles for DACH')!;
@@ -297,7 +303,7 @@ describe('mock engine Spec 14/15 editor foundations', () => {
 			(r) => r.workflowId === wfTranslate.id && r.status === 'completed'
 		)!;
 		const translateSteps = e.steps(translateRun.id);
-		const loopStep = translateSteps.find((s) => s.stepId === 'step_for_each');
+		const loopStep = translateSteps.find((s) => s.stepId === 'step-for-each');
 		expect(loopStep?.iterationStats).toBeDefined();
 		expect(loopStep?.iterationStats?.total).toBe(5);
 	});
@@ -333,15 +339,15 @@ describe('mock engine Spec 14/15 editor foundations', () => {
 			runMode: true,
 			runSteps: e.steps('run_8f2c41')
 		});
-		const noDone = reorderLayout.nodes.find((n) => n.id === 'end:finish_done#1');
+		const noDone = reorderLayout.nodes.find((n) => n.id === 'end:finish-done#1');
 		expect(noDone?.type === 'endPill' && noDone.data.faded).toBe(true);
 		expect(noDone?.type === 'endPill' && noDone.data.runStatus).toBeUndefined();
 
-		// wf_005 tool_glossary receives step_fetch_articles (guaranteed: true)
+		// wf_005 tool_glossary receives step-fetch-articles (guaranteed: true)
 		const wf005 = e.db.workflows.find((w) => w.name === 'Translate articles for DACH')!;
 		const wf005Plan = e.db.plans![wf005.id].live!;
 		const toolScope = availableValuesAt(wf005Plan, 'tool_glossary');
-		expect(toolScope.entries.find((x) => x.stepId === 'step_fetch_articles')?.guaranteed).toBe(
+		expect(toolScope.entries.find((x) => x.stepId === 'step-fetch-articles')?.guaranteed).toBe(
 			true
 		);
 	});

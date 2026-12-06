@@ -188,10 +188,18 @@ export function stopReason(error: string | null | undefined): string | null {
 	return e.charAt(0).toUpperCase() + e.slice(1);
 }
 
-/** A step's name: its own, or what kind of step it is when it was never named ("cond_1"). */
-export function stepTitle(s: { stepId: string; stepName: string; kindLabel: string }): string {
-	const unnamed = !s.stepName || s.stepName === s.stepId || s.stepName === 'Unnamed';
-	return unnamed && /_\d+$/.test(s.stepId) ? s.kindLabel : s.stepName;
+/**
+ * A step's name: its own, or what kind of step it is when the author never named it (the server
+ * says so in `named`; the id's shape says nothing).
+ */
+export function stepTitle(s: {
+	stepId: string;
+	stepName: string;
+	kindLabel: string;
+	named?: boolean;
+}): string {
+	if (s.named === false) return s.kindLabel || s.stepName || s.stepId;
+	return s.stepName || s.kindLabel || s.stepId;
 }
 
 /** What a waiting or paused run is waiting for, in words (10). */

@@ -69,6 +69,8 @@ function runStep(partial: Partial<RunStep>): RunStep {
 		stepName: 'inventory-approval',
 		stepType: 'WaitForSignal',
 		kindLabel: 'Wait',
+		named: true,
+		continuationOf: null,
 		status: 'completed',
 		startedAt: null,
 		durationMs: 1200,

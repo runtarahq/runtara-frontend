@@ -15,6 +15,7 @@ import type {
 } from '#lib/api/types.js';
 import { humanise, maskQuestionTemplate } from '#lib/domain/decisions.js';
 import { clock, duration } from '#lib/domain/format.js';
+import { normalizeStepId, STEP_ID_MAX } from '#lib/domain/step-id.js';
 import {
 	availableValuesAt,
 	type AvailableValueEntry,
@@ -696,12 +697,15 @@ function parseWarningValue(raw: string): unknown {
 	return raw;
 }
 
+/** A new route step's id: `switch-<wait step>`, then `-2`, `-3`…; a valid step id (D1). */
 function uniqueSwitchId(steps: Record<Id, ExecutionStep>, waitStepId: Id): Id {
-	const base = `switch_${waitStepId}`;
+	const base = `switch-${normalizeStepId(waitStepId) || 'ask'}`
+		.slice(0, STEP_ID_MAX - 4)
+		.replace(/-+$/, '');
 	if (!steps[base]) return base;
 	let i = 2;
-	while (steps[`${base}_${i}`]) i += 1;
-	return `${base}_${i}`;
+	while (steps[`${base}-${i}`]) i += 1;
+	return `${base}-${i}`;
 }
 
 export function isAskActionKeyPlaceholder(

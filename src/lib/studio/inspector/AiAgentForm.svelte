@@ -4,6 +4,7 @@
 	// limits. Edits apply as they are made.
 	import { onDestroy, untrack, type Snippet } from 'svelte';
 	import { core } from '#lib/api/client.js';
+	import { stepIdProblem } from '#lib/domain/step-id.js';
 	import type { ConnectionSummary } from '#lib/api/types.js';
 	import type {
 		AiMcpInput,
@@ -63,6 +64,10 @@
 	let connections = $state<ConnectionSummary[]>([]);
 
 	let idDraft = $state('');
+	/** A changed reference that can't be a step id: said under the field, never applied. */
+	const idProblem = $derived(
+		idDraft.trim() && idDraft.trim() !== node.id ? stepIdProblem(idDraft.trim()) : null
+	);
 	let modelDraft = $state('');
 	let modelShown = '';
 	let connectionDraft = $state('');
@@ -317,7 +322,7 @@
 				);
 			}
 
-			const idPatch = toPatchString(targetNodeId, idDraft.trim());
+			const idPatch = idProblem ? undefined : toPatchString(targetNodeId, idDraft.trim());
 			const connPatch = toPatchString(targetDetail.connection, connectionDraft);
 			const systemPatch = textPatch(systemDraft, systemIsText, targetDetail.system);
 			const userPatch = textPatch(userDraft, userIsText, targetDetail.user);
@@ -896,8 +901,13 @@
 					bind:value={idDraft}
 					onblur={settle}
 					class={CODE_FIELD_CLASS}
+					aria-invalid={idProblem ? true : undefined}
 				/>
-				<p class={HINT_CLASS}>How the code and other steps refer to this step.</p>
+				{#if idProblem}
+					<p role="alert" class="mt-1 text-meta text-failed-text">{idProblem}</p>
+				{:else}
+					<p class={HINT_CLASS}>How the code and other steps refer to this step.</p>
+				{/if}
 			</div>
 		</PanelMore>
 	</div>

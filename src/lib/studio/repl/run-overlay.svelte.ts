@@ -35,18 +35,18 @@ function isNonTerminalRunStatus(status: string | null | undefined): boolean {
 	return !TERMINAL_RUN_STATUSES.has(status.toLowerCase());
 }
 
-const CONTINUATION_CLONE_RE = /^(.+)__\d+$/;
-
+/**
+ * The run's steps by id. A continuation clone keeps its own id and also stands for the step it
+ * continues (`continuationOf`) when that step has no row of its own; ids are never parsed.
+ */
 function indexSteps(steps: RunStep[]): Record<string, RunStep> {
 	const map: Record<string, RunStep> = {};
 	for (const step of steps) {
 		map[step.stepId] = step;
 	}
 	for (const step of steps) {
-		const match = CONTINUATION_CLONE_RE.exec(step.stepId);
-		if (!match) continue;
-		const baseId = match[1];
-		if (!map[baseId]) {
+		const baseId = step.continuationOf;
+		if (baseId && !map[baseId]) {
 			map[baseId] = step;
 		}
 	}

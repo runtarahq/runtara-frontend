@@ -85,7 +85,9 @@ const STEPS: RunStep[] = [
 		outputs: null,
 		error: null,
 		connection: null,
-		attempts: []
+		attempts: [],
+		named: true,
+		continuationOf: null
 	}
 ];
 
@@ -276,7 +278,7 @@ describe('RunDetailView (M2)', () => {
 
 	it("puts a workflow's own error in words: the pill, Why it stopped and the step", async () => {
 		const env =
-			'{"category":"permanent","code":"TOO_MANY_UNMATCHED","context":{},"message":"3 payments could not be matched","severity":"error","stepId":"error_2","stepName":"Unnamed"}';
+			'{"category":"permanent","code":"TOO_MANY_UNMATCHED","context":{},"message":"3 payments could not be matched","severity":"error","stepId":"error-2","stepName":"Unnamed"}';
 		vi.spyOn(core, 'run').mockResolvedValue({
 			data: makeRun({
 				status: 'failed',
@@ -297,9 +299,10 @@ describe('RunDetailView (M2)', () => {
 				steps: [
 					{
 						...STEPS[0],
-						stepId: 'error_2',
+						stepId: 'error-2',
 						number: 2,
-						stepName: 'error_2',
+						stepName: 'error-2',
+						named: false,
 						stepType: 'Error',
 						kindLabel: 'Error',
 						status: 'failed',
@@ -329,6 +332,10 @@ describe('RunDetailView (M2)', () => {
 		await expect
 			.element(screen.getByTestId('step-error'))
 			.toMatchTextContent(/3 payments could not be matched \(TOO_MANY_UNMATCHED\)/);
+		// The step was never named (`named: false`): it is called by its kind, not its id.
+		await expect
+			.element(screen.getByTestId('step-detail').getByRole('heading', { level: 2 }))
+			.toHaveTextContent('Error');
 		expect(document.body.textContent).not.toContain('"category"');
 		expect(document.body.textContent).not.toContain('_error=true');
 		// A permanent error fails the same way again: no Retry.
@@ -489,6 +496,8 @@ describe('RunDetailView (M2)', () => {
 				stepName: 'Charge card',
 				stepType: 'http',
 				kindLabel: 'HTTP',
+				named: true,
+				continuationOf: null,
 				status: 'completed',
 				startedAt: '2026-11-27T10:00:00Z',
 				durationMs: 120,
@@ -504,6 +513,8 @@ describe('RunDetailView (M2)', () => {
 				stepName: 'Create invoice',
 				stepType: 'http',
 				kindLabel: 'HTTP',
+				named: true,
+				continuationOf: null,
 				status: 'failed',
 				startedAt: '2026-11-27T10:00:01Z',
 				durationMs: 80,

@@ -60,6 +60,7 @@
 	import { tick } from 'svelte';
 	import { core } from '#lib/api/client.js';
 	import type { CapabilitySummary, CatalogAgentSummary } from '#lib/api/types.js';
+	import { bindingStepIdProblem } from '#lib/domain/step-id.js';
 	import Button from '#lib/ui/Button.svelte';
 	import { loadCapabilities } from '../catalog';
 	import {
@@ -734,6 +735,11 @@
 			const trimmedName = nameDraft.trim();
 			if (!/^[a-zA-Z_*+!?'<>-][a-zA-Z0-9_*+!?'<>.-]*$/.test(trimmedName)) {
 				errorMsg = `“${trimmedName}” can’t be used as a name. Start with a letter and use letters, digits and dashes.`;
+				return;
+			}
+			const problem = bindingStepIdProblem(trimmedName);
+			if (problem) {
+				errorMsg = problem;
 				return;
 			}
 		}

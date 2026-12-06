@@ -386,6 +386,8 @@ describe('/workflows/[id]/edit/+page.svelte (Chromium browser)', () => {
 				stepName: 'log-hello',
 				stepType: 'Log',
 				kindLabel: 'Log',
+				named: true,
+				continuationOf: null,
 				status: 'completed',
 				startedAt: '2026-11-28T00:00:00Z',
 				durationMs: 18,

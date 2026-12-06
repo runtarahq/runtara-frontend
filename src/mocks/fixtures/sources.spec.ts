@@ -74,6 +74,6 @@ describe('fixture workflow sources (DSL 4.0)', () => {
 			'Tell the warehouse',
 			'Update the forecast'
 		]);
-		expect(ops[1].runtimeStepId).toBe('step_3');
+		expect(ops[1].runtimeStepId).toBe('step-3');
 	});
 });

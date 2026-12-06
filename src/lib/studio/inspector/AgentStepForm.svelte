@@ -3,6 +3,7 @@
 	// in, and what to do if it fails. Edits apply as they are made.
 	import { onDestroy, untrack, type Snippet } from 'svelte';
 	import { core } from '#lib/api/client.js';
+	import { stepIdProblem } from '#lib/domain/step-id.js';
 	import type {
 		CapabilitySummary,
 		CatalogAgentSummary,
@@ -65,6 +66,10 @@
 	let connections = $state<ConnectionSummary[]>([]);
 
 	let idDraft = $state('');
+	/** A changed reference that can't be a step id: said under the field, never applied. */
+	const idProblem = $derived(
+		idDraft.trim() && idDraft.trim() !== node.id ? stepIdProblem(idDraft.trim()) : null
+	);
 	let agentIdDraft = $state('');
 	let capabilityIdDraft = $state('');
 	let connectionDraft = $state('');
@@ -288,7 +293,7 @@
 			if (k && entry.value.trim() !== '' && !schemaFieldNames.has(k)) mergedInputs[k] = entry.value;
 		}
 
-		const idPatch = toPatchString(node.id, idDraft.trim());
+		const idPatch = idProblem ? undefined : toPatchString(node.id, idDraft.trim());
 		const connPatch = toPatchString(detail.connection, connectionDraft);
 		const timeoutPatch = toPatchString(detail.timeoutMs, timeoutMsDraft);
 		const retriesPatch = toPatchNumber(detail.maxRetries, maxRetriesDraft);
@@ -523,8 +528,13 @@
 					bind:value={idDraft}
 					onblur={settle}
 					class={CODE_FIELD_CLASS}
+					aria-invalid={idProblem ? true : undefined}
 				/>
-				<p class={HINT_CLASS}>How the code and other steps refer to this step.</p>
+				{#if idProblem}
+					<p role="alert" class="mt-1 text-meta text-failed-text">{idProblem}</p>
+				{:else}
+					<p class={HINT_CLASS}>How the code and other steps refer to this step.</p>
+				{/if}
 			</div>
 		</PanelMore>
 	</div>
