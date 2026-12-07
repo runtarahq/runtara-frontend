@@ -26,6 +26,14 @@ export function whoseTopic(w: Whose): 'me' | 'team' {
 	return w === 'all' ? 'team' : w;
 }
 
+export function whoseHeading(w: Whose): string {
+	return w === 'me'
+		? 'Waiting on me'
+		: w === 'team'
+			? 'Waiting on my teams'
+			: 'Waiting on everyone';
+}
+
 export function nothingWaiting(w: Whose): string {
 	return w === 'me'
 		? 'Nothing is waiting on you.'
