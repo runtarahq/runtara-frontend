@@ -210,23 +210,25 @@
 				</ul>
 			</section>
 		{/if}
-		<div
-			class="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-container border border-hairline bg-tint px-4 py-3 text-support"
-		>
-			<p class="min-w-0 basis-full sm:flex-1 sm:basis-auto">
-				Anything you create here is tagged {space.name} and {value.name} — it shows up in both.
-			</p>
-			{#if can('workflow:update')}
-				<Button onclick={() => (adding = true)} testid="add-existing">
-					Add existing workflows…
-				</Button>
-			{/if}
-			{#if can('workflow:create')}
-				<Button variant="primary" href="/new?space={scope.spaceId}&cut={scope.cut}">
-					New workflow here
-				</Button>
-			{/if}
-		</div>
+		{#if can('workflow:update') || can('workflow:create')}
+			<div
+				class="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-container border border-hairline bg-tint px-4 py-3 text-support"
+			>
+				<p class="min-w-0 basis-full sm:flex-1 sm:basis-auto">
+					Anything you create here is tagged {space.name} and {value.name} — it shows up in both.
+				</p>
+				{#if can('workflow:update')}
+					<Button onclick={() => (adding = true)} testid="add-existing">
+						Add existing workflows…
+					</Button>
+				{/if}
+				{#if can('workflow:create')}
+					<Button variant="primary" href="/new?space={scope.spaceId}&cut={scope.cut}">
+						New workflow here
+					</Button>
+				{/if}
+			</div>
+		{/if}
 	{/if}
 </div>
 

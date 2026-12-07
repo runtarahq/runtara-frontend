@@ -6,6 +6,12 @@
 	// /s/<space path>[/activity | /library/<kind>] (03).
 	const parsed = $derived.by(() => {
 		const parts = (page.params.rest ?? '').split('/').filter(Boolean);
+		const tree = spaceTree();
+		// Prefer an exact space match first so any legacy space named "Activity" or "Library" stays reachable.
+		const exact = parts.length ? tree.bySlugPath(parts) : null;
+		if (exact) {
+			return { space: exact, tab: 'overview' as const, kind: 'workflows', lastSlug: parts.at(-1) ?? null };
+		}
 		let tab: 'overview' | 'activity' | 'library' = 'overview';
 		let kind = 'workflows';
 		if (parts.at(-1) === 'activity') {
@@ -19,7 +25,7 @@
 			tab = 'library';
 			parts.pop();
 		}
-		return { space: spaceTree().bySlugPath(parts), tab, kind, lastSlug: parts.at(-1) ?? null };
+		return { space: tree.bySlugPath(parts), tab, kind, lastSlug: parts.at(-1) ?? null };
 	});
 </script>
 

@@ -15,34 +15,54 @@
 	const space = $derived(tree.get(scope.spaceId)!);
 
 	let candidates = $state<WorkflowSummary[] | null>(null);
+	let loadError = $state(false);
+	let loadSeq = $state(0);
 	let picked = $state<Id[]>([]);
 	let busy = $state(false);
 	let error = $state<string | null>(null);
 	$effect(() => {
+		void loadSeq;
 		const cut = scope.cut!;
+		loadError = false;
 		void core
 			.workflows({ spaceId: scope.spaceId, deep: true, size: 500 })
-			.then((r) => (candidates = r.data.content.filter((w) => !w.tags.includes(cut))))
-			.catch(() => (candidates = []));
+			.then((r) => {
+				candidates = r.data.content.filter((w) => !w.tags.includes(cut));
+				loadError = false;
+			})
+			.catch(() => {
+				candidates = null;
+				loadError = true;
+			});
 	});
 
 	async function add() {
 		if (!picked.length || busy || !candidates) return;
 		busy = true;
 		error = null;
+		const totalRequested = picked.length;
+		const addedIds: Id[] = [];
 		try {
-			for (const id of picked) {
-				const w = candidates.find((x) => x.id === id)!;
-				await core.placeWorkflow(id, { tags: [...w.tags, value.id] });
+			for (const id of [...picked]) {
+				const w = candidates.find((x) => x.id === id);
+				if (!w) continue;
+				const nextTags = w.tags.includes(value.id) ? w.tags : [...w.tags, value.id];
+				await core.placeWorkflow(id, { tags: nextTags });
+				addedIds.push(id);
 			}
 			notify({
 				tone: 'plain',
-				title: `${picked.length === 1 ? '1 workflow' : `${picked.length} workflows`} added to ${value.name}`,
+				title: `${totalRequested === 1 ? '1 workflow' : `${totalRequested} workflows`} added to ${value.name}`,
 				text: null
 			});
 			ondone?.();
 			onclose();
 		} catch (e) {
+			if (addedIds.length > 0) {
+				candidates = candidates.filter((w) => !addedIds.includes(w.id));
+				picked = picked.filter((id) => !addedIds.includes(id));
+				ondone?.();
+			}
 			error = e instanceof ApiRequestError ? e.message : 'They could not be added.';
 		} finally {
 			busy = false;
@@ -52,8 +72,15 @@
 
 <Dialog open={true} title="Add workflows to {space.name} · {value.name}" {onclose}>
 	<div class="mt-4 flex flex-col gap-3" data-testid="add-to-cut">
-		{#if candidates === null}
-			<p class="text-support text-muted">…</p>
+		{#if loadError}
+			<p class="text-support text-failed-text" role="alert">
+				Workflows in {space.name} could not be loaded right now.
+			</p>
+			<div>
+				<Button variant="secondary" onclick={() => loadSeq++}>Try again</Button>
+			</div>
+		{:else if candidates === null}
+			<p class="text-support text-muted">Loading workflows…</p>
 		{:else if candidates.length === 0}
 			<p class="text-support text-secondary">
 				Every workflow in {space.name} is already in {value.name}.

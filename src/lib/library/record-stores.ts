@@ -71,25 +71,46 @@ async function recordCount(
 	};
 }
 
+const inflightStores = new Map<string, Promise<{ content: RecordStore[]; cursor: string }>>();
+
+async function loadAllRecordStores(
+	q: LibraryQuery
+): Promise<{ content: RecordStore[]; cursor: string }> {
+	const key = `${q.spaceId ?? ''}|${q.cut ?? ''}|${q.deep ? '1' : '0'}|${q.q ?? ''}`;
+	const existing = inflightStores.get(key);
+	if (existing) return existing;
+	const run = (async () => {
+		const { inScope, declared, cursor } = await storesInScope(q);
+		const counted: RecordStore[] = await Promise.all(
+			inScope.map(async (workflow) => {
+				// A count that fails keeps the workflow listed (records unknown) rather than hiding it.
+				const counted = await recordCount(workflow.id).catch(() => ({
+					records: null,
+					updatedAt: null
+				}));
+				const state = declared.get(workflow.id);
+				return { workflow, fields: state ? fieldLabels(state) : [], ...counted };
+			})
+		);
+		// An uncounted workflow stays listed only when it declares state: one that merely ran
+		// may well keep no records.
+		const content = counted.filter((r) => (r.records === null ? r.fields.length > 0 : r.records > 0));
+		return { content, cursor };
+	})();
+	inflightStores.set(key, run);
+	try {
+		return await run;
+	} finally {
+		if (inflightStores.get(key) === run) inflightStores.delete(key);
+	}
+}
+
 export async function loadRecordStores(
 	q: LibraryQuery,
 	sort: RecordSort
 ): Promise<{ data: Page<RecordStore>; cursor: string }> {
-	const { inScope, declared, cursor } = await storesInScope(q);
-	const counted: RecordStore[] = await Promise.all(
-		inScope.map(async (workflow) => {
-			// A count that fails keeps the workflow listed (records unknown) rather than hiding it.
-			const counted = await recordCount(workflow.id).catch(() => ({
-				records: null,
-				updatedAt: null
-			}));
-			const state = declared.get(workflow.id);
-			return { workflow, fields: state ? fieldLabels(state) : [], ...counted };
-		})
-	);
-	// An uncounted workflow stays listed only when it declares state: one that merely ran
-	// may well keep no records.
-	const content = counted.filter((r) => (r.records === null ? r.fields.length > 0 : r.records > 0));
+	const { content: all, cursor } = await loadAllRecordStores(q);
+	const content = [...all];
 	content.sort((a, b) => {
 		if (sort === 'name') return a.workflow.name.localeCompare(b.workflow.name);
 		if (sort === 'records')

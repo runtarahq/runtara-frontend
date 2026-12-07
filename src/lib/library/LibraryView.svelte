@@ -135,13 +135,13 @@
 					cursor: minCursor(w.cursor, cn.cursor, r?.cursor)
 				};
 			},
-			// A run can give a workflow its first record, so runs refresh the Records count too.
+			// Avoid N+1 record-store count storms on every live run event while browsing workflows/connections.
 			apply: (d, e) =>
 				e.type === 'workflow.changed' ||
 				e.type === 'connection.changed' ||
 				e.type === 'space.created' ||
-				e.type === 'run.started' ||
-				e.type === 'run.changed'
+				e.type === 'space.deleted' ||
+				(kind === 'records' && (e.type === 'run.started' || e.type === 'run.changed'))
 					? REFETCH
 					: d
 		};

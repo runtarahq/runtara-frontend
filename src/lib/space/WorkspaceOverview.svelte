@@ -74,6 +74,9 @@
 				addSpace(e.data.space);
 				return REFETCH;
 			}
+			if (e.type === 'space.deleted') {
+				return REFETCH;
+			}
 			if (e.type === 'workflow.changed') {
 				return {
 					...d,
@@ -183,7 +186,7 @@
 				{#if can('workflow:create')}<Button variant="primary" href="/new" testid="new-workflow">
 						New workflow
 					</Button>{/if}
-				{#if can('workflow:folder_rename')}<Button
+				{#if !app.noSpaces && can('workflow:folder_rename')}<Button
 						onclick={() => openNewSpace(top.id)}
 						testid="new-space"
 					>
@@ -231,7 +234,22 @@
 		<Welcome />
 	{/if}
 
-	{#if overview.error && !overview.data}
+	{#if app.noSpaces}
+		<section
+			class="mt-8 max-w-section rounded-container border border-hairline bg-tint p-6"
+			data-testid="headless-overview"
+		>
+			<h2 class="text-title font-semibold tracking-subhead">Work in this workspace</h2>
+			<p class="mt-2 text-support text-secondary">
+				Spaces are not enabled on this server. Browse workflows, connections, and runs from Library
+				and Activity.
+			</p>
+			<div class="mt-4 flex flex-wrap gap-2">
+				<Button variant="secondary" href="/library/workflows">Library</Button>
+				<Button variant="secondary" href="/activity">Activity</Button>
+			</div>
+		</section>
+	{:else if overview.error && !overview.data}
 		<LoadError what="The overview" onretry={() => void overview.refresh()} />
 	{/if}
 	{#if overview.data}
@@ -336,11 +354,42 @@
 								class="inline-flex min-h-7 items-center text-support link"
 								href={scopeHref(topScope, 'library', 'workflows')}
 							>
-								All {cleanWorkflows.total} →
+								All {num(cleanWorkflows.total)} →
 							</a>
 						{/if}
 					</div>
 					<WorkflowRows workflows={cleanWorkflows.shown} class="mt-3" />
+				</section>
+			{/if}
+			{#if overview.data.attention.length}
+				<Attention items={overview.data.attention} />
+			{/if}
+			{#if cleanConns && cleanConns.total}
+				<section class="mt-10" aria-labelledby="loose-conns-title" data-testid="loose-connections">
+					<div class="flex items-baseline justify-between">
+						<h2 id="loose-conns-title" class="text-lead font-semibold">
+							Connections not in a space · {num(cleanConns.total)}
+						</h2>
+						{#if cleanConns.hasMore}
+							<a
+								class="inline-flex min-h-7 items-center text-support link"
+								href={scopeHref(topScope, 'library', 'connections')}
+							>
+								All {num(cleanConns.total)} →
+							</a>
+						{/if}
+					</div>
+					<ul class="mt-3 rounded-container border border-hairline">
+						{#each cleanConns.shown as c (c.id)}
+							<li
+								class="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-row px-4 py-2.5 text-support first:border-t-0"
+							>
+								<a href="/connections/{c.id}" class="font-medium hover:underline">{c.name}</a>
+								<span class="text-muted">{c.app}</span>
+								<span class="ml-auto"><Status tone={c.health.tone} text={c.health.text} /></span>
+							</li>
+						{/each}
+					</ul>
 				</section>
 			{/if}
 		{:else}
