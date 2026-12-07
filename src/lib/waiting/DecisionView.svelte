@@ -134,7 +134,16 @@
 		if (decision.answer.kind === 'form') {
 			showFormErrors = true;
 		}
-		if (!payload || sending) return;
+		if (!payload || sending) {
+			if (decision.answer.kind === 'form') {
+				queueMicrotask(() => {
+					document
+						.querySelector<HTMLElement>('[data-testid="decision-form"] [aria-invalid="true"]')
+						?.focus();
+				});
+			}
+			return;
+		}
 		void onsubmit?.(payload, note);
 	}
 </script>
@@ -170,13 +179,13 @@
 		{decision.warning}
 	</p>
 {/if}
-{#if decision.facts.length}<h3 class="mt-6 text-micro font-semibold tracking-eyebrow text-muted">
-		FACTS
-	</h3>{/if}
-<dl class="mt-2 grid grid-cols-kv-sm gap-x-4 gap-y-1.5 text-support sm:grid-cols-kv-md">
-	{#each decision.facts as f, i (i)}<dt class="text-muted">{f.label}</dt>
-		<dd>{f.value}</dd>{/each}
-</dl>
+{#if decision.facts.length}
+	<h3 class="mt-6 text-micro font-semibold tracking-eyebrow text-muted">FACTS</h3>
+	<dl class="mt-2 grid grid-cols-kv-sm gap-x-4 gap-y-1.5 text-support sm:grid-cols-kv-md">
+		{#each decision.facts as f, i (i)}<dt class="text-muted">{f.label}</dt>
+			<dd class="min-w-0 break-words">{f.value}</dd>{/each}
+	</dl>
+{/if}
 
 {#if error}
 	<p class="mt-6 text-support text-failed-text" role="alert" data-testid="decision-error">
@@ -217,7 +226,7 @@
 	{#if decision.answer.kind === 'choice'}
 		<div
 			class="mt-2 grid grid-cols-1 gap-2.5 sm:grid-cols-dynamic"
-			style:--cols={Math.max(1, options.length)}
+			style:--cols={Math.min(3, Math.max(1, options.length))}
 			role="radiogroup"
 			aria-label="Answers"
 		>
@@ -271,7 +280,7 @@
 		<Button
 			variant="primary"
 			onclick={handleSubmit}
-			disabled={!payload || sending}
+			disabled={sending || (decision.answer.kind === 'choice' && !payload)}
 			testid="send-answer"
 		>
 			{decision.answer.kind === 'form' ? 'Send the answer' : (picked?.label ?? 'Pick an answer')}

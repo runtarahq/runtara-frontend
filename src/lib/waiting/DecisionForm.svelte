@@ -57,8 +57,8 @@
 					onblur={() => (touched[key] = true)}
 				>
 					{#if f.default === undefined || f.default === null}
-						<option value={undefined} disabled={Boolean(f.required)}>
-							{f.required ? 'Select…' : 'None'}
+						<option value={undefined} disabled={needed}>
+							{needed ? 'Select…' : 'None'}
 						</option>
 					{/if}
 					{#each f.enum as v (String(v))}<option value={v}>
@@ -81,6 +81,16 @@
 					step={f.type === 'integer' ? '1' : 'any'}
 					class="h-9 rounded-control border border-hairline px-3 disabled:bg-tint disabled:text-secondary"
 					placeholder={f.placeholder ?? ''}
+					{disabled}
+					aria-required={needed ? 'true' : undefined}
+					aria-invalid={fieldError ? 'true' : undefined}
+					bind:value={values[key]}
+					onblur={() => (touched[key] = true)}
+				/>
+			{:else if f.format === 'date' || f.format === 'datetime'}
+				<input
+					type={f.format === 'datetime' ? 'datetime-local' : 'date'}
+					class="h-9 rounded-control border border-hairline px-3 disabled:bg-tint disabled:text-secondary"
 					{disabled}
 					aria-required={needed ? 'true' : undefined}
 					aria-invalid={fieldError ? 'true' : undefined}

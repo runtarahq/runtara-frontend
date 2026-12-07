@@ -452,7 +452,8 @@ test.describe('Baseline', () => {
 
 		await expect(carrier).toHaveValue('');
 		await expect(carrier.locator('option:checked')).toHaveText('Select…');
-		await expect(send).toBeDisabled();
+		await send.click();
+		await expect(qty.locator('..').getByRole('alert')).toHaveText('Quantity is required.');
 
 		const qtyAlert = qty.locator('..').getByRole('alert');
 		await qty.fill('1.5');

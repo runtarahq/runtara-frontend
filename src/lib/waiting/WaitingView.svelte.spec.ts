@@ -175,12 +175,11 @@ describe('Waiting on Me (M3.3 & M3.4)', () => {
 
 		const selects = screen.container.querySelectorAll('select');
 		expect(selects[0].value).toBe('fast');
-		await expect.element(screen.getByTestId('send-answer')).toBeDisabled();
+		await screen.getByTestId('send-answer').click();
+		expect(onsubmit).not.toHaveBeenCalled();
+		await expect.element(screen.getByText('Reason is required.')).toBeVisible();
 
 		const reasonInput = screen.getByRole('textbox', { name: /reason/i });
-		await reasonInput.click();
-		await userEvent.tab();
-		await expect.element(screen.getByRole('alert')).toHaveTextContent('Reason is required.');
 
 		await screen.getByRole('combobox', { name: /priority/i }).selectOptions('high');
 		await reasonInput.fill('Urgent shipment');
