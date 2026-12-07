@@ -81,15 +81,33 @@
 		await onApplyEdit(edit);
 	}
 
+	function formatNodeIds(ids: string[]): string {
+		if (!flowGraph) return ids.join(', ');
+		return ids
+			.map((id) => {
+				const found = flowGraph.nodes.find((n) => n.id === id);
+				if (!found) return id;
+				if (found.kind === 'Binding') return found.label?.trim() || found.id;
+				return stepName(found);
+			})
+			.join(', ');
+	}
+
 	function handleMove(direction: MoveDirection) {
 		if (!node || !flowGraph || readonly) return;
 		const edit: UiEdit = { op: 'moveBinding', nodeId: node.id, direction };
 		const check = wouldInvertDataFlow(flowGraph, node.id, direction);
 		if (check.inverts) {
 			open = false;
+			const relation =
+				direction === 'up'
+					? 'puts it before steps it depends on'
+					: 'puts it after steps that use its result';
 			onRequestConfirmWarning(
-				'Later steps depend on this one',
-				`Moving “${stepName(node)}” ${direction} puts it before steps that use its result: ${check.conflicts.join(', ')}.`,
+				direction === 'up'
+					? 'This step depends on an earlier one'
+					: 'Later steps depend on this one',
+				`Moving “${stepName(node)}” ${direction} ${relation}: ${formatNodeIds(check.conflicts)}.`,
 				edit
 			);
 			return;
@@ -105,7 +123,7 @@
 			open = false;
 			onRequestConfirmWarning(
 				'Later steps use this step',
-				`Removing “${stepName(node)}” may break the steps that use its result: ${consumers.join(', ')}.`,
+				`Removing “${stepName(node)}” may break the steps that use its result: ${formatNodeIds(consumers)}.`,
 				edit
 			);
 			return;
@@ -412,7 +430,7 @@
 	onkeydown={handleWindowKeyDown}
 />
 
-{#if open && node}
+{#if open && node && sections.length > 0}
 	<div
 		bind:this={menuEl}
 		bind:offsetWidth={menuWidth}

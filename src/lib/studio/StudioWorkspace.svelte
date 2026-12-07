@@ -28,7 +28,7 @@
 	import StudioMoreMenu from './StudioMoreMenu.svelte';
 	import { readStudioView, writeStudioView } from './view-pref';
 	import { readRunStep, runName, runReach, runStatusWords, runTook } from './run-words';
-	import { sentenceCase } from './words';
+	import { sentenceCase, stepName } from './words';
 	import { runLabelFromDraft, testRunLabel } from './inspector/records-words';
 	import './studio-workspace.css';
 	import type {
@@ -199,19 +199,28 @@
 
 	let statusBanner = $state<string | null>(null);
 
-	// An edit that cannot be saved yet (it does not parse, or has an error) lives only here:
+	// An edit that has not been saved yet (invalid, conflicted, or failed to save) lives only here:
 	// leaving would lose it, so the person is asked first.
 	const unsavable = $derived(
 		!readonly &&
 			activeStore.dirty &&
-			(activeStore.hasErrorDiagnostics || activeStore.hasSyntaxError)
+			(activeStore.hasErrorDiagnostics ||
+				activeStore.hasSyntaxError ||
+				activeStore.conflict !== null ||
+				activeStore.lastError !== null)
 	);
 	let leaveTo = $state<URL | null>(null);
 	let leaving = false;
 	beforeNavigate((nav) => {
-		if (!unsavable || leaving || !nav.to || nav.type === 'leave') return;
-		nav.cancel();
-		leaveTo = nav.to.url;
+		if (leaving || !nav.to || nav.type === 'leave') return;
+		if (unsavable) {
+			nav.cancel();
+			leaveTo = nav.to.url;
+			return;
+		}
+		if (!readonly && activeStore.dirty) {
+			void activeStore.saveNow();
+		}
 	});
 	function onBeforeUnload(e: BeforeUnloadEvent) {
 		if (!unsavable && !(activeStore.dirty && !readonly)) return;
@@ -254,13 +263,6 @@
 	const publishVersion = $derived(
 		activeStore.isDraft ? activeStore.version : activeStore.version + 1
 	);
-	const publishBlocked = $derived(
-		readonly ||
-			!editing ||
-			activeStore.publishing ||
-			activeStore.hasErrorDiagnostics ||
-			activeStore.conflict !== null
-	);
 	// Steps · A run (spec 15, "A run on the canvas"). A run in ?run= or one just started is A run.
 	let runModeOn = $state(false);
 	const inRunMode = $derived(runModeOn || activeOverlayRunId !== null);
@@ -272,6 +274,13 @@
 			: null
 	);
 	const editLocked = $derived(readonly || inRunMode);
+	const publishBlocked = $derived(
+		editLocked ||
+			!editing ||
+			activeStore.publishing ||
+			activeStore.hasErrorDiagnostics ||
+			activeStore.conflict !== null
+	);
 
 	// This workflow's recent runs, for the run picker.
 	let recentRuns = $state.raw<RunSummary[] | null>(null);
@@ -369,9 +378,11 @@
 		});
 	}
 
-	const effectiveTestStepInRepl = $derived(onTestStepInRepl ?? defaultTestStepInRepl);
+	const effectiveTestStepInRepl = $derived(
+		canRun ? (onTestStepInRepl ?? defaultTestStepInRepl) : undefined
+	);
 	const effectiveReplayFromStepInRepl = $derived(
-		onReplayFromStepInRepl ?? defaultReplayFromStepInRepl
+		canRun ? (onReplayFromStepInRepl ?? defaultReplayFromStepInRepl) : undefined
 	);
 	const contextMenuNode = $derived(
 		contextMenuNodeId && activeFlowGraph
@@ -401,12 +412,10 @@
 	}
 
 	function handleNodeContextMenu(nodeId: string, event: MouseEvent) {
-		// A run on the canvas is read-only: no step menu.
-		if (inRunMode) return;
-		const maxX = typeof window !== 'undefined' ? window.innerWidth - 220 : event.clientX;
-		const maxY = typeof window !== 'undefined' ? window.innerHeight - 300 : event.clientY;
-		contextMenuX = Math.max(8, Math.min(event.clientX, maxX));
-		contextMenuY = Math.max(8, Math.min(event.clientY, maxY));
+		// Read-only or A run on the canvas: no step menu.
+		if (editLocked) return;
+		contextMenuX = event.clientX;
+		contextMenuY = event.clientY;
 		contextMenuNodeId = nodeId;
 		contextMenuOpen = true;
 	}
@@ -466,11 +475,20 @@
 		}
 	}
 
+	let prevSourceSeq = -1;
+	$effect(() => {
+		const seq = activeStore.sourceSeq;
+		if (prevSourceSeq !== -1 && seq !== prevSourceSeq) {
+			statusBanner = null;
+		}
+		prevSourceSeq = seq;
+	});
+
 	async function handleDiscard() {
-		if (readonly) return;
-		discardOpen = false;
+		if (readonly || editLocked) return;
 		statusBanner = null;
-		await activeStore.discardDraft();
+		const ok = await activeStore.discardDraft();
+		if (ok) discardOpen = false;
 	}
 
 	async function handleValidate() {
@@ -648,11 +666,83 @@
 	function handleWindowPointerUp() {
 		draggingSplit = false;
 	}
+	function handleWindowKeyDown(e: KeyboardEvent) {
+		if (
+			editLocked ||
+			contextMenuOpen ||
+			stepPickerOpen ||
+			publishOpen ||
+			discardOpen ||
+			runDialogOpen ||
+			warningOpen
+		) {
+			return;
+		}
+		const target = e.target as HTMLElement | null;
+		if (
+			target &&
+			(target.tagName === 'INPUT' ||
+				target.tagName === 'TEXTAREA' ||
+				target.tagName === 'SELECT' ||
+				target.isContentEditable ||
+				target.closest('.cm-editor, dialog'))
+		) {
+			return;
+		}
+		// Global Studio Undo / Redo outside CodeMirror.
+		if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+			e.preventDefault();
+			if (e.shiftKey) void activeStore.redo();
+			else void activeStore.undo();
+			return;
+		}
+		const node = activeStore.selectedNode;
+		if (
+			!node ||
+			!activeFlowGraph ||
+			node.detail.kind === 'start' ||
+			node.detail.kind === 'finish' ||
+			node.detail.kind === 'merge'
+		) {
+			return;
+		}
+		if (e.key === 'Delete' || e.key === 'Backspace') {
+			e.preventDefault();
+			const edit: UiEdit = { op: 'deleteNode', nodeId: node.id };
+			const consumers = Array.from(
+				new Set(
+					(activeFlowGraph.dataFlowEdges ?? [])
+						.filter((edge) => edge.fromNodeId === node.id)
+						.map((edge) => edge.toNodeId)
+				)
+			);
+			if (consumers.length > 0) {
+				const names = consumers
+					.map((cid) => {
+						const found = activeFlowGraph.nodes.find((n) => n.id === cid);
+						return found ? stepName(found) : cid;
+					})
+					.join(', ');
+				handleRequestConfirmWarning(
+					'Later steps use this step',
+					`Removing “${stepName(node)}” may break the steps that use its result: ${names}.`,
+					edit
+				);
+			} else {
+				void activeStore.applyEdit(edit);
+			}
+		} else if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+			e.preventDefault();
+			const direction = e.key === 'ArrowUp' ? 'up' : 'down';
+			void activeStore.applyEdit({ op: 'moveBinding', nodeId: node.id, direction });
+		}
+	}
 </script>
 
 <svelte:window
 	onpointermove={handleWindowPointerMove}
 	onpointerup={handleWindowPointerUp}
+	onkeydown={handleWindowKeyDown}
 	onbeforeunload={onBeforeUnload}
 />
 
@@ -777,6 +867,8 @@
 							<span class="min-w-0 truncate text-secondary">· {runName(selectedRunSummary)}</span>
 						{:else if activeOverlayRunId && runOverlay.notFound}
 							<span class="text-secondary">Run not found</span>
+						{:else if activeOverlayRunId && runOverlay.error}
+							<span class="text-failed-text">Could not load run</span>
 						{:else if activeOverlayRunId}
 							<span class="text-secondary">Loading the run…</span>
 						{:else if runsLoading}
@@ -850,14 +942,14 @@
 		<div class="flex flex-wrap items-center gap-1.5">
 			<Button
 				variant="text"
-				disabled={readonly || !activeStore.canUndo}
+				disabled={editLocked || !activeStore.canUndo}
 				onclick={() => void activeStore.undo()}
 			>
 				Undo
 			</Button>
 			<Button
 				variant="text"
-				disabled={readonly || !activeStore.canRedo}
+				disabled={editLocked || !activeStore.canRedo}
 				onclick={() => void activeStore.redo()}
 			>
 				Redo
@@ -865,7 +957,7 @@
 			{#if editing}
 				<Button
 					variant="text"
-					disabled={activeStore.publishing}
+					disabled={editLocked || activeStore.publishing}
 					onclick={() => (discardOpen = true)}
 				>
 					Discard draft
@@ -875,7 +967,7 @@
 				viewMode={activeStore.viewMode}
 				showBindings={activeStore.showBindings}
 				showNotes={activeStore.showNotes}
-				{readonly}
+				readonly={editLocked}
 				onViewChange={setView}
 				onToggleBindings={() => void activeStore.toggleShowBindings()}
 				onToggleNotes={() => activeStore.toggleNotes()}
@@ -885,7 +977,11 @@
 			/>
 			{#if canRun}<Button
 					variant="secondary"
-					disabled={activeStore.running || activeStore.hasErrorDiagnostics}
+					disabled={activeStore.running ||
+						activeStore.saving ||
+						activeStore.publishing ||
+						activeStore.hasErrorDiagnostics ||
+						activeStore.conflict !== null}
 					aria-busy={activeStore.running}
 					onclick={handleRunClick}
 					testid="test-run"
@@ -908,13 +1004,16 @@
 		</div>
 	</header>
 
-	<!-- Validation & Runtime Error Bar -->
-	{#if activeStore.lastError}
+	<!-- Validation, Conflict & Runtime Error Bar -->
+	{#if activeStore.lastError || (activeStore.conflict && !readonly)}
 		<div
 			role="alert"
 			class="flex items-center justify-between gap-2 border-b border-failed bg-failed-surface px-3 py-1.5 text-micro text-failed-text"
 		>
-			<span>{activeStore.lastError}</span>
+			<span>
+				{activeStore.lastError ??
+					'Someone else saved a newer version of this workflow. Load that version (Undo brings yours back) or overwrite it with yours.'}
+			</span>
 			{#if activeStore.conflict && !readonly}
 				<div class="flex shrink-0 items-center gap-3" data-testid="studio-save-conflict">
 					<button
@@ -1052,7 +1151,7 @@
 				<div class="shrink-0 border-t border-hairline bg-white">
 					{@render bottomDrawer()}
 				</div>
-			{:else}
+			{:else if canRun}
 				<div class="shrink-0 border-t border-hairline bg-white">
 					<div class="flex items-center justify-between px-3 py-1.5">
 						<button
@@ -1095,6 +1194,7 @@
 				onOpenHelpers={() => (helpersOpen = true)}
 				onTestStepInRepl={effectiveTestStepInRepl}
 				onReplayFromStepInRepl={effectiveReplayFromStepInRepl}
+				onRequestConfirmWarning={handleRequestConfirmWarning}
 			/>
 		</div>
 	</div>
@@ -1102,7 +1202,7 @@
 	<HelpersDrawer
 		bind:open={helpersOpen}
 		flowGraph={activeFlowGraph}
-		{readonly}
+		readonly={editLocked}
 		onApplyEdit={(edit: UiEdit) => activeStore.applyEdit(edit)}
 		onSelectNode={(id: string) => handleSelectNode(id)}
 	/>
@@ -1112,7 +1212,7 @@
 		anchor={stepPickerAnchor}
 		at={stepPickerAt}
 		flowGraph={activeFlowGraph}
-		{readonly}
+		readonly={editLocked}
 		onApplyEdit={(edit: UiEdit) => activeStore.applyEdit(edit)}
 	/>
 
@@ -1122,7 +1222,7 @@
 		y={contextMenuY}
 		node={contextMenuNode}
 		flowGraph={activeFlowGraph}
-		{readonly}
+		readonly={editLocked}
 		onApplyEdit={(edit: UiEdit) => activeStore.applyEdit(edit)}
 		onRequestConfirmWarning={handleRequestConfirmWarning}
 	/>
@@ -1132,6 +1232,10 @@
 		bind:this={warningDialogEl}
 		role="alertdialog"
 		aria-label={warningTitle || 'Downstream consumers warning'}
+		aria-describedby="studio-warning-message"
+		onclick={(e) => {
+			if (e.target === warningDialogEl) warningDialogEl?.close();
+		}}
 		onclose={() => {
 			warningOpen = false;
 			warningEdit = null;
@@ -1141,11 +1245,11 @@
 	>
 		{#if warningOpen}
 			<h2 class="text-title font-semibold text-ink">{warningTitle}</h2>
-			<p class="mt-2 text-support text-secondary">{warningMessage}</p>
+			<p id="studio-warning-message" class="mt-2 text-support text-secondary">{warningMessage}</p>
 			<div class="mt-5 flex items-center justify-end gap-2">
 				<Button
 					type="button"
-					variant="secondary"
+					variant="text"
 					onclick={() => {
 						warningOpen = false;
 						warningEdit = null;

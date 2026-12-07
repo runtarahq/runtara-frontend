@@ -97,6 +97,7 @@
 		title: string;
 		text: string;
 		action: string;
+		variant?: 'danger' | 'primary';
 		run: () => Promise<void>;
 	} | null>(null);
 	let confirming = $state(false);
@@ -111,14 +112,23 @@
 		}
 	}
 
+	let inviteActionError = $state<string | null>(null);
 	function revoke(i: Invitation) {
 		confirm = {
 			title: `Withdraw the invitation to ${i.email}?`,
 			text: 'Its link stops working. You can invite them again later.',
 			action: 'Withdraw',
+			variant: 'danger',
 			run: async () => {
-				await management.revokeInvitation(i.id).catch(() => {});
-				load();
+				inviteActionError = null;
+				try {
+					await management.revokeInvitation(i.id);
+				} catch (err) {
+					inviteActionError =
+						err instanceof ApiRequestError ? err.message : 'The invitation could not be withdrawn.';
+				} finally {
+					load();
+				}
 			}
 		};
 	}
@@ -131,8 +141,7 @@
 	async function newLink(i: Invitation) {
 		if (renewing) return;
 		renewing = i.id;
-		error = null;
-		result = null;
+		inviteActionError = null;
 		try {
 			await management.revokeInvitation(i.id);
 			const r = await management.invite({
@@ -141,29 +150,53 @@
 				spaceId: i.spaceId ?? null
 			});
 			renewed = [...r.invitations.filter((x) => x.link), ...renewed];
-			load();
 		} catch (err) {
-			error = err instanceof ApiRequestError ? err.message : 'A new link could not be made.';
+			inviteActionError =
+				err instanceof ApiRequestError ? err.message : 'A new link could not be made.';
 		} finally {
+			load();
 			renewing = null;
 		}
 	}
 
-	async function copy(i: Invitation) {
+	async function copy(i: Invitation, source: 'invite' | 'list' = 'invite') {
 		if (!i.link) return;
-		await navigator.clipboard?.writeText(i.link).catch(() => {});
-		copied = i.id;
+		const fail = () => {
+			const msg = 'Could not copy automatically. Copy the link manually instead.';
+			if (source === 'list') inviteActionError = msg;
+			else error = msg;
+		};
+		if (!navigator.clipboard?.writeText) {
+			fail();
+			return;
+		}
+		try {
+			await navigator.clipboard.writeText(i.link);
+			copied = i.id;
+			if (source === 'list') inviteActionError = null;
+			else error = null;
+		} catch {
+			fail();
+		}
 	}
 
 	let memberError = $state<string | null>(null);
+	let updatingRole = $state<string | null>(null);
+	const roleWithArticle = (r: MemberRole) =>
+		r === 'admin' || r === 'owner'
+			? `an ${roleName(r).toLowerCase()}`
+			: `a ${roleName(r).toLowerCase()}`;
 	async function setRole(m: Member, next: MemberRole, select: HTMLSelectElement) {
 		memberError = null;
+		updatingRole = m.id;
 		try {
 			await management.setRole(m.id, next);
 		} catch (err) {
 			// The list keeps showing what is saved, not what was refused.
 			select.value = m.role;
 			memberError = err instanceof ApiRequestError ? err.message : 'The role could not be changed.';
+		} finally {
+			updatingRole = null;
 		}
 		load();
 	}
@@ -172,15 +205,13 @@
 		const who = m.name ?? m.email;
 		if (next === 'owner' || m.role === 'owner') {
 			confirm = {
-				title:
-					next === 'owner'
-						? `Make ${who} an owner?`
-						: `Make ${who} ${roleName(next).toLowerCase()}?`,
+				title: `Make ${who} ${roleWithArticle(next)}?`,
 				text:
 					next === 'owner'
 						? 'Owners can change everything here, including the workspace itself and who owns it.'
 						: `${who} will no longer own the workspace.`,
 				action: next === 'owner' ? 'Make owner' : 'Change role',
+				variant: next === 'owner' ? 'primary' : 'danger',
 				run: () => setRole(m, next, select)
 			};
 			// Until confirmed, the list shows what is saved.
@@ -193,35 +224,46 @@
 	async function keysOf(m: Member): Promise<number> {
 		try {
 			const keys = await management.apiKeys();
-			return keys.filter((k) => k.issuing_user_id === m.id || k.created_by === m.id).length;
+			return keys.filter(
+				(k) => !k.is_revoked && (k.issuing_user_id === m.id || k.created_by === m.id)
+			).length;
 		} catch {
 			return 0;
 		}
 	}
+	let removingId = $state<string | null>(null);
 	async function remove(m: Member) {
+		if (removingId) return;
+		removingId = m.id;
 		const who = m.name ?? m.email;
-		const keys = await keysOf(m);
-		confirm = {
-			title: `Remove ${who}?`,
-			text: `${who} loses access at once.${keys ? ` ${keys === 1 ? 'Their API key stops' : `Their ${keys} API keys stop`} working.` : ' Any API keys they made stop working.'} Their workflows and runs stay.`,
-			action: 'Remove',
-			run: async () => {
-				memberError = null;
-				try {
-					await management.removeMember(m.id);
-				} catch (err) {
-					memberError =
-						err instanceof ApiRequestError ? err.message : `${who} could not be removed.`;
+		try {
+			const keys = await keysOf(m);
+			confirm = {
+				title: `Remove ${who}?`,
+				text: `${who} loses access at once.${keys ? ` ${keys === 1 ? 'Their API key stops' : `Their ${keys} API keys stop`} working.` : ' Any API keys they made stop working.'} Their workflows and runs stay.`,
+				action: 'Remove',
+				variant: 'danger',
+				run: async () => {
+					memberError = null;
+					try {
+						await management.removeMember(m.id);
+					} catch (err) {
+						memberError =
+							err instanceof ApiRequestError ? err.message : `${who} could not be removed.`;
+					}
+					load();
 				}
-				load();
-			}
-		};
+			};
+		} finally {
+			removingId = null;
+		}
 	}
 	function leave() {
 		confirm = {
 			title: 'Leave this workspace?',
 			text: 'You lose access at once, and need a new invitation to come back. Your API keys stop working.',
 			action: 'Leave',
+			variant: 'danger',
 			run: async () => {
 				memberError = null;
 				try {
@@ -324,10 +366,14 @@
 				{#if links.length}
 					<ul class="flex flex-col gap-1.5" data-testid="invite-links">
 						{#each links as i (i.id)}
-							<li class="flex items-center gap-3 text-support">
+							<li class="flex flex-wrap items-center gap-x-3 gap-y-1 text-support">
 								<span class="min-w-0 flex-1 truncate">{i.email}</span>
-								{#if i.emailed}<span class="text-muted">emailed</span>{/if}
-								<Button variant="text" onclick={() => copy(i)} testid="copy-invite-link">
+								{#if i.emailed}<span class="text-muted">
+										emailed
+									</span>{:else if i.emailed === false}<span class="text-waiting-text">
+										not emailed — copy and send link
+									</span>{/if}
+								<Button variant="text" onclick={() => copy(i, 'invite')} testid="copy-invite-link">
 									{copied === i.id ? 'Copied' : 'Copy link'}
 								</Button>
 							</li>
@@ -348,10 +394,19 @@
 		{#if people.invitations.length}
 			<section class="mt-8" aria-label="Invitations" data-testid="invitations">
 				<SectionHead title="INVITATIONS · {people.invitations.length}" />
+				{#if inviteActionError}<p
+						class="mt-2 text-support text-failed-text"
+						role="alert"
+						data-testid="invitation-error"
+					>
+						{inviteActionError}
+					</p>{/if}
 				<ul class="mt-2 rounded-container border border-hairline">
 					{#each people.invitations as i (i.id)}
 						{@const spaceLabel = inviteSpaceName(i.spaceId)}
-						{@const fresh = [...renewed, ...links].find((l) => l.email === i.email && l.link)}
+						{@const fresh = [...renewed, ...links].find(
+							(l) => l.email.toLowerCase() === i.email.toLowerCase() && l.link
+						)}
 						<li
 							class="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-row px-4 py-2.5 text-support first:border-t-0"
 							data-testid="invitation"
@@ -365,7 +420,7 @@
 							</span>
 							{#if admin && fresh}<Button
 									variant="text"
-									onclick={() => copy(fresh)}
+									onclick={() => copy(fresh, 'list')}
 									testid="copy-new-link"
 								>
 									{copied === fresh.id ? 'Copied' : 'Copy link'}
@@ -414,12 +469,13 @@
 							<span class="block truncate font-medium">
 								{m.name ?? m.email}{m.you ? ' (you)' : ''}
 							</span>
-							<span class="block truncate text-muted">{m.email}</span>
+							{#if m.name}<span class="block truncate text-muted">{m.email}</span>{/if}
 						</span>
 						{#if mayChange(m)}
 							<select
-								class="h-8 w-28 shrink-0 rounded-control border border-hairline bg-white px-2 text-support"
+								class="h-8 w-28 shrink-0 rounded-control border border-hairline bg-white px-2 text-support disabled:opacity-50"
 								value={m.role}
+								disabled={updatingRole === m.id}
 								onchange={(e) => change(m, e.currentTarget.value as MemberRole, e.currentTarget)}
 								aria-label="Role of {m.name ?? m.email}"
 								data-testid="member-role"
@@ -438,6 +494,7 @@
 									Leave
 								</Button>{:else if mayChange(m)}<Button
 									variant="text"
+									disabled={removingId === m.id}
 									onclick={() => void remove(m)}
 									testid="remove-member"
 								>
@@ -452,12 +509,18 @@
 </div>
 
 {#if confirm}
-	<Dialog open={true} title={confirm.title} onclose={() => (confirm = null)}>
+	<Dialog
+		open={true}
+		title={confirm.title}
+		onclose={() => {
+			if (!confirming) confirm = null;
+		}}
+	>
 		<p class="mt-4 text-support text-secondary" data-testid="confirm-text">{confirm.text}</p>
 		<div class="mt-5 flex justify-end gap-2">
-			<Button variant="text" onclick={() => (confirm = null)}>Cancel</Button>
+			<Button variant="text" disabled={confirming} onclick={() => (confirm = null)}>Cancel</Button>
 			<Button
-				variant="danger"
+				variant={confirm.variant ?? 'danger'}
 				disabled={confirming}
 				onclick={() => void doConfirm()}
 				testid="confirm-action"

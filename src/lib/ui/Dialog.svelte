@@ -44,7 +44,7 @@
 	}}
 	class="{align === 'top'
 		? 'mx-auto mt-dialog-top mb-auto'
-		: 'm-auto'} w-dialog rounded-panel border border-hairline bg-white p-0 shadow-dialog backdrop:bg-ink/25"
+		: 'm-auto'} max-h-viewport w-dialog overflow-y-auto rounded-panel border border-hairline bg-white p-0 shadow-dialog backdrop:bg-ink/25"
 	style:--dialog-width="{width}px"
 >
 	{#if open}

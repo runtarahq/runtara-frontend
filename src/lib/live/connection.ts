@@ -3,7 +3,7 @@
 import type { LiveEvent, LiveEventMap } from '#lib/api/types.js';
 import { createSseParser } from './sse';
 
-export type ConnectionState = 'connecting' | 'live' | 'reconnecting';
+export type ConnectionState = 'connecting' | 'live' | 'reconnecting' | 'idle';
 
 export interface ConnectionOptions {
 	clientId: string;
@@ -63,9 +63,14 @@ export class LiveConnection {
 
 	/** Try now (the tab became visible, or the browser came back online). */
 	reconnectNow() {
-		if (this.stopped || this.state === 'live' || this.abort !== null) return;
+		if (this.stopped || this.state === 'live') return;
+		if (this.state === 'connecting' && this.abort !== null) return;
 		if (this.retryTimer) clearTimeout(this.retryTimer);
 		this.retryTimer = null;
+		if (this.abort !== null) {
+			this.abort.abort();
+			this.abort = null;
+		}
 		void this.connect();
 	}
 
@@ -111,10 +116,12 @@ export class LiveConnection {
 			});
 			if (abort !== this.abort || this.stopped) return;
 			if (res.status === 404) {
+				if (this.state === 'reconnecting') this.setState('idle');
 				this.stop();
 				return;
 			}
 			if (res.status === 503) {
+				if (this.state === 'reconnecting') this.setState('idle');
 				this.stop();
 				this.o.onUnavailable?.();
 				return;
@@ -128,6 +135,7 @@ export class LiveConnection {
 					void this.connect(true);
 					return;
 				}
+				if (this.state === 'reconnecting') this.setState('idle');
 				this.stop();
 				return;
 			}

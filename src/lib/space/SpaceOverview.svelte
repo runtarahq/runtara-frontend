@@ -224,8 +224,17 @@
 				</Button>
 			{/if}
 			<!-- An empty space offers it once, in its empty state below. -->
+			{#if !isEmpty && isSecondary && can('workflow:update')}
+				<Button onclick={() => (adding = true)} testid="add-existing">
+					Add existing workflows…
+				</Button>
+			{/if}
 			{#if can('workflow:create') && !isEmpty}
-				<Button variant="primary" href="/new?space={spaceId}" testid="new-workflow">
+				<Button
+					variant="primary"
+					href={isSecondary ? `/new?cut=${spaceId}` : `/new?space=${spaceId}`}
+					testid="new-workflow"
+				>
 					New workflow
 				</Button>
 			{/if}
@@ -255,7 +264,10 @@
 				</p>
 				<div class="mt-5 flex flex-wrap gap-2">
 					{#if can('workflow:create')}
-						<Button variant="primary" href="/new?space={spaceId}">
+						<Button
+							variant="primary"
+							href={isSecondary ? `/new?cut=${spaceId}` : `/new?space=${spaceId}`}
+						>
 							New workflow in {space.name}
 						</Button>
 					{/if}

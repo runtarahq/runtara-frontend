@@ -91,8 +91,20 @@ export function parseNumber(s: string | undefined): number | null {
 
 function parseDay(s: string | undefined): string | null {
 	const t = s?.trim() ?? '';
-	if (!/^\d{4}-\d{2}-\d{2}$/.test(t)) return null;
-	return Number.isNaN(Date.parse(`${t}T00:00:00Z`)) ? null : t;
+	const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(t);
+	if (!m) return null;
+	const y = Number(m[1]);
+	const mo = Number(m[2]);
+	const d = Number(m[3]);
+	const dt = new Date(Date.UTC(y, mo - 1, d));
+	if (
+		Number.isNaN(dt.getTime()) ||
+		dt.getUTCFullYear() !== y ||
+		dt.getUTCMonth() + 1 !== mo ||
+		dt.getUTCDate() !== d
+	)
+		return null;
+	return t;
 }
 
 /** Checks a value before anything is sent; `null` when it is fine. */
@@ -113,8 +125,12 @@ export function checkFilter(f: Filter, col: Column): string | null {
 		if (n === 2 && (days[0] as string) > (days[1] as string)) return 'Put the earlier date first.';
 		return null;
 	}
-	if (col.kind === 'choice' && (f.op === 'is' || f.op === 'isnot'))
-		return f.value ? null : 'Pick a value.';
+	if (col.kind === 'choice' && (f.op === 'is' || f.op === 'isnot')) {
+		if (!f.value) return 'Pick a value.';
+		if (col.options.length > 0 && !col.options.some((o) => o.value === f.value))
+			return 'Pick a value.';
+		return null;
+	}
 	return f.value?.trim() ? null : 'Enter the text to look for.';
 }
 

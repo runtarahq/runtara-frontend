@@ -10,6 +10,7 @@
 		runName,
 		runStatusWords,
 		runTook,
+		stepInputs,
 		stepOutputs,
 		stepStatusWords,
 		valueRows
@@ -81,7 +82,7 @@
 	}
 
 	const got = $derived.by(() => {
-		if (runStep) return valueRows(runStep.inputs);
+		if (runStep) return valueRows(stepInputs(runStep));
 		if (!node || isStart) return valueRows(startInputs(run));
 		return [];
 	});

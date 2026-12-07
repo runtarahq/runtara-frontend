@@ -23,13 +23,31 @@
 	let preset = $state<Preset>(initial.preset);
 	let time = $state(initial.time);
 	let weekday = $state(initial.weekday);
+	let lastSynced = untrack(() => expression);
+
+	// Keep preset/time/weekday in sync when the parent populates expression after mount (e.g. StartDialog).
+	$effect(() => {
+		const expr = expression;
+		if (expr === lastSynced) return;
+		lastSynced = expr;
+		const p = presetOf(expr.trim().replace(/\s+/g, ' '));
+		preset = p.preset;
+		if (p.preset !== 'custom') {
+			time = p.time;
+			weekday = p.weekday;
+		}
+	});
 
 	// A preset or time picked writes the cron; a cron typed picks its preset.
 	function fromPreset() {
 		const cron = cronOf({ preset, time, weekday });
-		if (cron) expression = cron;
+		if (cron) {
+			lastSynced = cron;
+			expression = cron;
+		}
 	}
 	function fromCron(value: string) {
+		lastSynced = value;
 		expression = value;
 		const p = presetOf(value.trim().replace(/\s+/g, ' '));
 		preset = p.preset;

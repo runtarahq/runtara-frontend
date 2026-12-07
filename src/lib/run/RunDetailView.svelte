@@ -80,7 +80,10 @@
 				};
 			}
 			if (e.type === 'run.step' && e.data.runId === runId) {
-				const steps = d.steps.map((s) => (s.stepId === e.data.step.stepId ? e.data.step : s));
+				const exists = d.steps.some((s) => s.stepId === e.data.step.stepId);
+				const steps = exists
+					? d.steps.map((s) => (s.stepId === e.data.step.stepId ? e.data.step : s))
+					: [...d.steps, e.data.step];
 				return { ...d, steps };
 			}
 			return d;
@@ -417,12 +420,16 @@
 				</div>
 			{:else if actions}
 				<div class="flex flex-wrap gap-2" data-testid="run-actions">
+					{#if actions.answer && run.decisionId}
+						<Button
+							variant={mayRun ? 'primary' : 'secondary'}
+							href="/waiting?d={run.decisionId}"
+							testid={mayRun ? 'answer' : 'see-question'}
+						>
+							{mayRun ? 'Answer it' : 'See the question'}
+						</Button>
+					{/if}
 					{#if mayRun}
-						{#if actions.answer && run.decisionId}
-							<Button variant="primary" href="/waiting?d={run.decisionId}" testid="answer">
-								Answer it
-							</Button>
-						{/if}
 						{#if actions.retry && !permanentError}
 							<Button variant="primary" onclick={retry} disabled={busy} testid="retry">
 								Retry from step {run.failedStep}
@@ -694,7 +701,9 @@
 						<dd data-testid="end-reason">{endReason(run.terminationType, run.status)}</dd>{/if}
 					{#if !away && whyStopped}<dt class="text-muted">Why it stopped</dt>
 						<dd data-testid="stop-reason">{whyStopped}</dd>{/if}
-					{#if waitReason(run.suspensionReason)}<dt class="text-muted">Now</dt>
+					{#if !away && !waitingTurn && waitReason(run.suspensionReason)}<dt class="text-muted">
+							Now
+						</dt>
 						<dd data-testid="wait-reason">{waitReason(run.suspensionReason)}</dd>{/if}
 					<dt class="text-muted">Waited to start</dt>
 					<dd class="mono">{seconds(run.queueDurationSeconds)}</dd>
@@ -827,7 +836,7 @@
 			{#if confirming === 'pause'}
 				<Button variant="primary" onclick={() => act('pause')} testid="confirm">Pause</Button>
 			{:else if confirming === 'stop'}
-				<Button variant="primary" onclick={() => act('stop')} testid="confirm">Stop the run</Button>
+				<Button variant="danger" onclick={() => act('stop')} testid="confirm">Stop the run</Button>
 			{:else if confirming === 'restart'}
 				<Button variant="primary" onclick={again} testid="confirm">Start it again</Button>
 			{:else}

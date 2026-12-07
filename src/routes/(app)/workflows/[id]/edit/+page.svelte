@@ -181,15 +181,19 @@
 		<LoadError what="This workflow" onretry={() => void loadWorkflow(id)} />
 	</div>
 {:else if narrow.current}
-	<StudioPhoneView {store} />
+	{#key id}
+		<StudioPhoneView {store} />
+	{/key}
 {:else}
-	<div class="flex h-editor-shell min-h-135 flex-col overflow-hidden bg-white">
-		<StudioWorkspace
-			{store}
-			{readonly}
-			runId={runParam}
-			onExitRun={handleExitRun}
-			onSelectRun={handleSelectRun}
-		/>
-	</div>
+	{#key id}
+		<div class="flex h-editor-shell min-h-135 flex-col overflow-hidden bg-white">
+			<StudioWorkspace
+				{store}
+				{readonly}
+				runId={runParam}
+				onExitRun={handleExitRun}
+				onSelectRun={handleSelectRun}
+			/>
+		</div>
+	{/key}
 {/if}

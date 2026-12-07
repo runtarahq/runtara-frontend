@@ -251,7 +251,7 @@
 		if (nodeChanged) kvEmpty = untrack(() => kvEntriesDraft.length === 0);
 	});
 
-	onDestroy(() => auto.cancel());
+	onDestroy(() => auto.flushIfPending());
 
 	/** Typing: apply after a pause. */
 	function typed() {

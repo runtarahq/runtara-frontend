@@ -24,16 +24,8 @@ export interface LiveClientOptions {
 }
 
 function newClientId(): string {
-	const key = 'runtara.live.clientId';
-	try {
-		const existing = sessionStorage.getItem(key);
-		if (existing) return existing;
-		const id = crypto.randomUUID();
-		sessionStorage.setItem(key, id);
-		return id;
-	} catch {
-		return crypto.randomUUID();
-	}
+	// Per-tab in-memory UUID so duplicating a browser tab never shares a clientId.
+	return crypto.randomUUID();
 }
 
 export function createLiveClient(o: LiveClientOptions = {}): LiveClient {
@@ -75,11 +67,14 @@ export function createLiveClient(o: LiveClientOptions = {}): LiveClient {
 			connection.start();
 			if (typeof window !== 'undefined' && !listeners) {
 				const wake = () => connection.reconnectNow();
+				const offline = () => connection.drop();
 				const vis = () => document.visibilityState === 'visible' && wake();
 				window.addEventListener('online', wake);
+				window.addEventListener('offline', offline);
 				document.addEventListener('visibilitychange', vis);
 				listeners = () => {
 					window.removeEventListener('online', wake);
+					window.removeEventListener('offline', offline);
 					document.removeEventListener('visibilitychange', vis);
 				};
 			}

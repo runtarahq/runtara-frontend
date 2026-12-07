@@ -9,6 +9,7 @@
 	import { setPage } from '#lib/shell/shell.svelte.js';
 	import { beforeNavigate, goto } from '$app/navigation';
 	import Button from '#lib/ui/Button.svelte';
+	import { copyText } from '#lib/ui/clipboard.js';
 	import Dialog from '#lib/ui/Dialog.svelte';
 	import LoadError from '#lib/ui/LoadError.svelte';
 	import Status from '#lib/ui/Status.svelte';
@@ -69,7 +70,9 @@
 		leaveTo = null;
 		if (!to) return;
 		leaving = true;
-		void goto(to);
+		void goto(to).finally(() => {
+			leaving = false;
+		});
 	}
 
 	async function saveWorkspace(e: SubmitEvent) {
@@ -87,7 +90,13 @@
 			name = data.name;
 			description = data.description ?? '';
 			timeZone = data.timeZone;
-			await reloadSpaces();
+			if (!app.noSpaces) {
+				try {
+					await reloadSpaces();
+				} catch {
+					// Workspace save already succeeded; avoid showing a false save error.
+				}
+			}
 			saved = true;
 			setTimeout(() => (saved = false), 3000);
 		} catch (err) {
@@ -113,9 +122,12 @@
 	let keys = $state<ApiKey[] | null>(null);
 	let keysError = $state(false);
 	let keyName = $state('');
+	let makingKey = $state(false);
 	let made = $state<{ name: string; key: string } | null>(null);
 	let copied = $state(false);
 	let revoking = $state<ApiKey | null>(null);
+	let revokingBusy = $state(false);
+	let revokeError = $state<string | null>(null);
 	let keyError = $state<string | null>(null);
 	function loadKeys() {
 		keysError = false;
@@ -129,7 +141,8 @@
 	const revokedCount = $derived((keys ?? []).length - activeKeys.length);
 	async function makeKey(e: SubmitEvent) {
 		e.preventDefault();
-		if (!keyName.trim()) return;
+		if (!keyName.trim() || makingKey) return;
+		makingKey = true;
 		keyError = null;
 		try {
 			const k = await management.createApiKey(keyName.trim());
@@ -139,23 +152,58 @@
 			loadKeys();
 		} catch (err) {
 			keyError = err instanceof ApiRequestError ? err.message : 'The key could not be made.';
+		} finally {
+			makingKey = false;
 		}
+	}
+	function openRevoke(k: ApiKey) {
+		revokeError = null;
+		revoking = k;
+	}
+	function closeRevoke() {
+		if (revokingBusy) return;
+		revokeError = null;
+		revoking = null;
 	}
 	async function revoke() {
 		const k = revoking;
-		revoking = null;
-		if (!k) return;
-		await management.revokeApiKey(k.id).catch(() => {});
-		loadKeys();
+		if (!k || revokingBusy) return;
+		revokingBusy = true;
+		revokeError = null;
+		try {
+			await management.revokeApiKey(k.id);
+			revoking = null;
+			loadKeys();
+		} catch (err) {
+			revokeError = err instanceof ApiRequestError ? err.message : 'The key could not be revoked.';
+		} finally {
+			revokingBusy = false;
+		}
 	}
 	async function copyKey() {
 		if (!made) return;
-		await navigator.clipboard.writeText(made.key).catch(() => {});
-		copied = true;
+		if (await copyText(made.key)) {
+			copied = true;
+			keyError = null;
+		} else {
+			keyError = 'Could not copy automatically. Select and copy the key instead.';
+		}
 	}
 
 	// --- AI tool
 	let ai = $state<AiToolState | null>(null);
+	let mcpCopied = $state(false);
+	let mcpCopyError = $state(false);
+	async function copyMcpAddress() {
+		if (!ai?.mcpAddress) return;
+		if (await copyText(ai.mcpAddress)) {
+			mcpCopied = true;
+			mcpCopyError = false;
+			setTimeout(() => (mcpCopied = false), 2000);
+		} else {
+			mcpCopyError = true;
+		}
+	}
 	void onboarding.aiTool().then(
 		(r) => (ai = r.data),
 		() => {}
@@ -177,6 +225,12 @@
 	const field =
 		'h-9 w-full rounded-control border border-hairline px-3 text-body focus:border-border-focus disabled:bg-tint disabled:text-secondary';
 </script>
+
+<svelte:window
+	onbeforeunload={(e: BeforeUnloadEvent) => {
+		if ((admin && changed) || (made && !copied)) e.preventDefault();
+	}}
+/>
 
 <div class="mx-auto max-w-narrow px-4 pt-8 pb-16 sm:px-8" data-testid="settings">
 	<h1 class="page-heading">Settings</h1>
@@ -267,7 +321,7 @@
 						disabled={!changed || !!nameProblem || !zoneKnown || saving}
 						testid="save-workspace"
 					>
-						Save
+						{saving ? 'Saving…' : 'Save'}
 					</Button>
 				</div>
 			{/if}
@@ -276,22 +330,24 @@
 
 	<section class="mt-8" aria-label="People" data-testid="settings-people">
 		<SectionHead title="PEOPLE" />
-		<div
-			class="mt-2 flex flex-wrap items-center justify-between gap-3 rounded-container border border-hairline px-4 py-3 text-support"
-		>
-			{#if peopleError}
-				<LoadError what="The people in this workspace" onretry={loadPeople} />
-			{:else if people}
-				<span>
-					{plural(people.members.length, 'member')}{people.invitations.length
-						? ` · ${plural(people.invitations.length, 'invitation')} waiting`
-						: ''}
-				</span>
-			{:else}<span class="text-muted">…</span>{/if}
-			<Button href="/settings/members" testid="open-team">
-				{admin ? 'Invite people' : 'See your team'}
-			</Button>
-		</div>
+		{#if peopleError}
+			<LoadError what="The people in this workspace" onretry={loadPeople} />
+		{:else}
+			<div
+				class="mt-2 flex flex-wrap items-center justify-between gap-3 rounded-container border border-hairline px-4 py-3 text-support"
+			>
+				{#if people}
+					<span>
+						{plural(people.members.length, 'member')}{people.invitations.length
+							? ` · ${plural(people.invitations.length, 'invitation')} waiting`
+							: ''}
+					</span>
+				{:else}<span class="text-muted">…</span>{/if}
+				<Button href="/settings/members" testid="open-team">
+					{admin ? 'Invite people' : 'See your team'}
+				</Button>
+			</div>
+		{/if}
 	</section>
 
 	<section class="mt-8" aria-label="API keys" data-testid="settings-keys">
@@ -323,7 +379,7 @@
 								)}{personName(k.issuing_user_id) ? ` by ${personName(k.issuing_user_id)}` : ''}
 							</span>
 							{#if admin}
-								<Button variant="text" onclick={() => (revoking = k)} testid="revoke-key">
+								<Button variant="text" onclick={() => openRevoke(k)} testid="revoke-key">
 									Revoke
 								</Button>
 							{/if}
@@ -352,8 +408,19 @@
 							{made.key}
 						</code>
 						<Button onclick={copyKey}>{copied ? 'Copied' : 'Copy'}</Button>
-						<Button variant="text" onclick={() => (made = null)}>Done</Button>
+						<Button
+							variant="text"
+							onclick={() => {
+								made = null;
+								keyError = null;
+							}}
+						>
+							Done
+						</Button>
 					</div>
+					{#if keyError}<p class="mt-2 text-support text-failed-text" role="alert">
+							{keyError}
+						</p>{/if}
 				</div>
 			{:else if admin}
 				<form class="mt-3 flex flex-wrap items-center gap-2" onsubmit={makeKey}>
@@ -364,7 +431,9 @@
 						bind:value={keyName}
 						data-testid="key-name"
 					/>
-					<Button type="submit" disabled={!keyName.trim()} testid="make-key">Make a key</Button>
+					<Button type="submit" disabled={!keyName.trim() || makingKey} testid="make-key">
+						{makingKey ? 'Making…' : 'Make a key'}
+					</Button>
 					{#if keyError}<span class="text-support text-failed-text" role="alert">
 							{keyError}
 						</span>{/if}
@@ -384,7 +453,7 @@
 						<Status
 							tone="ok"
 							text="{toolName(ai.tool)} is connected{ai.connectedAt
-								? ` · since ${ago(ai.connectedAt)}`
+								? ` · connected ${ago(ai.connectedAt)}`
 								: ''}"
 						/>
 					{:else if ai.status === 'waiting'}
@@ -397,9 +466,17 @@
 						{ai.status === 'connected' ? 'Connect another' : 'Connect your AI tool'}
 					</Button>{/if}
 			</div>
-			<p class="mt-2 text-support text-muted">
-				Address for MCP: <span class="mono text-secondary">{ai.mcpAddress}</span>
-			</p>
+			<div class="mt-2 flex flex-wrap items-center gap-2 text-support text-muted">
+				<span>
+					Address for MCP: <span class="mono text-secondary">{ai.mcpAddress}</span>
+				</span>
+				<Button variant="text" onclick={copyMcpAddress} testid="copy-mcp-address">
+					{mcpCopied ? 'Copied' : 'Copy address'}
+				</Button>
+				{#if mcpCopyError}
+					<span class="text-failed-text" role="alert">Could not copy automatically.</span>
+				{/if}
+			</div>
 		{/if}
 	</section>
 </div>
@@ -407,14 +484,19 @@
 <Dialog
 	open={revoking !== null}
 	title="Revoke {revoking?.name ?? 'this key'}?"
-	onclose={() => (revoking = null)}
+	onclose={closeRevoke}
 >
 	<p class="mt-3 text-body text-secondary" data-testid="confirm-text">
 		Anything using it stops working at once. This cannot be undone; make a new key instead.
 	</p>
+	{#if revokeError}
+		<p class="mt-3 text-support text-failed-text" role="alert">{revokeError}</p>
+	{/if}
 	<div class="mt-6 flex justify-end gap-2">
-		<Button variant="text" onclick={() => (revoking = null)}>Cancel</Button>
-		<Button variant="primary" onclick={revoke} testid="confirm">Revoke the key</Button>
+		<Button variant="text" disabled={revokingBusy} onclick={closeRevoke}>Cancel</Button>
+		<Button variant="danger" disabled={revokingBusy} onclick={revoke} testid="confirm">
+			{revokingBusy ? 'Revoking…' : 'Revoke the key'}
+		</Button>
 	</div>
 </Dialog>
 

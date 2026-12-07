@@ -1,13 +1,15 @@
 <script lang="ts">
 	import { personName } from '#lib/app/people.svelte.js';
-	import { answerWords } from '#lib/domain/decision-words.js';
+	import { answerWords, tidyDecision } from '#lib/domain/decision-words.js';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { ApiRequestError, core } from '#lib/api/client.js';
 	import type { Decision, DecisionsResponse } from '#lib/api/types.js';
 	import { app, hasTree, spaceHref, spaceTree } from '#lib/app/app.svelte.js';
+	import { WAITING_OPTIMISTIC_SETTLED_EVENT } from '#lib/domain/decisions.js';
 	import { ago } from '#lib/domain/format.js';
 	import { topics } from '#lib/domain/topics.js';
+	import { REFETCH } from '#lib/live/resource.js';
 	import { useLive } from '#lib/live/use-live.svelte.js';
 	import { setPage } from '#lib/shell/shell.svelte.js';
 	import LoadError from '#lib/ui/LoadError.svelte';
@@ -18,6 +20,7 @@
 		nothingWaiting,
 		setWhose,
 		whoseFrom,
+		whoseHeading,
 		whoseOptions,
 		whoseQuery,
 		whoseTopic,
@@ -26,50 +29,67 @@
 
 	// Human decisions a run is waiting for, across all spaces (11).
 	const who = $derived<Whose>(whoseFrom(page.url.searchParams));
+	const heading = $derived(whoseHeading(who));
 	const selectedId = $derived(page.url.searchParams.get('d'));
-	setPage({ plain: [{ label: 'Waiting on me' }] });
+	$effect(() => {
+		setPage({ plain: [{ label: heading }] });
+	});
 
 	const inbox = useLive<DecisionsResponse>(() => {
 		const w = who;
 		return {
+			key: w,
 			topics: [topics.decisions(whoseTopic(w)), topics.waitingCount()],
 			load: () => core.decisions(w),
 			apply: (d, e) => {
-				if (e.type === 'waiting.count') return { ...d, counts: { ...d.counts, ...e.data } };
-				if (e.type === 'decision.created')
-					return d.items.some((x) => x.id === e.data.decision.id)
+				if (e.type === 'waiting.count') {
+					if (w === 'all') return REFETCH;
+					return { ...d, counts: { ...d.counts, ...e.data } };
+				}
+				if (e.type === 'decision.created') {
+					const created = tidyDecision(e.data.decision);
+					return d.items.some((x) => x.id === created.id)
 						? d
-						: { ...d, items: [...d.items, e.data.decision] };
+						: { ...d, items: [...d.items, created] };
+				}
 				// Answered items turn green and drop off the next time the list loads.
-				if (e.type === 'decision.answered')
+				if (e.type === 'decision.answered') {
+					const answered = tidyDecision(e.data.decision);
 					return {
 						...d,
-						items: d.items.map((x) => (x.id === e.data.decision.id ? e.data.decision : x))
+						items: d.items.map((x) => (x.id === answered.id ? answered : x))
 					};
+				}
 				return d;
 			}
 		};
 	});
 
 	let decision = $state<Decision | null>(null);
+	let decisionLoadError = $state(false);
 	let pinnedId = $state<string | null>(null);
 	let error = $state<string | null>(null);
 	let sending = $state(false);
 	let detailEl = $state<HTMLElement | null>(null);
+	let listEl = $state<HTMLElement | null>(null);
+	let retrySeq = $state(0);
 	const selfAnsweredIds: Record<string, boolean> = {};
 	let activeRequestSeq = 0;
 
 	$effect(() => {
+		void retrySeq;
 		const id =
 			selectedId ?? pinnedId ?? inbox.data?.items.find((x) => x.status === 'open')?.id ?? null;
 		if (!id) {
 			activeRequestSeq++;
 			decision = null;
+			decisionLoadError = false;
 			return;
 		}
 		if (!selectedId && !pinnedId) pinnedId = id;
 		const fromList = inbox.data?.items.find((x) => x.id === id);
 		if (decision?.id === id) {
+			decisionLoadError = false;
 			// P0-08: Sync live SSE decision.answered into the open decision pane.
 			if (
 				fromList &&
@@ -83,6 +103,7 @@
 			return;
 		}
 		decision = fromList ?? null;
+		decisionLoadError = false;
 		error = null;
 		if (!fromList) {
 			const seq = ++activeRequestSeq;
@@ -96,6 +117,7 @@
 						null;
 					if (seq !== activeRequestSeq || currentTarget !== id) return;
 					decision = r.data;
+					decisionLoadError = false;
 				})
 				.catch(() => {
 					const currentTarget =
@@ -105,6 +127,7 @@
 						null;
 					if (seq !== activeRequestSeq || currentTarget !== id) return;
 					decision = null;
+					decisionLoadError = true;
 				});
 		} else {
 			activeRequestSeq++;
@@ -122,8 +145,17 @@
 			const res = await core.answer(target, payload, note);
 			decision = res.data.decision;
 			if (inbox.data) {
+				const wasOpen = inbox.data.items.some((x) => x.id === decision!.id && x.status === 'open');
 				inbox.data.items = inbox.data.items.map((x) => (x.id === decision!.id ? decision! : x));
+				if (wasOpen) {
+					if (who === 'me') inbox.data.counts.me = Math.max(0, inbox.data.counts.me - 1);
+					else if (who === 'team') inbox.data.counts.team = Math.max(0, inbox.data.counts.team - 1);
+					if (inbox.data.counts.all !== undefined) {
+						inbox.data.counts.all = Math.max(0, inbox.data.counts.all - 1);
+					}
+				}
 			}
+			window.dispatchEvent(new CustomEvent(WAITING_OPTIMISTIC_SETTLED_EVENT));
 		} catch (e) {
 			if (e instanceof ApiRequestError && e.code === 'INPUT_ALREADY_ANSWERED') {
 				error = 'Someone answered this already.';
@@ -176,7 +208,7 @@
 
 <div class="mx-auto max-w-page px-4 pt-8 pb-16 sm:px-8">
 	<div class="flex flex-wrap items-center justify-between gap-3">
-		<h1 id="inbox-title" class="page-heading">Waiting on me</h1>
+		<h1 id="inbox-title" class="page-heading">{heading}</h1>
 		<Segmented
 			label="View mode"
 			value="one"
@@ -189,7 +221,7 @@
 	</div>
 
 	<div class="mt-4 grid grid-cols-1 gap-8 lg:grid-cols-master-detail">
-		<section aria-labelledby="inbox-title" data-testid="inbox">
+		<section bind:this={listEl} aria-labelledby="inbox-title" data-testid="inbox">
 			<div>
 				<Segmented
 					label="Whose"
@@ -259,7 +291,18 @@
 			aria-label="The decision"
 			data-testid="decision"
 		>
-			{#if decision}
+			{#if decisionLoadError && !decision}
+				<LoadError what="This decision" onretry={() => retrySeq++} />
+			{:else if decision}
+				{#if decision.status === 'answered'}
+					<button
+						type="button"
+						class="mb-3 inline-block text-support font-medium text-link hover:text-link-hover lg:hidden"
+						onclick={() => listEl?.scrollIntoView({ block: 'start', behavior: 'smooth' })}
+					>
+						← Back to list
+					</button>
+				{/if}
 				<DecisionView
 					{decision}
 					spaceHref={pathLink(decision)}

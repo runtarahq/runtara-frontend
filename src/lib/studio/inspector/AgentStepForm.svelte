@@ -163,7 +163,7 @@
 	});
 
 	const auto = createAutoApply(commit);
-	onDestroy(() => auto.cancel());
+	onDestroy(() => auto.flushIfPending());
 
 	function splitInputs(
 		rawInputs: Record<string, string>,

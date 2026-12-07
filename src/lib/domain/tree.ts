@@ -49,8 +49,10 @@ export class SpaceTree {
 		const cached = this.ancestorsCache.get(id);
 		if (cached) return cached;
 		const out: Id[] = [];
+		const seen = new Set<Id>();
 		let cur = this.byId.get(id);
-		while (cur) {
+		while (cur && !seen.has(cur.id)) {
+			seen.add(cur.id);
 			out.push(cur.id);
 			cur = cur.parentId ? this.byId.get(cur.parentId) : undefined;
 		}
@@ -65,7 +67,10 @@ export class SpaceTree {
 
 	descendantsAndSelf(id: Id): Space[] {
 		const out: Space[] = [];
+		const seen = new Set<Id>();
 		const walk = (s: Space) => {
+			if (seen.has(s.id)) return;
+			seen.add(s.id);
 			out.push(s);
 			for (const c of this.childrenOf(s.id)) walk(c);
 		};

@@ -167,7 +167,7 @@ export class LispStudioState {
 	);
 
 	private validateSeq = 0;
-	private sourceSeq = 0;
+	sourceSeq = $state(0);
 	private loadSeq = 0;
 	private fetchSeq = 0;
 	private hasViewportBaseline = false;
@@ -554,6 +554,22 @@ export class LispStudioState {
 			this.hasSyntaxError = false;
 			if (res.flowGraph.workflowName) {
 				this.workflowName = res.flowGraph.workflowName;
+			}
+		}
+		if (
+			this.selectedNodeId &&
+			'nodeId' in edit &&
+			edit.nodeId === this.selectedNodeId &&
+			'patch' in edit &&
+			edit.patch &&
+			typeof edit.patch === 'object' &&
+			'id' in edit.patch &&
+			typeof edit.patch.id === 'string'
+		) {
+			const nextId = edit.patch.id.trim();
+			const nodes = this.flowGraph?.nodes ?? [];
+			if (nextId && nextId !== this.selectedNodeId && nodes.some((n) => n.id === nextId)) {
+				this.selectedNodeId = nextId;
 			}
 		}
 		return true;
@@ -1071,6 +1087,8 @@ export class LispStudioState {
 	async takeTheirs(): Promise<void> {
 		const current = this.conflict;
 		if (!current) return;
+		const workflowId = this.workflowId;
+		const loadSeq = this.loadSeq;
 		this.cancelAutosave();
 		this.pushUndoSnapshot();
 		this.conflict = null;
@@ -1080,6 +1098,22 @@ export class LispStudioState {
 		this.lispSource = current.source;
 		this.version = current.version;
 		this.dirty = false;
+		if (workflowId) {
+			const stored = await readStoredSource(workflowId).catch(() => null);
+			if (stored && loadSeq === this.loadSeq && workflowId === this.workflowId) {
+				this.publishedVersion = stored.currentVersion;
+				if (stored.layoutSidecarJson !== undefined) {
+					this.layoutSidecar = normalizeLayoutSidecar(stored.layoutSidecarJson);
+				}
+				if (stored.currentVersion === stored.version) {
+					this.liveSource = stored.source;
+					this.liveSidecar = normalizeLayoutSidecar(stored.layoutSidecarJson);
+				} else {
+					this.liveSource = null;
+					this.liveSidecar = null;
+				}
+			}
+		}
 		await this.reproject(this.lispSource, this.layoutSidecar);
 	}
 
@@ -1173,12 +1207,22 @@ export class LispStudioState {
 		debug?: boolean;
 		runLabel?: string;
 	}): Promise<string | null> {
-		if (this.running || !this.workflowId) return null;
+		if (this.running || !this.workflowId || this.conflict !== null) return null;
 		this.running = true;
 		this.lastError = null;
 		const runLoadSeq = this.loadSeq;
 		const targetWorkflowId = this.workflowId;
 		try {
+			if (this.inflightSave) {
+				await this.inflightSave;
+				if (runLoadSeq !== this.loadSeq || targetWorkflowId !== this.workflowId) return null;
+			}
+			if (this.dirty) {
+				const saved = await this.save();
+				if (!saved || runLoadSeq !== this.loadSeq || targetWorkflowId !== this.workflowId) {
+					return null;
+				}
+			}
 			const payload: ExecuteWorkflowPayload = {
 				inputs: {
 					data: inputs?.data ?? {},

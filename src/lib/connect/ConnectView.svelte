@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
+	import { untrack } from 'svelte';
 	import { page } from '$app/state';
 	import { ApiRequestError, core } from '#lib/api/client.js';
 	import type { ConnectionSummary, ConnectionType } from '#lib/api/types.js';
@@ -61,7 +62,15 @@
 				.includes(search.trim().toLowerCase())
 		)
 	);
-	const have = $derived(type ? existing.filter((c) => c.app === type.displayName) : []);
+	const have = $derived(
+		type
+			? existing.filter(
+					(c) =>
+						c.app.toLowerCase() === type.displayName.toLowerCase() ||
+						c.app.toLowerCase() === type.integrationId.toLowerCase()
+				)
+			: []
+	);
 	const fields = $derived(Object.entries(type?.formDefinition.fields ?? {}));
 	const secrets = $derived(
 		type?.sealedFields ?? fields.filter(([, f]) => f.secret).map(([n]) => n)
@@ -80,19 +89,30 @@
 	let values = $state<Record<string, string>>({});
 	let saving = $state(false);
 	let error = $state<string | null>(null);
-	// A fresh form for each app; the name is free, the space is where it was asked from.
+	// A fresh form for each app; only reset when the picked app changes (never on background SSE space updates).
+	let initializedFor = '';
 	$effect(() => {
-		if (!type) return;
-		const base = type.displayName;
-		const taken = (n: string) => existing.some((c) => c.title.toLowerCase() === n.toLowerCase());
-		let n = base;
-		for (let i = 2; taken(n); i++) n = `${base} ${i}`;
-		title = n;
-		const requestedSpace = page.url.searchParams.get('space');
-		spaceId =
-			requestedSpace && spaces.some((s) => s.id === requestedSpace) ? requestedSpace : tree.top.id;
-		values = {};
-		error = null;
+		const currentType = type;
+		if (!currentType) {
+			initializedFor = '';
+			return;
+		}
+		if (initializedFor === currentType.integrationId) return;
+		initializedFor = currentType.integrationId;
+		untrack(() => {
+			const base = currentType.displayName;
+			const taken = (n: string) => existing.some((c) => c.title.toLowerCase() === n.toLowerCase());
+			let n = base;
+			for (let i = 2; taken(n); i++) n = `${base} ${i}`;
+			title = n;
+			const requestedSpace = page.url.searchParams.get('space');
+			spaceId =
+				requestedSpace && spaces.some((s) => s.id === requestedSpace)
+					? requestedSpace
+					: tree.top.id;
+			values = {};
+			error = null;
+		});
 	});
 	const missing = $derived(
 		!title.trim() || fields.some(([n, f]) => f.required && !(values[n] ?? '').trim())
@@ -223,7 +243,10 @@
 							>
 								{c.title}
 							</a>
-							<span class="text-muted">{c.spacePath || tree.top.name} · used by {c.usedBy}</span>
+							<span class="text-muted">
+								{c.spacePath || tree.top.name} · used by {c.usedBy}
+								{c.usedBy === 1 ? 'workflow' : 'workflows'}
+							</span>
 							<span class="shrink-0 whitespace-nowrap">
 								<Status tone={c.health.tone} text={c.health.text} />
 							</span>
@@ -237,7 +260,7 @@
 			<SectionHead title={have.length ? 'OR A NEW CONNECTION' : 'NEW CONNECTION'} />
 			{#if type.oauthConfig}
 				<p class="mt-3 text-support text-muted" data-testid="oauth-not-designed">
-					{type.displayName} is connected by signing in to it, which is not designed yet.
+					{type.displayName} uses sign-in authentication, which is not available in the console yet.
 				</p>
 			{:else if !allowed}
 				<p class="mt-3 text-support text-muted">You can see the apps but not connect them.</p>
@@ -287,12 +310,13 @@
 									bind:value={values[name]}
 									data-testid="field-{name}"
 								/>
+								{#if f.description}
+									<span class="text-support text-muted">{f.description}</span>
+								{/if}
 								{#if f.secret}
-									<span class="text-support text-muted">
+									<span class="text-meta text-muted">
 										Sealed in your browser before it is sent.
 									</span>
-								{:else if f.description}
-									<span class="text-support text-muted">{f.description}</span>
 								{/if}
 							</span>
 						</label>
@@ -305,7 +329,7 @@
 							disabled={missing || saving}
 							testid="save-connection"
 						>
-							Connect {type.displayName}
+							{saving ? 'Connecting…' : `Connect ${type.displayName}`}
 						</Button>
 					</div>
 				</form>

@@ -24,7 +24,14 @@ export async function init() {
 		auth = await startAuth(config);
 	} catch (err) {
 		console.error('[runtara]', err);
-		session.phase = 'misconfigured';
+		const configured =
+			config.authMode !== 'oidc' || Boolean(config.oidc.authority && config.oidc.clientId);
+		if (configured) {
+			session.authError = err instanceof Error ? err.message : 'Sign-in could not be completed.';
+			session.phase = 'auth-failed';
+		} else {
+			session.phase = 'misconfigured';
+		}
 		return;
 	}
 	if (!auth) return new Promise<void>(() => {}); // on the way to the sign-in page

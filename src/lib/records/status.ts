@@ -7,8 +7,8 @@ export type RecordStatus =
 /** The engine's words (`completed`, `suspended`, …) for each console status. */
 export const ENGINE_WORDS: Record<Exclude<RecordStatus, 'other'>, string[]> = {
 	failed: ['failed'],
-	waiting: ['suspended'],
-	running: ['running'],
+	waiting: ['suspended', 'paused'],
+	running: ['running', 'retrying'],
 	queued: ['queued', 'waiting', 'waiting_for_label'],
 	starting: ['pending'],
 	finished: ['completed'],

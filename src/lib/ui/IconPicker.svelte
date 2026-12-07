@@ -39,6 +39,7 @@
 
 	function onKey(e: KeyboardEvent) {
 		if (e.key === 'Escape' && open) {
+			e.preventDefault();
 			e.stopPropagation();
 			closeAndRestore();
 		}

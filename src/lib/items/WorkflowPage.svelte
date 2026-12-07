@@ -122,6 +122,24 @@
 
 	let placing = $state(false);
 	// Deleting: confirmed, then back to where it lived. Its runs and their history go with it.
+	let runningNow = $state(false);
+	async function runNow() {
+		if (!w || runningNow) return;
+		runningNow = true;
+		try {
+			const res = await core.executeWorkflow(w.id, { inputs: { data: {}, variables: {} } });
+			void goto(`/runs/${encodeURIComponent(res.instanceId)}`);
+		} catch (e) {
+			notify({
+				tone: 'error',
+				title: `${w.name} could not be started`,
+				text: e instanceof ApiRequestError ? e.message : 'Try again in a moment.'
+			});
+		} finally {
+			runningNow = false;
+		}
+	}
+
 	let deleting = $state(false);
 	let deleteBusy = $state(false);
 	let deleteError = $state<string | null>(null);
@@ -133,7 +151,7 @@
 			await core.deleteWorkflow(w.id);
 			notify({ tone: 'plain', title: `${w.name} deleted`, text: null });
 			deleting = false;
-			void goto(spaceTree().get(w.spaceId) ? spaceHref(w.spaceId) : '/');
+			void goto(spaceTree().get(w.spaceId) ? spaceHref(w.spaceId) : '/', { replaceState: true });
 		} catch (e) {
 			deleteError = e instanceof ApiRequestError ? e.message : 'It could not be deleted.';
 		} finally {
@@ -150,18 +168,36 @@
 			<LoadError what="This workflow" onretry={() => void overview.refresh()} />
 		{/if}
 		{#if d && w}
+			{@const ownerId = w.owner?.kind === 'person' ? w.owner.id : null}
 			<ItemHeader name={w.name} status={w.status} {facts}>
 				{#snippet actions()}
-					{#if can('workflow:update')}
+					{#if can('workflow:execute')}
+						<Button
+							variant="primary"
+							disabled={runningNow}
+							onclick={() => void runNow()}
+							testid="run-now"
+						>
+							{runningNow ? 'Starting…' : 'Run now'}
+						</Button>
+					{/if}
+					{#if canOn('workflow:update', ownerId)}
 						<Button href="/workflows/{w.id}/edit" testid="open-editor">Edit</Button>
 					{/if}
-					{#if can('workflow:update')}
+					{#if canOn('workflow:update', ownerId)}
 						<Button variant="text" onclick={() => (placing = true)} testid="move-workflow">
 							Move…
 						</Button>
 					{/if}
-					{#if canOn('workflow:delete', w.owner?.kind === 'person' ? w.owner.id : null)}
-						<Button variant="text" onclick={() => (deleting = true)} testid="delete-workflow">
+					{#if canOn('workflow:delete', ownerId)}
+						<Button
+							variant="text"
+							onclick={() => {
+								deleteError = null;
+								deleting = true;
+							}}
+							testid="delete-workflow"
+						>
 							Delete…
 						</Button>
 					{/if}

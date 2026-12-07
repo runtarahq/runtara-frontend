@@ -43,11 +43,15 @@ async function storesInScope(q: LibraryQuery) {
 	return { inScope, declared, cursor: workflows.cursor };
 }
 
+/** Per-mount in-flight dedupe cache so concurrent counts/list loads share one scan without leaking across unmounts. */
+export type RecordStoreCache = Record<string, Promise<{ content: RecordStore[]; cursor: string }>>;
+
 /** How many workflows in the scope keep records (for the tab's count). */
 export async function countRecordStores(
-	q: LibraryQuery
+	q: LibraryQuery,
+	cache?: RecordStoreCache
 ): Promise<{ data: number; cursor: string }> {
-	const r = await loadRecordStores({ ...q, size: SCAN }, 'default');
+	const r = await loadRecordStores({ ...q, size: SCAN }, 'default', cache);
 	return { data: r.data.totalElements, cursor: r.cursor };
 }
 
@@ -71,25 +75,48 @@ async function recordCount(
 	};
 }
 
+async function loadAllRecordStores(
+	q: LibraryQuery,
+	cache?: RecordStoreCache
+): Promise<{ content: RecordStore[]; cursor: string }> {
+	const key = `${q.spaceId ?? ''}|${q.cut ?? ''}|${q.deep ? '1' : '0'}|${q.q ?? ''}`;
+	const existing = cache?.[key];
+	if (existing) return existing;
+	const run = (async () => {
+		const { inScope, declared, cursor } = await storesInScope(q);
+		const counted: RecordStore[] = await Promise.all(
+			inScope.map(async (workflow) => {
+				// A count that fails keeps the workflow listed (records unknown) rather than hiding it.
+				const counted = await recordCount(workflow.id).catch(() => ({
+					records: null,
+					updatedAt: null
+				}));
+				const state = declared.get(workflow.id);
+				return { workflow, fields: state ? fieldLabels(state) : [], ...counted };
+			})
+		);
+		// An uncounted workflow stays listed only when it declares state: one that merely ran
+		// may well keep no records.
+		const content = counted.filter((r) =>
+			r.records === null ? r.fields.length > 0 : r.records > 0
+		);
+		return { content, cursor };
+	})();
+	if (cache) cache[key] = run;
+	try {
+		return await run;
+	} finally {
+		if (cache && cache[key] === run) delete cache[key];
+	}
+}
+
 export async function loadRecordStores(
 	q: LibraryQuery,
-	sort: RecordSort
+	sort: RecordSort,
+	cache?: RecordStoreCache
 ): Promise<{ data: Page<RecordStore>; cursor: string }> {
-	const { inScope, declared, cursor } = await storesInScope(q);
-	const counted: RecordStore[] = await Promise.all(
-		inScope.map(async (workflow) => {
-			// A count that fails keeps the workflow listed (records unknown) rather than hiding it.
-			const counted = await recordCount(workflow.id).catch(() => ({
-				records: null,
-				updatedAt: null
-			}));
-			const state = declared.get(workflow.id);
-			return { workflow, fields: state ? fieldLabels(state) : [], ...counted };
-		})
-	);
-	// An uncounted workflow stays listed only when it declares state: one that merely ran
-	// may well keep no records.
-	const content = counted.filter((r) => (r.records === null ? r.fields.length > 0 : r.records > 0));
+	const { content: all, cursor } = await loadAllRecordStores(q, cache);
+	const content = [...all];
 	content.sort((a, b) => {
 		if (sort === 'name') return a.workflow.name.localeCompare(b.workflow.name);
 		if (sort === 'records')

@@ -4,4 +4,6 @@
 	import WorkflowPage from '#lib/items/WorkflowPage.svelte';
 </script>
 
-<WorkflowPage id={page.params.id ?? ''} tab="records" />
+{#key page.params.id}
+	<WorkflowPage id={page.params.id ?? ''} tab="records" />
+{/key}

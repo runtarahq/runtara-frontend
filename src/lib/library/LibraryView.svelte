@@ -19,7 +19,8 @@
 		fieldsWords,
 		loadRecordStores,
 		type RecordSort,
-		type RecordStore
+		type RecordStore,
+		type RecordStoreCache
 	} from './record-stores';
 
 	// The complete inventory of a space or cut (08). Kinds always in this order. Records are the
@@ -115,6 +116,9 @@
 		deep || scope.cut ? topics.contentsDeep(scope) : topics.contents(scope)
 	);
 
+	// Per-instance dedupe cache shared between counts and list loads.
+	const recordStoreCache: RecordStoreCache = {};
+
 	// Counts for the kind tabs, with the same Everything inside setting.
 	const counts = useLive<{ workflows: number; connections: number; records: number | null }>(() => {
 		const base = { spaceId: scope.spaceId, cut: scope.cut, deep, size: 1 };
@@ -124,7 +128,7 @@
 				const [w, cn, r] = await Promise.all([
 					core.workflows(base),
 					core.connections(base),
-					countRecordStores(base).catch(() => null)
+					countRecordStores(base, recordStoreCache).catch(() => null)
 				]);
 				return {
 					data: {
@@ -135,13 +139,13 @@
 					cursor: minCursor(w.cursor, cn.cursor, r?.cursor)
 				};
 			},
-			// A run can give a workflow its first record, so runs refresh the Records count too.
+			// Avoid N+1 record-store count storms on every live run event while browsing workflows/connections.
 			apply: (d, e) =>
 				e.type === 'workflow.changed' ||
 				e.type === 'connection.changed' ||
 				e.type === 'space.created' ||
-				e.type === 'run.started' ||
-				e.type === 'run.changed'
+				e.type === 'space.deleted' ||
+				(kind === 'records' && (e.type === 'run.started' || e.type === 'run.changed'))
 					? REFETCH
 					: d
 		};
@@ -176,7 +180,7 @@
 					const r = await core.connections(qq);
 					return { data: { kind: k, page: r.data }, cursor: r.cursor };
 				}
-				const r = await loadRecordStores(qq, recordSort);
+				const r = await loadRecordStores(qq, recordSort, recordStoreCache);
 				return { data: { kind: k, page: r.data }, cursor: r.cursor };
 			},
 			apply: (d, e) => {

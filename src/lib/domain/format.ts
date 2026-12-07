@@ -41,7 +41,7 @@ export function ago(iso: string, now = Date.now()): string {
 
 /** "820 ms", "2.4 s", "1 min 12 s". */
 export function duration(ms: number | null): string {
-	if (ms === null) return '—';
+	if (ms === null || !Number.isFinite(ms) || ms < 0) return '—';
 	if (ms < 1000) return `${Math.round(ms)} ms`;
 	if (ms < 10_000) return `${(ms / 1000).toFixed(1)} s`;
 	const totalSec = Math.round(ms / 1000);

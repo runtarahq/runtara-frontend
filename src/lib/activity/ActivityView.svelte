@@ -25,6 +25,7 @@
 	import { runStatusLabel } from '#lib/domain/status.js';
 	import { topics } from '#lib/domain/topics.js';
 	import { REFETCH, useLive } from '#lib/live/use-live.svelte.js';
+	import Button from '#lib/ui/Button.svelte';
 	import Figure from '#lib/ui/Figure.svelte';
 	import LoadError from '#lib/ui/LoadError.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
@@ -271,7 +272,7 @@
 				<Figure label="Failed" value={s.byDisplayStatus.failed} tone="failed" testid="a-failed" />
 				<Figure
 					label="Waiting"
-					value={s.byDisplayStatus.suspended}
+					value={s.byDisplayStatus.suspended + s.byDisplayStatus.paused}
 					tone="waiting"
 					testid="a-waiting"
 				/>
@@ -373,6 +374,26 @@
 			bind:value={searchText}
 			data-testid="run-search"
 		/>
+		{#if filtered}
+			<Button
+				variant="text"
+				onclick={() => {
+					searchText = '';
+					setParams({
+						show: null,
+						range: null,
+						from: null,
+						to: null,
+						workflow: null,
+						label: null,
+						q: null
+					});
+				}}
+				testid="clear-activity-filters"
+			>
+				Clear filters
+			</Button>
+		{/if}
 		{#if runLabel}
 			<span
 				class="inline-flex h-8 max-w-full items-center gap-1.5 rounded-full border border-hairline px-3 text-support"
@@ -442,12 +463,21 @@
 								data-waiting-turn={waits ? '' : undefined}
 								onclick={(e) => openRow(e, runHref(r))}
 							>
-								<td class="py-2.5 pr-4 pl-4 mono text-secondary">
+								<td class="py-2.5 pr-4 pl-4 mono whitespace-nowrap text-secondary">
 									<a
 										href={runHref(r)}
 										class="inline-flex min-h-7 items-center hover:underline"
 										aria-label="Open {r.workflowName} at {clockSeconds(r.startedAt, tz)}"
 									>
+										{#if range !== 'today'}
+											<span class="mr-1.5 font-sans text-muted">
+												{new Intl.DateTimeFormat('en-GB', {
+													day: 'numeric',
+													month: 'short',
+													timeZone: tz
+												}).format(new Date(r.startedAt))}
+											</span>
+										{/if}
 										{clockSeconds(r.startedAt, tz)}
 									</a>
 								</td>
@@ -465,7 +495,7 @@
 										</button>
 									{/if}
 									<!-- On phones the status column is off to the side: say it under the name. -->
-									<div class="mt-0.5 sm:hidden" aria-hidden="true">
+									<div class="mt-0.5 sm:hidden">
 										{#if reason !== null}
 											<LabelStatus kind="turned-away" />
 										{:else if waits}

@@ -471,9 +471,28 @@ export const core = {
 				payload,
 				note: note?.trim() || undefined
 			} satisfies T.SubmitDecisionRequest
+		).then((r) =>
+			r.data?.decision && Array.isArray(r.data.decision.facts)
+				? { ...r, data: { ...r.data, decision: tidyDecision(r.data.decision) } }
+				: r
 		),
 	answerMany: (req: T.AnswerManyRequest) =>
-		post<T.AnswerManyResult>(`${RT}/operations/requests/submit-batch`, req),
+		post<T.AnswerManyResult>(`${RT}/operations/requests/submit-batch`, req).then((r) =>
+			r.data
+				? {
+						...r,
+						data: {
+							...r.data,
+							answered: Array.isArray(r.data.answered)
+								? r.data.answered.map((a) => (Array.isArray(a.facts) ? tidyDecision(a) : a))
+								: r.data.answered,
+							alreadyAnswered: Array.isArray(r.data.alreadyAnswered)
+								? r.data.alreadyAnswered.map((a) => (Array.isArray(a.facts) ? tidyDecision(a) : a))
+								: r.data.alreadyAnswered
+						}
+					}
+				: r
+		),
 	search: (q: string) => get<T.SearchResponse>(`${RT}/search`, { q }),
 	issueStart: (req: T.IssueStartRequest) => post<T.PendingStart>(`${RT}/triggers`, req),
 	pendingStart: (id: string) => get<T.PendingStart>(`${RT}/triggers/${enc(id)}`),

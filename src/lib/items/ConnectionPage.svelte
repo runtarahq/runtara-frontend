@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { ApiRequestError, core } from '#lib/api/client.js';
 	import type { ConnectionOverview } from '#lib/api/types.js';
-	import { spaceTree } from '#lib/app/app.svelte.js';
+	import { app, spaceTree } from '#lib/app/app.svelte.js';
 	import { can } from '#lib/app/session.svelte.js';
 	import { topics } from '#lib/domain/topics.js';
 	import { REFETCH, useLive } from '#lib/live/use-live.svelte.js';
@@ -47,7 +47,12 @@
 					c.credentials,
 					...(c.validUntil
 						? [
-								`valid until ${new Date(c.validUntil).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`
+								`valid until ${new Date(c.validUntil).toLocaleDateString('en-GB', {
+									day: 'numeric',
+									month: 'short',
+									year: 'numeric',
+									timeZone: app.workspace?.timeZone
+								})}`
 							]
 						: [])
 				]
@@ -65,12 +70,12 @@
 		{#if d && c}
 			<ItemHeader name={c.title} status={c.health} {facts}>
 				{#snippet actions()}
-					{#if c.status === 'PENDING_CONFIRMATION' && can('connection:create')}
+					{#if (c.status === 'PENDING_CONFIRMATION' || c.status === 'INVALID_CREDENTIALS' || c.status === 'REQUIRES_RECONNECTION') && can('connection:create')}
 						<Button
 							variant="primary"
 							href="/connect?app={encodeURIComponent(c.app)}&space={encodeURIComponent(c.spaceId)}"
 						>
-							Connect
+							{c.status === 'PENDING_CONFIRMATION' ? 'Connect' : 'Reconnect'}
 						</Button>
 					{/if}
 				{/snippet}
@@ -84,9 +89,6 @@
 					<p class="mt-3 text-support text-muted">No workflow uses {c.title} yet.</p>
 				{/if}
 			</section>
-			<p class="mt-10 text-support text-muted">
-				Who can use it, rotating the key, expiry and rate limits are not designed yet.
-			</p>
 		{/if}
 	</div>
 {/if}

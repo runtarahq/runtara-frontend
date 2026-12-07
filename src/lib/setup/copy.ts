@@ -84,7 +84,7 @@ export const INVITE_ROLES: { id: MemberRole; name: string; help: string }[] = [
 	{ id: 'owner', name: 'Owner', help: 'Everything, and the workspace itself.' }
 ];
 
-export function roleName(r: MemberRole): string {
+export function roleName(r: string): string {
 	return INVITE_ROLES.find((x) => x.id === r)?.name ?? r;
 }
 

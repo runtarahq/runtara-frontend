@@ -1,18 +1,25 @@
 <script lang="ts">
 	import { page } from '$app/state';
+	import { hasTree } from '#lib/app/app.svelte.js';
 	import CommandMenu from '#lib/shell/CommandMenu.svelte';
 	import CreateSpaceDialog from '#lib/shell/CreateSpaceDialog.svelte';
+	import { setPage } from '#lib/shell/shell.svelte.js';
 	import TopBar from '#lib/shell/TopBar.svelte';
 	import Placeholder from '#lib/ui/Placeholder.svelte';
 
 	// An address that leads nowhere still shows the app around it, with a way back.
 	const missing = $derived(page.status === 404);
+	$effect(() => {
+		setPage({ plain: [{ label: missing ? 'Not found' : 'Something went wrong' }] });
+	});
 </script>
 
 <svelte:head><title>{missing ? 'Not found' : 'Something went wrong'} · Runtara</title></svelte:head>
 
 <div class="min-h-screen">
-	<TopBar />
+	{#if hasTree()}
+		<TopBar />
+	{/if}
 	<main>
 		<Placeholder
 			title={missing ? 'There is nothing at this address.' : 'Something went wrong.'}
@@ -26,6 +33,8 @@
 			]}
 		/>
 	</main>
-	<CommandMenu />
-	<CreateSpaceDialog />
+	{#if hasTree()}
+		<CommandMenu />
+		<CreateSpaceDialog />
+	{/if}
 </div>

@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
+	import { page } from '$app/state';
 	import { app } from '#lib/app/app.svelte.js';
 	import {
 		chooseAgain,
@@ -7,6 +9,7 @@
 		sessionConfig,
 		signOut
 	} from '#lib/app/session.svelte.js';
+	import { roleName } from '#lib/setup/copy.js';
 
 	// The menu under the avatar (03): who is signed in, and the few account actions there are.
 	let open = $state(false);
@@ -30,6 +33,15 @@
 		sessionAuth()?.mode === 'oidc' && !sessionConfig()?.tenantId && session.tenants.length > 1
 	);
 	const canSignOut = $derived(sessionAuth()?.mode === 'oidc');
+
+	let lastPath = untrack(() => page.url.pathname);
+	$effect(() => {
+		const next = page.url.pathname;
+		if (next !== lastPath) {
+			lastPath = next;
+			open = false;
+		}
+	});
 
 	function closeAndRestore() {
 		open = false;
@@ -60,6 +72,8 @@
 		} else if (e.key === 'End') {
 			e.preventDefault();
 			items[items.length - 1]?.focus();
+		} else if (e.key === 'Tab') {
+			open = false;
 		}
 	}
 
@@ -97,6 +111,7 @@
 			bind:this={menuEl}
 			class="absolute top-9 right-0 z-50 w-60 rounded-container border border-hairline bg-white p-1.5 text-support shadow-popover"
 			role="menu"
+			aria-label="Account menu"
 			tabindex="-1"
 			onkeydown={onMenuKey}
 			data-testid="profile-menu"
@@ -105,8 +120,9 @@
 				{#if name}<p class="font-semibold">{name}</p>{/if}
 				{#if email}<p class="text-muted">{email}</p>{/if}
 				{#if workspaceLabel || session.me?.role}<p class="mt-1 text-meta text-muted">
-						{workspaceLabel ?? ''}{workspaceLabel && session.me?.role ? ' · ' : ''}{session.me
-							?.role ?? ''}
+						{workspaceLabel ?? ''}{workspaceLabel && session.me?.role ? ' · ' : ''}{session.me?.role
+							? roleName(session.me.role)
+							: ''}
 					</p>{/if}
 			</div>
 			<a

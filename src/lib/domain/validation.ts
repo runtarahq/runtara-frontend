@@ -12,9 +12,17 @@ export interface NewSpaceInput {
 	dimensionId: Id | null;
 }
 
+const RESERVED_SPACE_NAMES = new Set(['activity', 'library']);
+
 export function checkSpaceName(tree: SpaceTree, input: NewSpaceInput): SpaceNameCheck {
 	const name = input.name.trim();
 	if (!name) return { ok: false, error: '' };
+	if (RESERVED_SPACE_NAMES.has(name.toLowerCase())) {
+		return {
+			ok: false,
+			error: `“${name}” is a reserved page name in Runtara. Pick another name for the space.`
+		};
+	}
 	const same = (a: string) => a.trim().toLowerCase() === name.toLowerCase();
 
 	// Spaces of another dimension share the top level; those clashes are named below.

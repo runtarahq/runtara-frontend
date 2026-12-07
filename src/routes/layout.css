@@ -40,6 +40,7 @@
 	--color-waiting-border: #fde2b8;
 	--color-failed-text: #b91c1c;
 	--color-failed-surface: #fef2f2;
+	--color-failed-border: #fbc9c9;
 	--color-running-text: #1e3a8a;
 
 	--color-dataflow-up: #0284c7;
@@ -160,6 +161,10 @@
 
 @utility max-w-viewport {
 	max-width: calc(100vw - 32px);
+}
+
+@utility max-h-viewport {
+	max-height: calc(100dvh - 32px);
 }
 
 @utility max-h-dialog-body {

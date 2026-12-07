@@ -101,26 +101,33 @@
 	$effect(() => {
 		const id = latestId;
 		const st = status;
+		const wid = w?.id;
+		void tick;
 		if (!id) return;
+		let cancelled = false;
 		cleared = false;
 		decision = null;
 		progress = null;
 		core
 			.run(id)
 			.then(async ({ data }) => {
+				if (cancelled) return;
 				if (st === 'waiting' && data.decisionId) {
 					const d = await core.decision(data.decisionId);
-					decision = d.data;
+					if (!cancelled) decision = d.data;
 				}
-				if (st === 'running' && w) {
-					const s = await core.steps(w.id, id);
+				if (st === 'running' && wid) {
+					const s = await core.steps(wid, id);
 					const cur = s.data.steps.find((x) => x.status === 'running');
-					if (cur) progress = { step: cur.number, name: cur.stepName };
+					if (!cancelled && cur) progress = { step: cur.number, name: cur.stepName };
 				}
 			})
 			.catch((e) => {
-				if (e instanceof ApiRequestError && e.status === 404) cleared = true;
+				if (!cancelled && e instanceof ApiRequestError && e.status === 404) cleared = true;
 			});
+		return () => {
+			cancelled = true;
+		};
 	});
 
 	const latestRun = $derived(latestId ? runsById.get(latestId) : undefined);
@@ -174,6 +181,7 @@
 
 	let tab = $state<'fields' | 'raw'>('fields');
 	let answeredWith = $state<string | null>(null);
+	let answeredDecisionId = $state<string | null>(null);
 	let startOpen = $state(false);
 	let started = $state<string | null>(null);
 	const missing = $derived(
@@ -232,23 +240,28 @@
 					{started}
 				</div>
 			{/if}
-			{#if answeredWith}
+			{#if status === 'waiting' && decision && decision.id !== answeredDecisionId}
+				{#key decision.id}
+					<AnswerCard
+						{decision}
+						onanswered={(l: string) => {
+							answeredDecisionId = decision?.id ?? null;
+							answeredWith = l;
+							setTimeout(() => tick++, 600);
+						}}
+					/>
+				{/key}
+			{:else if answeredWith !== null}
 				<div
 					class="rounded-container border border-ok-border bg-ok-surface px-5 py-4 text-ok-text"
 					role="status"
 					data-testid="answered"
 				>
 					<span aria-hidden="true" class="mr-1 text-ok">✓</span>
-					You answered “{answeredWith}”. The run carries on from here.
+					{answeredWith
+						? `You answered “${answeredWith}”. The run carries on from here.`
+						: 'Answer sent. The run carries on from here.'}
 				</div>
-			{:else if status === 'waiting' && decision}
-				<AnswerCard
-					{decision}
-					onanswered={(l: string) => {
-						answeredWith = l;
-						setTimeout(() => tick++, 600);
-					}}
-				/>
 			{/if}
 			{#if status === 'running' || status === 'starting'}
 				<div
@@ -346,7 +359,7 @@
 												<ol class="flex flex-col gap-0.5">
 													{#each v as x, i (i)}<li>{plainValue(x)}</li>{/each}
 												</ol>
-											{:else if c.kind === 'date' && typeof v === 'string'}
+											{:else if c.kind === 'date' && typeof v === 'string' && Number.isFinite(Date.parse(v))}
 												<span title={fullTime(v, tz)}>{fullTime(v, tz)}</span>
 											{:else if c.kind === 'choice'}
 												{c.options.find((o) => o.value === String(v))?.label ?? plainValue(v)}

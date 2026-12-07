@@ -6,6 +6,8 @@
 	import { onDestroy, untrack } from 'svelte';
 	import { ApiRequestError, authHeaders, core, url } from '#lib/api/client.js';
 	import type { AnswerManyRequest, Decision, DecisionQuestion, Id } from '#lib/api/types.js';
+	import { tidyDecision } from '#lib/domain/decision-words.js';
+	import { personName } from '#lib/app/people.svelte.js';
 	import { app } from '#lib/app/app.svelte.js';
 	import { removePendingBulk, savePendingBulk } from '#lib/app/pending-bulk.js';
 	import { can } from '#lib/app/session.svelte.js';
@@ -103,13 +105,13 @@
 				};
 			},
 			apply: (d, e) => {
-				if (e.type === 'waiting.count') return { ...d, counts: e.data };
+				if (e.type === 'waiting.count') return { ...d, counts: { ...d.counts, ...e.data } };
 				if (e.type === 'decision.created') {
 					if (e.data.decision.questionKey === key) return REFETCH;
 					return d;
 				}
 				if (e.type === 'decision.answered') {
-					const ans = e.data.decision;
+					const ans = tidyDecision(e.data.decision);
 					if (ans.questionKey !== key) return d;
 					const wasTracked =
 						d.unfilteredItems.some((x) => x.id === ans.id) || d.items.some((x) => x.id === ans.id);
@@ -767,7 +769,14 @@
 					The {pendingBatch.rows.length === 1 ? 'run' : 'runs'} carried on from where
 					{pendingBatch.rows.length === 1 ? 'it was' : 'they were'} waiting.
 				</p>
-				<Button variant="text" onclick={undoBatch} testid="bulk-undo">Undo</Button>
+				<Button
+					variant="text"
+					disabled={pendingBatch.status === 'flushing'}
+					onclick={undoBatch}
+					testid="bulk-undo"
+				>
+					Undo
+				</Button>
 			</div>
 		{:else if flushedBanner}
 			<div
@@ -898,27 +907,31 @@
 									/>
 								</th>
 							{/if}
-							{#each q.facts as fact (fact.key)}
-								{@const sortAsc = sort === `f.${fact.key}`}
-								{@const sortDesc = sort === `-f.${fact.key}`}
-								<th
-									class="px-3 py-2.5 font-semibold"
-									aria-sort={sortAsc ? 'ascending' : sortDesc ? 'descending' : 'none'}
-								>
-									<button
-										type="button"
-										class="inline-flex items-center gap-1 hover:text-ink"
-										onclick={() => toggleSort(fact.key)}
+							{#if q.facts.length === 0}
+								<th class="px-3 py-2.5 font-semibold">Item</th>
+							{:else}
+								{#each q.facts as fact (fact.key)}
+									{@const sortAsc = sort === `f.${fact.key}`}
+									{@const sortDesc = sort === `-f.${fact.key}`}
+									<th
+										class="px-3 py-2.5 font-semibold"
+										aria-sort={sortAsc ? 'ascending' : sortDesc ? 'descending' : 'none'}
 									>
-										{fact.label}
-										{#if sortAsc}
-											<span aria-hidden="true">↑</span>
-										{:else if sortDesc}
-											<span aria-hidden="true">↓</span>
-										{/if}
-									</button>
-								</th>
-							{/each}
+										<button
+											type="button"
+											class="inline-flex items-center gap-1 hover:text-ink"
+											onclick={() => toggleSort(fact.key)}
+										>
+											{fact.label}
+											{#if sortAsc}
+												<span aria-hidden="true">↑</span>
+											{:else if sortDesc}
+												<span aria-hidden="true">↓</span>
+											{/if}
+										</button>
+									</th>
+								{/each}
+							{/if}
 							<th
 								class="px-3 py-2.5 text-right font-semibold"
 								aria-sort={sort === 'asked'
@@ -970,24 +983,43 @@
 										{/if}
 									</td>
 								{/if}
-								{#each q.facts as fact, fi (fact.key)}
+								{#if q.facts.length === 0}
 									<td class="px-3 py-2.5">
-										{#if fi === 0}
-											<a class="font-medium text-link hover:underline" href={oneByOneHref(d.id)}>
-												{factCellValue(d, fact)}
-											</a>
-										{:else}
-											{factCellValue(d, fact)}
-										{/if}
+										<a class="font-medium text-link hover:underline" href={oneByOneHref(d.id)}>
+											{d.runLabel || d.question}
+										</a>
 									</td>
-								{/each}
+								{:else}
+									{#each q.facts as fact, fi (fact.key)}
+										<td class="px-3 py-2.5">
+											{#if fi === 0}
+												<a class="font-medium text-link hover:underline" href={oneByOneHref(d.id)}>
+													{factCellValue(d, fact)}
+												</a>
+											{:else}
+												{factCellValue(d, fact)}
+											{/if}
+										</td>
+									{/each}
+								{/if}
 								<td class="px-3 py-2.5 text-right text-muted">
 									{#if resolved}
-										<span class="inline-flex items-center gap-1 font-medium text-ok-text">
+										<span
+											class="inline-flex items-center gap-1 font-medium {resolved.conflict
+												? 'text-waiting-text'
+												: 'text-ok-text'}"
+										>
 											<span aria-hidden="true">✓</span>
-											{resolved.decision.answered
-												? answerWords(resolved.decision.answered).label
-												: 'Answered'} · just now
+											{#if resolved.conflict}
+												{personName(resolved.decision.answered?.by) ?? 'Someone'} answered · {resolved
+													.decision.answered
+													? answerWords(resolved.decision.answered).label
+													: 'Answered'}
+											{:else}
+												{resolved.decision.answered
+													? answerWords(resolved.decision.answered).label
+													: 'Answered'} · just now
+											{/if}
 										</span>
 									{:else if d.status === 'answered' && d.answered}
 										<span class="inline-flex items-center gap-1 font-medium text-ok-text">
@@ -1051,7 +1083,10 @@
 		{#if bulkConfirm.answer.effect}
 			<p class="mt-2 text-support text-secondary">{bulkConfirm.answer.effect}</p>
 		{/if}
-		<p class="mt-3 text-support font-medium text-ink" data-testid="bulk-confirm-items">
+		<p
+			class="mt-3 max-h-32 overflow-y-auto text-support font-medium text-ink"
+			data-testid="bulk-confirm-items"
+		>
 			{bulkConfirm.rows.map((r) => firstFactValue(r)).join(', ')}
 		</p>
 		<label class="mt-4 flex flex-col gap-1.5">

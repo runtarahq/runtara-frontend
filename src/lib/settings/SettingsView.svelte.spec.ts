@@ -199,10 +199,12 @@ describe('SettingsView (M3.2)', () => {
 		expect(createSpy).toHaveBeenCalledWith('CI Runner');
 		await expect.element(screen.getByTestId('new-key-value')).toHaveTextContent('rt_secret_12345');
 
-		const copyBtn = screen.getByRole('button', { name: 'Copy' });
+		const copyBtn = screen.getByTestId('new-key').getByRole('button', { name: 'Copy' });
 		await copyBtn.click();
 		expect(writeText).toHaveBeenCalledWith('rt_secret_12345');
-		await expect.element(screen.getByRole('button', { name: 'Copied' })).toBeVisible();
+		await expect
+			.element(screen.getByTestId('new-key').getByRole('button', { name: 'Copied' }))
+			.toBeVisible();
 
 		await screen.getByRole('button', { name: 'Done' }).click();
 		await expect.element(screen.getByTestId('new-key')).not.toBeInTheDocument();
