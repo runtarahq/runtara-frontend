@@ -132,6 +132,8 @@
 		if (e.key === 'Escape') {
 			e.preventDefault();
 			closeMenu();
+		} else if (e.key === 'Tab') {
+			closeMenu(false);
 		} else if (e.key === 'ArrowDown') {
 			e.preventDefault();
 			items[(idx + 1) % items.length]?.focus();
@@ -222,7 +224,14 @@
 				/>
 			</label>
 			{#if renameLine}
-				<p class="text-support text-waiting-text" role="alert">{renameLine}</p>
+				<p
+					class="text-support {serverError || !renameCheck.ok
+						? 'text-failed-text'
+						: 'text-waiting-text'}"
+					role="alert"
+				>
+					{renameLine}
+				</p>
 			{/if}
 			<p class="text-support text-muted">
 				Its address changes with its name. What is inside it stays as it is.
@@ -262,6 +271,7 @@
 									name="move-target"
 									value={t.id}
 									bind:group={target}
+									onchange={() => (serverError = null)}
 									disabled={t.current}
 								/>
 								<span class="min-w-0 truncate">{t.label}</span>
@@ -280,7 +290,7 @@
 				</p>
 			{/if}
 			{#if serverError}
-				<p class="text-support text-waiting-text" role="alert">{serverError}</p>
+				<p class="text-support text-failed-text" role="alert">{serverError}</p>
 			{/if}
 			<div class="mt-1 flex justify-end gap-2">
 				<Button variant="text" onclick={() => (dialog = null)}>Cancel</Button>
@@ -318,7 +328,20 @@
 				<p class="text-support text-muted">Checking what is in it…</p>
 			{/if}
 			{#if serverError}
-				<p class="text-support text-waiting-text" role="alert">{serverError}</p>
+				<div class="flex flex-wrap items-center gap-3">
+					<p class="text-support text-failed-text" role="alert">{serverError}</p>
+					{#if !hasInside && !removal}
+						<Button
+							variant="secondary"
+							onclick={() => {
+								serverError = null;
+								void countRemoval();
+							}}
+						>
+							Try again
+						</Button>
+					{/if}
+				</div>
 			{/if}
 			<div class="mt-2 flex justify-end gap-2">
 				<Button variant="text" onclick={() => (dialog = null)}>

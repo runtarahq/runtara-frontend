@@ -1,17 +1,17 @@
 <script lang="ts">
-	import { dismiss, notices } from '#lib/app/notices.svelte.js';
+	import { dismiss, notices, pauseNotice, resumeNotice } from '#lib/app/notices.svelte.js';
 
 	// Notices stack in the bottom-right corner (03). Errors are announced to screen readers.
 	const tone = {
 		plain: 'border-hairline',
 		warning: 'border-waiting-border',
-		error: 'border-[#FBC9C9]'
+		error: 'border-failed-border'
 	} as const;
 	const dot = { plain: 'bg-border-focus', warning: 'bg-waiting', error: 'bg-failed' } as const;
 </script>
 
 <div
-	class="pointer-events-none fixed right-4 bottom-4 z-50 flex w-90 max-w-viewport flex-col gap-2"
+	class="pointer-events-none fixed right-4 bottom-4 z-50 flex max-h-viewport w-90 max-w-viewport flex-col gap-2 overflow-y-auto"
 >
 	{#each notices as n (n.id)}
 		<div
@@ -20,6 +20,10 @@
 			]}"
 			role={n.tone === 'error' ? 'alert' : 'status'}
 			data-testid="notice"
+			onmouseenter={() => pauseNotice(n.id)}
+			onmouseleave={() => resumeNotice(n.id)}
+			onfocusin={() => pauseNotice(n.id)}
+			onfocusout={() => resumeNotice(n.id)}
 		>
 			<span class="mt-1.25 size-1.75 shrink-0 rounded-full {dot[n.tone]}" aria-hidden="true"></span>
 			<div class="min-w-0 flex-1">

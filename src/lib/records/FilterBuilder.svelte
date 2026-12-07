@@ -47,7 +47,16 @@
 <form class="flex flex-col gap-2.5" onsubmit={add} data-testid="filter-builder" novalidate>
 	<label class="flex flex-col gap-1">
 		<span class="text-meta text-muted">Field</span>
-		<select class={input} bind:value={path} data-testid="filter-field">
+		<select
+			class={input}
+			bind:value={path}
+			onchange={() => {
+				value = '';
+				value2 = '';
+				tried = false;
+			}}
+			data-testid="filter-field"
+		>
 			{#each columns as c (c.path)}
 				<option value={c.path}>{c.parent ? `${c.parent} · ${c.label}` : c.label}</option>
 			{/each}
@@ -55,7 +64,16 @@
 	</label>
 	<label class="flex flex-col gap-1">
 		<span class="text-meta text-muted">Operator</span>
-		<select class={input} bind:value={op} data-testid="filter-op">
+		<select
+			class={input}
+			bind:value={op}
+			onchange={() => {
+				if (valueCount(op) < 2) value2 = '';
+				if (valueCount(op) === 0) value = '';
+				tried = false;
+			}}
+			data-testid="filter-op"
+		>
 			{#each ops as o (o)}<option value={o}>{OP_WORDS[o]}</option>{/each}
 		</select>
 	</label>

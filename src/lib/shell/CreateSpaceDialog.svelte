@@ -149,8 +149,15 @@
 			</label>
 		{/if}
 		{#if line}
+			{@const isError = Boolean(serverError || (check && !check.ok))}
 			<div>
-				<p class="text-support text-waiting-text" role="alert" data-testid="space-check">{line}</p>
+				<p
+					class="text-support {isError ? 'text-failed-text' : 'text-waiting-text'}"
+					role="alert"
+					data-testid="space-check"
+				>
+					{line}
+				</p>
 				{#if clashSpace && !serverError}
 					<div class="mt-2">
 						<Button
@@ -170,13 +177,15 @@
 		{/if}
 		<p class="text-support text-muted">
 			{isRegion
-				? 'Regions cut across teams: any workflow can be tagged with one.'
+				? second && first
+					? `${cap(second.noun)}s cut across ${first.noun}s: any workflow can be tagged with one.`
+					: 'Tags cut across spaces: any workflow can be tagged with one.'
 				: 'You land in the new space. It starts empty.'}
 		</p>
 		<div class="mt-1 flex justify-end gap-2">
 			<Button variant="text" onclick={() => (shell.newSpace.open = false)}>Cancel</Button>
 			<Button variant="primary" type="submit" disabled={blocked} testid="create-space">
-				Create space
+				{saving ? 'Creating…' : 'Create space'}
 			</Button>
 		</div>
 	</form>

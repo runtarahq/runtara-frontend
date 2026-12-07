@@ -14,6 +14,40 @@ export interface Notice {
 export const notices = $state<Notice[]>([]);
 let n = 0;
 
+interface TimerState {
+	timer: ReturnType<typeof setTimeout> | null;
+	remaining: number;
+	startedAt: number;
+}
+const timers: Record<number, TimerState> = {};
+const NOTICE_MS = 8000;
+
+function scheduleDismiss(id: number, ms: number) {
+	timers[id] = {
+		timer: setTimeout(() => dismiss(id), ms),
+		remaining: ms,
+		startedAt: Date.now()
+	};
+}
+
+export function pauseNotice(id: number) {
+	const state = timers[id];
+	if (!state || !state.timer) return;
+	clearTimeout(state.timer);
+	state.timer = null;
+	state.remaining = Math.max(500, state.remaining - (Date.now() - state.startedAt));
+}
+
+export function resumeNotice(id: number) {
+	const state = timers[id];
+	if (!state || state.timer) return;
+	if (!notices.some((x) => x.id === id)) {
+		delete timers[id];
+		return;
+	}
+	scheduleDismiss(id, state.remaining);
+}
+
 export function notify(
 	input: Omit<Notice, 'id' | 'sticky' | 'key'> & { sticky?: boolean; key?: string }
 ) {
@@ -21,10 +55,13 @@ export function notify(
 	if (notices.some((x) => x.key === key)) return;
 	const notice: Notice = { id: ++n, key, sticky: false, ...input };
 	notices.push(notice);
-	if (!notice.sticky) setTimeout(() => dismiss(notice.id), 8000);
+	if (!notice.sticky) scheduleDismiss(notice.id, NOTICE_MS);
 }
 
 export function dismiss(id: number) {
+	const state = timers[id];
+	if (state?.timer) clearTimeout(state.timer);
+	delete timers[id];
 	const i = notices.findIndex((x) => x.id === id);
 	if (i !== -1) notices.splice(i, 1);
 }

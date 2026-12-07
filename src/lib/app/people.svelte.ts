@@ -6,16 +6,32 @@ import { session } from './session.svelte';
 let names = $state<Record<string, string>>({});
 let members = $state<{ id: string; name: string | null; email: string }[]>([]);
 let loadedFor: string | null | undefined;
+let loadingFor: string | null | undefined;
+let hasLoadedTenant = false;
 
 function load() {
-	if (loadedFor === session.tenant) return;
-	loadedFor = session.tenant;
+	const tenant = session.tenant;
+	if (hasLoadedTenant && loadedFor !== tenant) {
+		// Switching workspaces drops the previous tenant's cached directory immediately.
+		names = {};
+		members = [];
+		hasLoadedTenant = false;
+		loadedFor = undefined;
+	}
+	if (loadedFor === tenant || loadingFor === tenant) return;
+	loadingFor = tenant;
 	void management.people().then(
 		(p) => {
+			if (session.tenant !== tenant) return;
+			loadingFor = undefined;
+			loadedFor = tenant;
+			hasLoadedTenant = true;
 			members = p.members.map((m) => ({ id: m.id, name: m.name ?? null, email: m.email }));
 			names = Object.fromEntries(p.members.map((m) => [m.id, m.name ?? m.email]));
 		},
-		() => {}
+		() => {
+			if (loadingFor === tenant) loadingFor = undefined;
+		}
 	);
 }
 
