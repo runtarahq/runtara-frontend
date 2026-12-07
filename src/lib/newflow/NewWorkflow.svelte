@@ -270,7 +270,7 @@
 	}
 
 	async function save(open: boolean) {
-		if (!start) return;
+		if (!start || busy) return;
 		busy = true;
 		error = null;
 		try {
@@ -303,9 +303,10 @@
 		}
 	}
 	function onKey(e: KeyboardEvent) {
-		if (start || busy || e.metaKey || e.ctrlKey) return;
+		if (start || busy || pickingApp || e.metaKey || e.ctrlKey || e.altKey) return;
 		const tag = (e.target as HTMLElement)?.tagName;
 		if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+		if (document.querySelector('dialog[open]')) return;
 		const map: Record<string, StartSource> = {
 			'1': 'request',
 			'2': 'schedule',

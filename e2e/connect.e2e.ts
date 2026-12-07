@@ -48,9 +48,9 @@ test('an app already connected is offered first', async ({ page }) => {
 	await expect(page.getByTestId('item-name')).toHaveText('Shopify');
 });
 
-test('apps connected by signing in say they are not designed yet', async ({ page }) => {
+test('apps connected by signing in say sign-in is not available yet', async ({ page }) => {
 	await open(page, '/connect?app=google_ads_oauth');
-	await expect(page.getByTestId('oauth-not-designed')).toContainText('not designed yet');
+	await expect(page.getByTestId('oauth-not-designed')).toContainText('not available');
 });
 
 test('a read-only role sees the apps but cannot connect', async ({ page }) => {

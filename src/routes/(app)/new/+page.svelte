@@ -17,8 +17,12 @@
 	let createError = $state<string | null>(null);
 	let name = $state('');
 
+	const blocked = $derived(
+		app.headless ? !can('workflow:create') : !can('workflow:create') || !can('trigger:create')
+	);
+
 	$effect(() => {
-		if (app.headless) setPage({ plain: [{ label: 'New workflow' }] });
+		if (app.headless || blocked) setPage({ plain: [{ label: 'New workflow' }] });
 	});
 
 	async function createAndOpenStudio() {
@@ -43,7 +47,7 @@
 	}
 </script>
 
-{#if !can('workflow:create') || !can('trigger:create')}
+{#if blocked}
 	<!-- Making a workflow is refused to this role: say so here, not after the first click. -->
 	<Placeholder
 		title="You can see the workflows but not make them."
