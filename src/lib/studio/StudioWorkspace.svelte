@@ -28,7 +28,7 @@
 	import StudioMoreMenu from './StudioMoreMenu.svelte';
 	import { readStudioView, writeStudioView } from './view-pref';
 	import { readRunStep, runName, runReach, runStatusWords, runTook } from './run-words';
-	import { sentenceCase } from './words';
+	import { sentenceCase, stepName } from './words';
 	import { runLabelFromDraft, testRunLabel } from './inspector/records-words';
 	import './studio-workspace.css';
 	import type {
@@ -378,9 +378,11 @@
 		});
 	}
 
-	const effectiveTestStepInRepl = $derived(onTestStepInRepl ?? defaultTestStepInRepl);
+	const effectiveTestStepInRepl = $derived(
+		canRun ? (onTestStepInRepl ?? defaultTestStepInRepl) : undefined
+	);
 	const effectiveReplayFromStepInRepl = $derived(
-		onReplayFromStepInRepl ?? defaultReplayFromStepInRepl
+		canRun ? (onReplayFromStepInRepl ?? defaultReplayFromStepInRepl) : undefined
 	);
 	const contextMenuNode = $derived(
 		contextMenuNodeId && activeFlowGraph
@@ -410,12 +412,10 @@
 	}
 
 	function handleNodeContextMenu(nodeId: string, event: MouseEvent) {
-		// A run on the canvas is read-only: no step menu.
-		if (inRunMode) return;
-		const maxX = typeof window !== 'undefined' ? window.innerWidth - 220 : event.clientX;
-		const maxY = typeof window !== 'undefined' ? window.innerHeight - 300 : event.clientY;
-		contextMenuX = Math.max(8, Math.min(event.clientX, maxX));
-		contextMenuY = Math.max(8, Math.min(event.clientY, maxY));
+		// Read-only or A run on the canvas: no step menu.
+		if (editLocked) return;
+		contextMenuX = event.clientX;
+		contextMenuY = event.clientY;
 		contextMenuNodeId = nodeId;
 		contextMenuOpen = true;
 	}
@@ -666,11 +666,75 @@
 	function handleWindowPointerUp() {
 		draggingSplit = false;
 	}
+	function handleWindowKeyDown(e: KeyboardEvent) {
+		if (editLocked || contextMenuOpen || stepPickerOpen || publishOpen || discardOpen || runDialogOpen || warningOpen) {
+			return;
+		}
+		const target = e.target as HTMLElement | null;
+		if (
+			target &&
+			(target.tagName === 'INPUT' ||
+				target.tagName === 'TEXTAREA' ||
+				target.tagName === 'SELECT' ||
+				target.isContentEditable ||
+				target.closest('.cm-editor, dialog'))
+		) {
+			return;
+		}
+		// Global Studio Undo / Redo outside CodeMirror.
+		if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+			e.preventDefault();
+			if (e.shiftKey) void activeStore.redo();
+			else void activeStore.undo();
+			return;
+		}
+		const node = activeStore.selectedNode;
+		if (
+			!node ||
+			!activeFlowGraph ||
+			node.detail.kind === 'start' ||
+			node.detail.kind === 'finish' ||
+			node.detail.kind === 'merge'
+		) {
+			return;
+		}
+		if (e.key === 'Delete' || e.key === 'Backspace') {
+			e.preventDefault();
+			const edit: UiEdit = { op: 'deleteNode', nodeId: node.id };
+			const consumers = Array.from(
+				new Set(
+					activeFlowGraph.dataFlowEdges
+						.filter((edge) => edge.fromNodeId === node.id)
+						.map((edge) => edge.toNodeId)
+				)
+			);
+			if (consumers.length > 0) {
+				const names = consumers
+					.map((cid) => {
+						const found = activeFlowGraph.nodes.find((n) => n.id === cid);
+						return found ? stepName(found) : cid;
+					})
+					.join(', ');
+				handleRequestConfirmWarning(
+					'Later steps use this step',
+					`Removing “${stepName(node)}” may break the steps that use its result: ${names}.`,
+					edit
+				);
+			} else {
+				void activeStore.applyEdit(edit);
+			}
+		} else if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+			e.preventDefault();
+			const direction = e.key === 'ArrowUp' ? 'up' : 'down';
+			void activeStore.applyEdit({ op: 'moveBinding', nodeId: node.id, direction });
+		}
+	}
 </script>
 
 <svelte:window
 	onpointermove={handleWindowPointerMove}
 	onpointerup={handleWindowPointerUp}
+	onkeydown={handleWindowKeyDown}
 	onbeforeunload={onBeforeUnload}
 />
 
@@ -795,6 +859,8 @@
 							<span class="min-w-0 truncate text-secondary">· {runName(selectedRunSummary)}</span>
 						{:else if activeOverlayRunId && runOverlay.notFound}
 							<span class="text-secondary">Run not found</span>
+						{:else if activeOverlayRunId && runOverlay.error}
+							<span class="text-failed-text">Could not load run</span>
 						{:else if activeOverlayRunId}
 							<span class="text-secondary">Loading the run…</span>
 						{:else if runsLoading}
@@ -1081,7 +1147,7 @@
 				<div class="shrink-0 border-t border-hairline bg-white">
 					{@render bottomDrawer()}
 				</div>
-			{:else}
+			{:else if canRun}
 				<div class="shrink-0 border-t border-hairline bg-white">
 					<div class="flex items-center justify-between px-3 py-1.5">
 						<button
@@ -1124,6 +1190,7 @@
 				onOpenHelpers={() => (helpersOpen = true)}
 				onTestStepInRepl={effectiveTestStepInRepl}
 				onReplayFromStepInRepl={effectiveReplayFromStepInRepl}
+				onRequestConfirmWarning={handleRequestConfirmWarning}
 			/>
 		</div>
 	</div>

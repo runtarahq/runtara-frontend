@@ -4,8 +4,9 @@
 	// can use. Edits apply as they are made; there is no Apply.
 	import type { RunDetail, RunStep } from '#lib/api/types.js';
 	import Button from '#lib/ui/Button.svelte';
-	import type { FlowGraphView, FlowNode, UiEdit } from '../types';
+	import type { FlowGraphView, FlowNode, MoveDirection, UiEdit } from '../types';
 	import { durationWords, kindWords, stepName } from '../words';
+	import { getLexicalSiblingNeighbors, wouldInvertDataFlow } from './inspector-helpers';
 	import AgentStepForm from './AgentStepForm.svelte';
 	import AiAgentForm from './AiAgentForm.svelte';
 	import BindingInspectorForm from './BindingInspectorForm.svelte';
@@ -30,7 +31,8 @@
 		onSelectNode,
 		onOpenHelpers,
 		onTestStepInRepl,
-		onReplayFromStepInRepl
+		onReplayFromStepInRepl,
+		onRequestConfirmWarning
 	}: {
 		flowGraph: FlowGraphView | null;
 		lispSource: string;
@@ -47,6 +49,7 @@
 		onOpenHelpers?: () => void;
 		onTestStepInRepl?: (nodeId: string) => void;
 		onReplayFromStepInRepl?: (nodeId: string, runtimeStepId?: string) => void;
+		onRequestConfirmWarning?: (title: string, message: string, edit: UiEdit) => void;
 	} = $props();
 
 	const activeRunStep = $derived.by<RunStep | undefined>(() => {
@@ -73,6 +76,69 @@
 			selectedNode.kind !== 'Merge'
 		)
 	);
+
+	const canEditStep = $derived(
+		!readonly &&
+			Boolean(selectedNode) &&
+			selectedNode!.detail.kind !== 'start' &&
+			selectedNode!.detail.kind !== 'finish' &&
+			selectedNode!.detail.kind !== 'merge'
+	);
+	const stepNeighbors = $derived(
+		selectedNode && flowGraph && canEditStep
+			? getLexicalSiblingNeighbors(flowGraph, selectedNode.id)
+			: { prevId: null, nextId: null }
+	);
+
+	function formatNodeNames(ids: string[]): string {
+		if (!flowGraph) return ids.join(', ');
+		return ids
+			.map((id) => {
+				const found = flowGraph.nodes.find((n) => n.id === id);
+				return found ? stepName(found) : id;
+			})
+			.join(', ');
+	}
+
+	function moveSelected(direction: MoveDirection) {
+		if (!selectedNode || !flowGraph || !canEditStep) return;
+		const edit: UiEdit = { op: 'moveBinding', nodeId: selectedNode.id, direction };
+		const check = wouldInvertDataFlow(flowGraph, selectedNode.id, direction);
+		if (check.inverts && onRequestConfirmWarning) {
+			const relation =
+				direction === 'up'
+					? 'puts it before steps it depends on'
+					: 'puts it after steps that use its result';
+			onRequestConfirmWarning(
+				direction === 'up' ? 'This step depends on an earlier one' : 'Later steps depend on this one',
+				`Moving “${stepName(selectedNode)}” ${direction} ${relation}: ${formatNodeNames(check.conflicts)}.`,
+				edit
+			);
+			return;
+		}
+		void onApplyEdit(edit);
+	}
+
+	function deleteSelected() {
+		if (!selectedNode || !flowGraph || !canEditStep) return;
+		const edit: UiEdit = { op: 'deleteNode', nodeId: selectedNode.id };
+		const consumers = Array.from(
+			new Set(
+				flowGraph.dataFlowEdges
+					.filter((e) => e.fromNodeId === selectedNode.id)
+					.map((e) => e.toNodeId)
+			)
+		);
+		if (consumers.length > 0 && onRequestConfirmWarning) {
+			onRequestConfirmWarning(
+				'Later steps use this step',
+				`Removing “${stepName(selectedNode)}” may break the steps that use its result: ${formatNodeNames(consumers)}.`,
+				edit
+			);
+			return;
+		}
+		void onApplyEdit(edit);
+	}
 
 	const heading = $derived.by(() => {
 		if (!selectedNode) return '';
@@ -207,6 +273,33 @@
 			{/if}
 			{#if runError}
 				<p class="mt-1 text-meta text-failed-text" role="status">{runError}</p>
+			{/if}
+			{#if canEditStep}
+				<div class="mt-2.5 flex flex-wrap items-center gap-1.5" data-testid="inspector-step-actions">
+					<button
+						type="button"
+						disabled={!stepNeighbors.prevId}
+						onclick={() => moveSelected('up')}
+						class="rounded-control border border-hairline bg-white px-2 py-1 text-micro font-medium text-secondary hover:bg-tint hover:text-ink disabled:opacity-40"
+					>
+						Move up
+					</button>
+					<button
+						type="button"
+						disabled={!stepNeighbors.nextId}
+						onclick={() => moveSelected('down')}
+						class="rounded-control border border-hairline bg-white px-2 py-1 text-micro font-medium text-secondary hover:bg-tint hover:text-ink disabled:opacity-40"
+					>
+						Move down
+					</button>
+					<button
+						type="button"
+						onclick={deleteSelected}
+						class="ml-auto rounded-control border border-hairline bg-white px-2 py-1 text-micro font-medium text-failed-text hover:bg-failed-surface"
+					>
+						Remove
+					</button>
+				</div>
 			{/if}
 		</header>
 

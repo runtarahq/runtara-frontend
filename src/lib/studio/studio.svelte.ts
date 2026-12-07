@@ -556,6 +556,22 @@ export class LispStudioState {
 				this.workflowName = res.flowGraph.workflowName;
 			}
 		}
+		if (
+			this.selectedNodeId &&
+			'nodeId' in edit &&
+			edit.nodeId === this.selectedNodeId &&
+			'patch' in edit &&
+			edit.patch &&
+			typeof edit.patch === 'object' &&
+			'id' in edit.patch &&
+			typeof edit.patch.id === 'string'
+		) {
+			const nextId = edit.patch.id.trim();
+			const nodes = this.flowGraph?.nodes ?? [];
+			if (nextId && nextId !== this.selectedNodeId && nodes.some((n) => n.id === nextId)) {
+				this.selectedNodeId = nextId;
+			}
+		}
 		return true;
 	}
 
