@@ -23,7 +23,8 @@
 		EditorState,
 		Prec,
 		StateEffect,
-		StateField
+		StateField,
+		Transaction
 	} from '@codemirror/state';
 	import {
 		Decoration,
@@ -192,6 +193,7 @@
 
 		const completionSource = buildClojureCompletionSource(() => ({ flowGraph }));
 
+		let tabReleased = false;
 		const formatKeymap = Prec.high(
 			keymap.of([
 				{
@@ -235,16 +237,71 @@
 					EditorView.editable.of(!untrack(() => readonly))
 				]),
 				formatKeymap,
+				Prec.highest(
+					keymap.of([
+						{
+							key: 'Escape',
+							run() {
+								tabReleased = true;
+								return false;
+							}
+						},
+						{
+							key: 'Tab',
+							run() {
+								if (tabReleased) {
+									tabReleased = false;
+									return false;
+								}
+								return false;
+							}
+						}
+					])
+				),
+				EditorView.domEventHandlers({
+					keydown(e) {
+						if (e.key === 'Escape') {
+							tabReleased = true;
+						} else if (e.key !== 'Tab' && e.key !== 'Shift') {
+							tabReleased = false;
+						}
+						return false;
+					},
+					blur() {
+						tabReleased = false;
+						return false;
+					},
+					mousedown() {
+						tabReleased = false;
+						return false;
+					}
+				}),
 				keymap.of([
 					...closeBracketsKeymap,
 					...defaultKeymap,
 					...historyKeymap,
 					...foldKeymap,
 					...completionKeymap,
-					indentWithTab
+					{
+						key: 'Tab',
+						run: (v) => {
+							if (tabReleased) {
+								tabReleased = false;
+								return false;
+							}
+							return indentWithTab.run ? indentWithTab.run(v) : false;
+						},
+						shift: (v) => {
+							if (tabReleased) {
+								tabReleased = false;
+								return false;
+							}
+							return indentWithTab.shift ? indentWithTab.shift(v) : false;
+						}
+					}
 				]),
 				EditorView.contentAttributes.of({
-					'aria-label': 'Clojure workflow source editor'
+					'aria-label': 'Clojure workflow source editor. Press Escape then Tab to leave the editor.'
 				}),
 				EditorView.updateListener.of((update) => {
 					const isExternal = update.transactions.some((tr) =>
@@ -307,7 +364,7 @@
 		view.dispatch({
 			changes: { from: 0, to: currentDoc.length, insert: nextSource },
 			selection: { anchor: nextHead },
-			annotations: ExternalSyncAnnotation.of(true)
+			annotations: [ExternalSyncAnnotation.of(true), Transaction.addToHistory.of(false)]
 		});
 	});
 

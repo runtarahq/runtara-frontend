@@ -1218,7 +1218,7 @@
 		y={contextMenuY}
 		node={contextMenuNode}
 		flowGraph={activeFlowGraph}
-		{readonly}
+		readonly={editLocked}
 		onApplyEdit={(edit: UiEdit) => activeStore.applyEdit(edit)}
 		onRequestConfirmWarning={handleRequestConfirmWarning}
 	/>
@@ -1228,6 +1228,10 @@
 		bind:this={warningDialogEl}
 		role="alertdialog"
 		aria-label={warningTitle || 'Downstream consumers warning'}
+		aria-describedby="studio-warning-message"
+		onclick={(e) => {
+			if (e.target === warningDialogEl) warningDialogEl?.close();
+		}}
 		onclose={() => {
 			warningOpen = false;
 			warningEdit = null;
@@ -1237,11 +1241,11 @@
 	>
 		{#if warningOpen}
 			<h2 class="text-title font-semibold text-ink">{warningTitle}</h2>
-			<p class="mt-2 text-support text-secondary">{warningMessage}</p>
+			<p id="studio-warning-message" class="mt-2 text-support text-secondary">{warningMessage}</p>
 			<div class="mt-5 flex items-center justify-end gap-2">
 				<Button
 					type="button"
-					variant="secondary"
+					variant="text"
 					onclick={() => {
 						warningOpen = false;
 						warningEdit = null;

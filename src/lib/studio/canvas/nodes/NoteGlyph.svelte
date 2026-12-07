@@ -5,7 +5,7 @@
 </script>
 
 <span
-	class="pointer-events-none absolute -top-1.5 -right-1.5 z-10 flex size-4 items-center justify-center rounded-full border border-waiting-border bg-waiting-surface text-2xs leading-none text-waiting-strong"
+	class="absolute -top-1.5 -right-1.5 z-10 flex size-4 items-center justify-center rounded-full border border-waiting-border bg-waiting-surface text-2xs leading-none text-waiting-strong"
 	data-testid="studio-note-glyph"
 	title={note}
 	aria-label="Has a note"
