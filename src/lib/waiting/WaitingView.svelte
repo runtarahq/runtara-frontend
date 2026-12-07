@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { personName } from '#lib/app/people.svelte.js';
-	import { answerWords } from '#lib/domain/decision-words.js';
+	import { answerWords, tidyDecision } from '#lib/domain/decision-words.js';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { ApiRequestError, core } from '#lib/api/client.js';
@@ -46,16 +46,20 @@
 					if (w === 'all') return REFETCH;
 					return { ...d, counts: { ...d.counts, ...e.data } };
 				}
-				if (e.type === 'decision.created')
-					return d.items.some((x) => x.id === e.data.decision.id)
+				if (e.type === 'decision.created') {
+					const created = tidyDecision(e.data.decision);
+					return d.items.some((x) => x.id === created.id)
 						? d
-						: { ...d, items: [...d.items, e.data.decision] };
+						: { ...d, items: [...d.items, created] };
+				}
 				// Answered items turn green and drop off the next time the list loads.
-				if (e.type === 'decision.answered')
+				if (e.type === 'decision.answered') {
+					const answered = tidyDecision(e.data.decision);
 					return {
 						...d,
-						items: d.items.map((x) => (x.id === e.data.decision.id ? e.data.decision : x))
+						items: d.items.map((x) => (x.id === answered.id ? answered : x))
 					};
+				}
 				return d;
 			}
 		};

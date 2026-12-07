@@ -115,6 +115,15 @@ export function whenWords(iso: string, timeZone?: string, now = Date.now()): str
 	}).format(at);
 	if (atDay.key === nowDay.key) return `today ${time}`;
 	if (atDay.key === tomorrowKey) return `tomorrow ${time}`;
+	const diffMs = at.getTime() - now;
+	if (diffMs < 0 || diffMs > 6 * 86_400_000) {
+		const date = new Intl.DateTimeFormat('en-GB', {
+			day: 'numeric',
+			month: 'short',
+			timeZone
+		}).format(at);
+		return `${date} ${time}`;
+	}
 	const weekday = new Intl.DateTimeFormat('en-GB', { weekday: 'long', timeZone }).format(at);
 	return `${weekday} ${time}`;
 }
