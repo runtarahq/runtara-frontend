@@ -100,7 +100,7 @@
 	let lastAppliedSig = '';
 
 	const auto = createAutoApply(commit);
-	onDestroy(() => auto.cancel());
+	onDestroy(() => auto.flushIfPending());
 
 	function syncDrafts() {
 		nameDraft = flowGraph.workflowName;

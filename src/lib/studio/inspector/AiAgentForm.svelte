@@ -114,8 +114,8 @@
 	const auto = createAutoApply(commit);
 
 	onDestroy(() => {
+		auto.flushIfPending();
 		destroyed = true;
-		auto.cancel();
 	});
 
 	$effect(() => {

@@ -199,19 +199,28 @@
 
 	let statusBanner = $state<string | null>(null);
 
-	// An edit that cannot be saved yet (it does not parse, or has an error) lives only here:
+	// An edit that has not been saved yet (invalid, conflicted, or failed to save) lives only here:
 	// leaving would lose it, so the person is asked first.
 	const unsavable = $derived(
 		!readonly &&
 			activeStore.dirty &&
-			(activeStore.hasErrorDiagnostics || activeStore.hasSyntaxError)
+			(activeStore.hasErrorDiagnostics ||
+				activeStore.hasSyntaxError ||
+				activeStore.conflict !== null ||
+				activeStore.lastError !== null)
 	);
 	let leaveTo = $state<URL | null>(null);
 	let leaving = false;
 	beforeNavigate((nav) => {
-		if (!unsavable || leaving || !nav.to || nav.type === 'leave') return;
-		nav.cancel();
-		leaveTo = nav.to.url;
+		if (leaving || !nav.to || nav.type === 'leave') return;
+		if (unsavable) {
+			nav.cancel();
+			leaveTo = nav.to.url;
+			return;
+		}
+		if (!readonly && activeStore.dirty) {
+			void activeStore.saveNow();
+		}
 	});
 	function onBeforeUnload(e: BeforeUnloadEvent) {
 		if (!unsavable && !(activeStore.dirty && !readonly)) return;
@@ -254,13 +263,6 @@
 	const publishVersion = $derived(
 		activeStore.isDraft ? activeStore.version : activeStore.version + 1
 	);
-	const publishBlocked = $derived(
-		readonly ||
-			!editing ||
-			activeStore.publishing ||
-			activeStore.hasErrorDiagnostics ||
-			activeStore.conflict !== null
-	);
 	// Steps · A run (spec 15, "A run on the canvas"). A run in ?run= or one just started is A run.
 	let runModeOn = $state(false);
 	const inRunMode = $derived(runModeOn || activeOverlayRunId !== null);
@@ -272,6 +274,13 @@
 			: null
 	);
 	const editLocked = $derived(readonly || inRunMode);
+	const publishBlocked = $derived(
+		editLocked ||
+			!editing ||
+			activeStore.publishing ||
+			activeStore.hasErrorDiagnostics ||
+			activeStore.conflict !== null
+	);
 
 	// This workflow's recent runs, for the run picker.
 	let recentRuns = $state.raw<RunSummary[] | null>(null);
@@ -857,24 +866,26 @@
 		</div>
 
 		<div class="flex flex-wrap items-center gap-1.5">
-			<Button
-				variant="text"
-				disabled={readonly || !activeStore.canUndo}
-				onclick={() => void activeStore.undo()}
-			>
-				Undo
-			</Button>
-			<Button
-				variant="text"
-				disabled={readonly || !activeStore.canRedo}
-				onclick={() => void activeStore.redo()}
-			>
-				Redo
-			</Button>
+			{#if !readonly}
+				<Button
+					variant="text"
+					disabled={editLocked || !activeStore.canUndo}
+					onclick={() => void activeStore.undo()}
+				>
+					Undo
+				</Button>
+				<Button
+					variant="text"
+					disabled={editLocked || !activeStore.canRedo}
+					onclick={() => void activeStore.redo()}
+				>
+					Redo
+				</Button>
+			{/if}
 			{#if editing}
 				<Button
 					variant="text"
-					disabled={activeStore.publishing}
+					disabled={editLocked || activeStore.publishing}
 					onclick={() => (discardOpen = true)}
 				>
 					Discard draft
@@ -884,7 +895,7 @@
 				viewMode={activeStore.viewMode}
 				showBindings={activeStore.showBindings}
 				showNotes={activeStore.showNotes}
-				{readonly}
+				readonly={editLocked}
 				onViewChange={setView}
 				onToggleBindings={() => void activeStore.toggleShowBindings()}
 				onToggleNotes={() => activeStore.toggleNotes()}
@@ -894,24 +905,30 @@
 			/>
 			{#if canRun}<Button
 					variant="secondary"
-					disabled={activeStore.running || activeStore.hasErrorDiagnostics}
+					disabled={activeStore.running ||
+						activeStore.saving ||
+						activeStore.publishing ||
+						activeStore.hasErrorDiagnostics ||
+						activeStore.conflict !== null}
 					aria-busy={activeStore.running}
 					onclick={handleRunClick}
 					testid="test-run"
 				>
 					{activeStore.running ? 'Starting…' : 'Test run'}
 				</Button>{/if}
-			<Button
-				variant="brand"
-				disabled={publishBlocked}
-				aria-busy={activeStore.publishing}
-				title={activeStore.hasErrorDiagnostics && editing
-					? 'Fix the problems before publishing'
-					: undefined}
-				onclick={openPublish}
-			>
-				Publish
-			</Button>
+			{#if !readonly}
+				<Button
+					variant="brand"
+					disabled={publishBlocked}
+					aria-busy={activeStore.publishing}
+					title={activeStore.hasErrorDiagnostics && editing
+						? 'Fix the problems before publishing'
+						: undefined}
+					onclick={openPublish}
+				>
+					Publish
+				</Button>
+			{/if}
 
 			{@render toolbarExtra?.()}
 		</div>
@@ -1114,7 +1131,7 @@
 	<HelpersDrawer
 		bind:open={helpersOpen}
 		flowGraph={activeFlowGraph}
-		{readonly}
+		readonly={editLocked}
 		onApplyEdit={(edit: UiEdit) => activeStore.applyEdit(edit)}
 		onSelectNode={(id: string) => handleSelectNode(id)}
 	/>
@@ -1124,7 +1141,7 @@
 		anchor={stepPickerAnchor}
 		at={stepPickerAt}
 		flowGraph={activeFlowGraph}
-		{readonly}
+		readonly={editLocked}
 		onApplyEdit={(edit: UiEdit) => activeStore.applyEdit(edit)}
 	/>
 

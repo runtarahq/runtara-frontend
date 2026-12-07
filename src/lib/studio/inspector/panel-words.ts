@@ -289,6 +289,8 @@ export interface AutoApply {
 	flush(): Promise<void>;
 	/** Drop a pending apply (another step was selected). */
 	cancel(): void;
+	/** Commit a scheduled apply immediately if one is pending (e.g. on unmount). */
+	flushIfPending(): void;
 }
 
 /**
@@ -339,6 +341,9 @@ export function createAutoApply(apply: () => Promise<void> | void, delayMs = 600
 		cancel() {
 			clear();
 			again = false;
+		},
+		flushIfPending() {
+			if (timer !== null) void flush();
 		}
 	};
 }

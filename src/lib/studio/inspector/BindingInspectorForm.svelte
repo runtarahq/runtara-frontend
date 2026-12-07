@@ -57,7 +57,7 @@
 	const suggestions = $derived(buildExpressionSuggestions(flowGraph, node));
 
 	const auto = createAutoApply(commit);
-	onDestroy(() => auto.cancel());
+	onDestroy(() => auto.flushIfPending());
 
 	$effect.pre(() => {
 		if (!detail) return;

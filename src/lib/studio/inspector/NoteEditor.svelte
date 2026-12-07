@@ -57,7 +57,7 @@
 		await onApplyEdit?.({ op: 'setNote', nodeId, text });
 	}
 
-	onDestroy(() => auto.cancel());
+	onDestroy(() => auto.flushIfPending());
 </script>
 
 <section data-testid="studio-note-editor" class="space-y-1">

@@ -1191,12 +1191,22 @@ export class LispStudioState {
 		debug?: boolean;
 		runLabel?: string;
 	}): Promise<string | null> {
-		if (this.running || !this.workflowId) return null;
+		if (this.running || !this.workflowId || this.conflict !== null) return null;
 		this.running = true;
 		this.lastError = null;
 		const runLoadSeq = this.loadSeq;
 		const targetWorkflowId = this.workflowId;
 		try {
+			if (this.inflightSave) {
+				await this.inflightSave;
+				if (runLoadSeq !== this.loadSeq || targetWorkflowId !== this.workflowId) return null;
+			}
+			if (this.dirty) {
+				const saved = await this.save();
+				if (!saved || runLoadSeq !== this.loadSeq || targetWorkflowId !== this.workflowId) {
+					return null;
+				}
+			}
 			const payload: ExecuteWorkflowPayload = {
 				inputs: {
 					data: inputs?.data ?? {},
