@@ -28,23 +28,28 @@
 	} = $props();
 
 	const styles = {
-		primary: 'bg-ink text-white hover:bg-ink-hover disabled:bg-border-strong',
+		primary: 'bg-ink text-white hover:bg-ink-hover disabled:bg-line disabled:text-secondary',
 		brand: 'bg-brand text-white hover:bg-brand-hover disabled:bg-brand-disabled',
 		secondary: 'border border-hairline bg-white text-ink hover:bg-tint disabled:text-muted',
 		danger: 'border border-hairline bg-white text-failed-text hover:bg-tint disabled:text-muted',
-		text: 'text-secondary hover:text-ink disabled:text-muted px-1.5'
+		text: 'text-secondary hover:text-ink disabled:text-muted'
 	};
-	const sizes = {
-		md: 'h-8 px-3 text-support',
-		lg: 'h-11 rounded-container px-5 text-lead'
-	};
+	const sizes = $derived(
+		variant === 'text'
+			? size === 'lg'
+				? 'h-11 rounded-container px-2.5 text-lead'
+				: 'h-8 rounded-control px-1.5 text-support'
+			: size === 'lg'
+				? 'h-11 rounded-container px-5 text-lead'
+				: 'h-8 rounded-control px-3 text-support'
+	);
 	const base = $derived(
-		`inline-flex items-center justify-center gap-1.5 rounded-control font-medium whitespace-nowrap transition-colors ${sizes[size]}`
+		`inline-flex items-center justify-center gap-1.5 font-medium whitespace-nowrap transition-colors ${sizes}`
 	);
 </script>
 
 {#if href && !disabled}
-	<a {href} class="{base} {styles[variant]} {cls}" data-testid={testid} {...rest}>
+	<a {href} {onclick} class="{base} {styles[variant]} {cls}" data-testid={testid} {...rest}>
 		{@render children()}
 	</a>
 {:else}

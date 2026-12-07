@@ -14,6 +14,7 @@
 		Structure
 	} from '#lib/api/types.js';
 	import { app, hasTree, reloadSpaces, spaceTree } from '#lib/app/app.svelte.js';
+	import { session } from '#lib/app/session.svelte.js';
 	import { topics } from '#lib/domain/topics.js';
 	import { useLive } from '#lib/live/use-live.svelte.js';
 	import Button from '#lib/ui/Button.svelte';
@@ -107,6 +108,7 @@
 	}
 	async function next1() {
 		busy = true;
+		error = null;
 		try {
 			const res = await onboarding.patchSetup({
 				areas,
@@ -114,6 +116,8 @@
 			});
 			app.setup = res.data;
 			go(3);
+		} catch (e) {
+			error = e instanceof ApiRequestError ? e.message : 'Your choices could not be saved.';
 		} finally {
 			busy = false;
 		}
@@ -200,7 +204,7 @@
 		structureButtons[next]?.focus();
 	}
 	function onKey(e: KeyboardEvent) {
-		if (page !== 4 || busy || e.metaKey || e.ctrlKey) return;
+		if (page !== 4 || busy || e.metaKey || e.ctrlKey || e.altKey) return;
 		const tag = (e.target as HTMLElement)?.tagName;
 		if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 		const i = Number(e.key);
@@ -211,14 +215,19 @@
 	}
 
 	// ---------------------------------------------------------------- page 5
+	let suggestionRetry = $state(0);
 	$effect(() => {
+		void suggestionRetry;
 		if (page === 5 && !organised && !suggestion && structure && structure !== 'clean')
 			void onboarding
 				.suggestion(structure)
 				.then((r) => {
 					suggestion = r.data;
+					error = null;
 				})
-				.catch(() => {});
+				.catch(() => {
+					error = 'Suggestions could not be loaded right now.';
+				});
 	});
 	function remove(dim: number, value: string) {
 		if (!suggestion) return;
@@ -248,8 +257,8 @@
 					.sort((a, b) => a.position - b.position)
 					.map((d) => ({
 						id: d.id,
-						// Named as the first pass named them: "Teams", "Regions".
-						label: `${d.noun.charAt(0).toUpperCase()}${d.noun.slice(1)}s`,
+						// Use the dimension's own plural name ("Teams", "Countries", "Regions").
+						label: d.name || `${d.noun.charAt(0).toUpperCase()}${d.noun.slice(1)}s`,
 						values: spaceTree()
 							.spaces.filter((x) => x.dimensionId === d.id && x.parentId === spaceTree().top.id)
 							.map((x) => x.name)
@@ -372,11 +381,24 @@
 		}
 	}
 
+	const allowedInviteRoles = $derived(
+		session.me === null || session.me.role === 'owner'
+			? INVITE_ROLES
+			: INVITE_ROLES.filter((r) => r.id !== 'owner')
+	);
+
 	let copiedInvite = $state<string | null>(null);
 	async function copyInvite(invitation: Invitation) {
-		if (!invitation.link) return;
-		await navigator.clipboard?.writeText(invitation.link).catch(() => {});
-		copiedInvite = invitation.id;
+		if (!invitation.link || !navigator.clipboard?.writeText) {
+			error = 'Could not copy automatically. Select and copy the link instead.';
+			return;
+		}
+		try {
+			await navigator.clipboard.writeText(invitation.link);
+			copiedInvite = invitation.id;
+		} catch {
+			error = 'Could not copy automatically. Select and copy the link instead.';
+		}
 	}
 	// A link is shown once. A new one withdraws the old and invites the same address again.
 	async function newInviteLink(invitation: Invitation) {
@@ -439,8 +461,13 @@
 		)
 	);
 	async function chooseTool(t: AiTool) {
-		tool = (await onboarding.setAiTool(t)).data;
-		copied = false;
+		error = null;
+		try {
+			tool = (await onboarding.setAiTool(t)).data;
+			copied = false;
+		} catch (e) {
+			error = e instanceof ApiRequestError ? e.message : 'That AI tool could not be selected.';
+		}
 	}
 	function onToolKeyDown(e: KeyboardEvent, index: number) {
 		let next: number | null = null;
@@ -487,13 +514,16 @@
 </script>
 
 <svelte:window onkeydown={onKey} />
+<svelte:head>
+	<title>{STAGES[stage]?.label ?? 'Setup'} · Runtara</title>
+</svelte:head>
 
 <div class="min-h-screen bg-white">
-	<header class="flex h-13 items-center justify-between px-3 sm:px-5">
+	<header class="flex h-13 items-center justify-between gap-3 px-3 sm:px-5">
 		<RuntaraLogo size={22} />
 		<!-- Reopened for one step (from Settings or Getting started), setup is not "in progress". -->
 		{#if !back}<div
-				class="flex gap-1.5"
+				class="flex min-w-0 flex-1 justify-center gap-1.5 sm:flex-none"
 				role="progressbar"
 				aria-label="Setup"
 				aria-valuemin={1}
@@ -502,11 +532,7 @@
 				aria-valuetext="{STAGES[stage].label}, {stage + 1} of {STAGES.length}"
 			>
 				{#each STAGES as s, i (s.label)}
-					<div
-						class="flex w-16 flex-col gap-1.5 sm:w-24"
-						aria-current={i === stage ? 'step' : undefined}
-						data-testid="setup-stage"
-					>
+					<div class="flex min-w-0 flex-1 flex-col gap-1.5 sm:w-24 sm:flex-none" data-testid="setup-stage">
 						<span class="h-1 rounded-full {i <= stage ? 'bg-ink' : 'bg-row'}"></span>
 						<span
 							class="truncate text-support {i === stage
@@ -518,7 +544,7 @@
 					</div>
 				{/each}
 			</div>{/if}
-		<span class="size-5.5"></span>
+		<span class="size-5.5 shrink-0"></span>
 	</header>
 
 	<main class="mx-auto max-w-205 px-6 pt-16 pb-12" data-testid="setup-page" data-page={page}>
@@ -552,6 +578,7 @@
 					/>
 				</label>
 			{/if}
+			{#if error}<p class="mt-4 text-support text-failed-text" role="alert">{error}</p>{/if}
 			{@render actions(() => void next1(), 'Next', false, busy)}
 		{:else if page === 3}
 			<h1 bind:this={headingEl} tabindex="-1" class="flex min-h-two-lines items-end setup-heading">
@@ -766,6 +793,11 @@
 						{crossNote}
 					</p>{/if}
 				{#if error}<p class="mt-3 text-body text-failed-text" role="alert">{error}</p>{/if}
+			{:else if error}
+				<div class="mt-6 flex items-center gap-3">
+					<p class="text-body text-failed-text" role="alert">{error}</p>
+					<Button variant="secondary" onclick={() => (suggestionRetry += 1)}>Try again</Button>
+				</div>
 			{/if}
 			{#if organised}
 				{@render actions(
@@ -810,7 +842,7 @@
 							bind:value={inviteRole}
 							data-testid="setup-invite-role"
 						>
-							{#each INVITE_ROLES as r (r.id)}<option value={r.id}>{r.name}</option>{/each}
+							{#each allowedInviteRoles as r (r.id)}<option value={r.id}>{r.name}</option>{/each}
 						</select>
 					</label>
 					{#if showWorksIn}
@@ -831,7 +863,7 @@
 					<!-- As tall as the selects beside it; the full width on a phone. -->
 					<Button
 						size="lg"
-						class="h-9 max-sm:w-full"
+						class="max-sm:w-full"
 						variant="secondary"
 						disabled={parsedEmails.length === 0 || busy}
 						onclick={() => void addInvites()}
