@@ -76,6 +76,7 @@
 	// On phones only the last two crumbs show; the rest are one tap up the page's own links.
 	const keepFrom = $derived(crumbs.length + shell.extra.length - 2);
 	const phoneHidden = (g: number) => (g < keepFrom ? 'hidden sm:block' : '');
+	const phoneHiddenFlex = (g: number) => (g < keepFrom ? 'hidden sm:flex' : '');
 	const sepHidden = (g: number) => (g <= keepFrom ? 'hidden sm:block' : '');
 	const otherDim = $derived.by(() => {
 		const s = shell.scope;
@@ -89,7 +90,7 @@
 		const ws = app.workspace?.name ?? 'Runtara';
 		let name: string | null = null;
 		if (shell.plain.length) name = shell.plain.map((c) => c.label).join(' · ');
-		else if (shell.extra.length) name = shell.extra.at(-1)!.label;
+		else if (shell.extra.length) name = shell.extra.map((c) => c.label).join(' · ');
 		else if (crumbs.length) {
 			const where = `${crumbs.at(-1)!.label}${cut ? ` · ${cut.name}` : ''}`;
 			const isTop = shell.scope?.spaceId === tree.top.id && !cut;
@@ -109,9 +110,18 @@
 		return name ? `${name} · ${ws}` : ws;
 	});
 
+	const isMac =
+		typeof navigator !== 'undefined' && /mac|iphone|ipad|ipod/i.test(navigator.platform ?? '');
+
 	function onKey(e: KeyboardEvent) {
 		if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
 			e.preventDefault();
+			if (shell.commandOpen) {
+				shell.commandOpen = false;
+				return;
+			}
+			// Avoid stacking Jump to anything on top of another open modal dialog.
+			if (document.querySelector('dialog[open]')) return;
 			shell.commandOpen = true;
 		}
 	}
@@ -165,13 +175,22 @@
 					{#if i > 0}<li class="shrink-0 text-muted {sepHidden(i)}" aria-hidden="true">›</li>{/if}
 					{#if hasCut && i === crumbs.length - 1 && cut}
 						<li
-							class="flex min-w-0 items-center gap-1 rounded-control bg-row-2 px-2 py-0.5 font-medium {phoneHidden(
+							class="flex min-w-0 items-center gap-1 rounded-control bg-row-2 px-2 py-0.5 font-medium {phoneHiddenFlex(
 								i
 							)}"
 						>
-							<span class="truncate" aria-current={shell.extra.length === 0 ? 'page' : undefined}>
-								{c.label} · {cut.name}
-							</span>
+							{#if shell.extra.length > 0 && shell.scope}
+								<a
+									href={spaceHref(shell.scope.spaceId, 'overview', shell.scope.cut)}
+									class="truncate text-secondary hover:text-ink"
+								>
+									{c.label} · {cut.name}
+								</a>
+							{:else}
+								<span class="truncate" aria-current="page">
+									{c.label} · {cut.name}
+								</span>
+							{/if}
 							<a
 								href={stepOutHref}
 								class="-my-0.5 -mr-1 inline-flex size-7 shrink-0 items-center justify-center rounded text-secondary hover:text-ink"
@@ -234,9 +253,12 @@
 					href={shell.groupHref}
 					class="ml-1 inline-flex min-h-7 shrink-0 items-center gap-1 rounded-control border border-hairline px-2 py-0.5 text-meta text-secondary hover:text-ink"
 					title="See this space grouped by {otherDim.name.toLowerCase()}"
+					aria-label="Group by {otherDim.name}"
 					data-testid="dimension-chip"
 				>
-					<span aria-hidden="true">⊞</span> Group by {otherDim.name}
+					<span aria-hidden="true">⊞</span><span class="hidden sm:inline">
+						Group by {otherDim.name}
+					</span>
 				</a>
 			{/if}
 		{/if}
@@ -259,7 +281,7 @@
 			aria-hidden="true"
 		>
 			<circle cx="7" cy="7" r="4.5" /><path d="m10.5 10.5 3 3" />
-		</svg><kbd class="hidden mono text-micro sm:inline">⌘K</kbd>
+		</svg><kbd class="hidden mono text-micro sm:inline">{isMac ? '⌘K' : 'Ctrl K'}</kbd>
 	</button>
 
 	<div class="flex shrink-0 items-center gap-3">

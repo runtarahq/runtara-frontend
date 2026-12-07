@@ -3,7 +3,7 @@
 	import { goto } from '$app/navigation';
 	import { core } from '#lib/api/client.js';
 	import type { SearchResponse } from '#lib/api/types.js';
-	import { spaceHref, spaceTree } from '#lib/app/app.svelte.js';
+	import { app, spaceHref, spaceTree } from '#lib/app/app.svelte.js';
 	import { peopleMatching } from '#lib/app/people.svelte.js';
 	import { ago } from '#lib/domain/format.js';
 	import { statusHead } from '#lib/domain/run.js';
@@ -22,6 +22,7 @@
 	let q = $state('');
 	let results = $state<SearchResponse>({ spaces: [], workflows: [], runs: [] });
 	let searching = $state(false);
+	let searchError = $state(false);
 	let searchedQuery = $state('');
 	let activeIndex = $state(-1);
 	let listEl: HTMLUListElement | undefined = $state();
@@ -32,7 +33,7 @@
 
 	const waiting = useLive<{ me: number; team: number }>(() => ({
 		topics: [topics.waitingCount()],
-		active: shell.commandOpen,
+		active: shell.commandOpen && !app.noSpaces,
 		load: async () => {
 			const r = await core.decisions('me');
 			return { data: r.data.counts, cursor: r.cursor };
@@ -71,21 +72,26 @@
 		if (!query.trim()) {
 			results = { spaces: [], workflows: [], runs: [] };
 			searching = false;
+			searchError = false;
 			searchedQuery = '';
 			return;
 		}
 		searching = true;
+		searchError = false;
 		const t = setTimeout(() => {
 			core
 				.search(query)
 				.then((r) => {
 					if (seq !== searchSeq || !shell.commandOpen || q.trim() !== query.trim()) return;
 					results = r.data;
+					searchError = false;
 					searchedQuery = query.trim();
 				})
 				.catch(() => {
 					if (seq !== searchSeq || !shell.commandOpen || q.trim() !== query.trim()) return;
-					/* keep the last results */
+					results = { spaces: [], workflows: [], runs: [] };
+					searchError = true;
+					searchedQuery = query.trim();
 				})
 				.finally(() => {
 					if (seq === searchSeq) searching = false;
@@ -100,6 +106,7 @@
 		results = { spaces: [], workflows: [], runs: [] };
 		searchedQuery = '';
 		searching = false;
+		searchError = false;
 		activeIndex = -1;
 	}
 
@@ -125,7 +132,7 @@
 	const items = $derived.by<CommandItem[]>(() => {
 		const out: CommandItem[] = [];
 		const needle = q.trim().toLowerCase();
-		if (can('workflow:folder_rename') && (!needle || 'new space'.includes(needle))) {
+		if (!app.noSpaces && can('workflow:folder_rename') && (!needle || 'new space'.includes(needle))) {
 			out.push({
 				key: 'action:new-space',
 				label: 'New space…',
@@ -178,8 +185,8 @@
 				action: () => go(`/runs/${r.id}`)
 			});
 		}
-		if (searchedQuery) {
-			for (const m of peopleMatching(searchedQuery)) {
+		if (needle) {
+			for (const m of peopleMatching(needle)) {
 				out.push({
 					key: `person:${m.id}`,
 					label: m.name ?? m.email,
@@ -223,7 +230,7 @@
 	);
 
 	const emptySearch = $derived(
-		!!q.trim() && !searching && searchedQuery === q.trim() && items.length === 0
+		!!q.trim() && !searching && !searchError && searchedQuery === q.trim() && items.length === 0
 	);
 </script>
 
@@ -235,16 +242,37 @@
 	onclose={reset}
 >
 	<input
+		role="combobox"
+		aria-label="Search spaces, workflows, runs and people"
+		aria-expanded={items.length > 0}
+		aria-controls="jump-listbox"
+		aria-activedescendant={enterIndex >= 0 ? `jump-option-${enterIndex}` : undefined}
+		aria-autocomplete="list"
+		aria-busy={searching}
 		class="mt-4 h-9 w-full rounded-control border border-hairline px-3 text-body focus:border-border-focus"
 		placeholder="Spaces, workflows, runs, people"
 		bind:value={q}
 		onkeydown={onInputKey}
 		data-testid="jump-input"
 	/>
-	<ul bind:this={listEl} class="mt-3 max-h-90 overflow-auto text-support">
+	{#if searchError}
+		<p class="mt-2.5 text-support text-failed-text" role="alert" data-testid="jump-error">
+			Search could not be reached right now.
+		</p>
+	{/if}
+	<ul
+		id="jump-listbox"
+		role="listbox"
+		aria-label="Search results"
+		bind:this={listEl}
+		class="mt-3 max-h-90 overflow-auto text-support"
+	>
 		{#each items as item, idx (item.key)}
-			<li>
+			<li role="presentation">
 				<button
+					id="jump-option-{idx}"
+					role="option"
+					aria-selected={enterIndex === idx}
 					type="button"
 					class="flex w-full items-center justify-between gap-2 rounded-control px-2 py-1.5 text-left {enterIndex ===
 					idx
