@@ -940,22 +940,20 @@
 		</div>
 
 		<div class="flex flex-wrap items-center gap-1.5">
-			{#if !readonly}
-				<Button
-					variant="text"
-					disabled={editLocked || !activeStore.canUndo}
-					onclick={() => void activeStore.undo()}
-				>
-					Undo
-				</Button>
-				<Button
-					variant="text"
-					disabled={editLocked || !activeStore.canRedo}
-					onclick={() => void activeStore.redo()}
-				>
-					Redo
-				</Button>
-			{/if}
+			<Button
+				variant="text"
+				disabled={editLocked || !activeStore.canUndo}
+				onclick={() => void activeStore.undo()}
+			>
+				Undo
+			</Button>
+			<Button
+				variant="text"
+				disabled={editLocked || !activeStore.canRedo}
+				onclick={() => void activeStore.redo()}
+			>
+				Redo
+			</Button>
 			{#if editing}
 				<Button
 					variant="text"
@@ -990,19 +988,17 @@
 				>
 					{activeStore.running ? 'Starting…' : 'Test run'}
 				</Button>{/if}
-			{#if !readonly}
-				<Button
-					variant="brand"
-					disabled={publishBlocked}
-					aria-busy={activeStore.publishing}
-					title={activeStore.hasErrorDiagnostics && editing
-						? 'Fix the problems before publishing'
-						: undefined}
-					onclick={openPublish}
-				>
-					Publish
-				</Button>
-			{/if}
+			<Button
+				variant="brand"
+				disabled={publishBlocked}
+				aria-busy={activeStore.publishing}
+				title={activeStore.hasErrorDiagnostics && editing
+					? 'Fix the problems before publishing'
+					: undefined}
+				onclick={openPublish}
+			>
+				Publish
+			</Button>
 
 			{@render toolbarExtra?.()}
 		</div>

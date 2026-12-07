@@ -9,6 +9,7 @@
 	import { setPage } from '#lib/shell/shell.svelte.js';
 	import { beforeNavigate, goto } from '$app/navigation';
 	import Button from '#lib/ui/Button.svelte';
+	import { copyText } from '#lib/ui/clipboard.js';
 	import Dialog from '#lib/ui/Dialog.svelte';
 	import LoadError from '#lib/ui/LoadError.svelte';
 	import Status from '#lib/ui/Status.svelte';
@@ -181,15 +182,10 @@
 	}
 	async function copyKey() {
 		if (!made) return;
-		if (!navigator.clipboard?.writeText) {
-			keyError = 'Could not copy automatically. Select and copy the key instead.';
-			return;
-		}
-		try {
-			await navigator.clipboard.writeText(made.key);
+		if (await copyText(made.key)) {
 			copied = true;
 			keyError = null;
-		} catch {
+		} else {
 			keyError = 'Could not copy automatically. Select and copy the key instead.';
 		}
 	}
@@ -199,16 +195,12 @@
 	let mcpCopied = $state(false);
 	let mcpCopyError = $state(false);
 	async function copyMcpAddress() {
-		if (!ai?.mcpAddress || !navigator.clipboard?.writeText) {
-			mcpCopyError = true;
-			return;
-		}
-		try {
-			await navigator.clipboard.writeText(ai.mcpAddress);
+		if (!ai?.mcpAddress) return;
+		if (await copyText(ai.mcpAddress)) {
 			mcpCopied = true;
 			mcpCopyError = false;
 			setTimeout(() => (mcpCopied = false), 2000);
-		} catch {
+		} else {
 			mcpCopyError = true;
 		}
 	}

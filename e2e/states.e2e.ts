@@ -430,13 +430,15 @@ test.describe('M1–M4 targets', () => {
 
 		await expect(reasonInput).toHaveValue('Approved by ops');
 		await expect(tierSelect).toHaveValue('urgent');
-		await expect(send).toBeDisabled();
+		await send.click();
+		await expect(page.getByText('Approval code is required.')).toBeVisible();
 
 		await codeInput.fill('OPS-42');
-		await expect(send).toBeEnabled();
+		await expect(page.getByText('Approval code is required.')).toHaveCount(0);
 
 		await reasonInput.fill('');
-		await expect(send).toBeDisabled();
+		await send.click();
+		await expect(page.getByText('Reason is required.')).toBeVisible();
 	});
 
 	test('SettingsView clearing Workspace Name retains empty string and disables Save', async ({

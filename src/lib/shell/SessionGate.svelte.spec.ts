@@ -177,7 +177,7 @@ describe('the session gate (03)', () => {
 		const options = screen.getByTestId('workspace-option');
 		await expect.element(options.nth(1)).toBeVisible();
 		await expect.element(options.nth(0)).toHaveAttribute('aria-current', 'true');
-		expect(options.nth(0).element().textContent).toContain('owner · current');
+		expect(options.nth(0).element().textContent).toContain('Owner · current');
 		await expect.element(options.nth(1)).not.toHaveAttribute('aria-current');
 		await options.nth(1).click();
 

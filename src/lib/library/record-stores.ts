@@ -43,11 +43,15 @@ async function storesInScope(q: LibraryQuery) {
 	return { inScope, declared, cursor: workflows.cursor };
 }
 
+/** Per-mount in-flight dedupe cache so concurrent counts/list loads share one scan without leaking across unmounts. */
+export type RecordStoreCache = Record<string, Promise<{ content: RecordStore[]; cursor: string }>>;
+
 /** How many workflows in the scope keep records (for the tab's count). */
 export async function countRecordStores(
-	q: LibraryQuery
+	q: LibraryQuery,
+	cache?: RecordStoreCache
 ): Promise<{ data: number; cursor: string }> {
-	const r = await loadRecordStores({ ...q, size: SCAN }, 'default');
+	const r = await loadRecordStores({ ...q, size: SCAN }, 'default', cache);
 	return { data: r.data.totalElements, cursor: r.cursor };
 }
 
@@ -71,13 +75,12 @@ async function recordCount(
 	};
 }
 
-const inflightStores = new Map<string, Promise<{ content: RecordStore[]; cursor: string }>>();
-
 async function loadAllRecordStores(
-	q: LibraryQuery
+	q: LibraryQuery,
+	cache?: RecordStoreCache
 ): Promise<{ content: RecordStore[]; cursor: string }> {
 	const key = `${q.spaceId ?? ''}|${q.cut ?? ''}|${q.deep ? '1' : '0'}|${q.q ?? ''}`;
-	const existing = inflightStores.get(key);
+	const existing = cache?.[key];
 	if (existing) return existing;
 	const run = (async () => {
 		const { inScope, declared, cursor } = await storesInScope(q);
@@ -99,19 +102,20 @@ async function loadAllRecordStores(
 		);
 		return { content, cursor };
 	})();
-	inflightStores.set(key, run);
+	if (cache) cache[key] = run;
 	try {
 		return await run;
 	} finally {
-		if (inflightStores.get(key) === run) inflightStores.delete(key);
+		if (cache && cache[key] === run) delete cache[key];
 	}
 }
 
 export async function loadRecordStores(
 	q: LibraryQuery,
-	sort: RecordSort
+	sort: RecordSort,
+	cache?: RecordStoreCache
 ): Promise<{ data: Page<RecordStore>; cursor: string }> {
-	const { content: all, cursor } = await loadAllRecordStores(q);
+	const { content: all, cursor } = await loadAllRecordStores(q, cache);
 	const content = [...all];
 	content.sort((a, b) => {
 		if (sort === 'name') return a.workflow.name.localeCompare(b.workflow.name);

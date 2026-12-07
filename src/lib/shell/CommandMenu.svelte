@@ -246,12 +246,7 @@
 	onclose={reset}
 >
 	<input
-		role="combobox"
 		aria-label="Search spaces, workflows, runs and people"
-		aria-expanded={items.length > 0}
-		aria-controls="jump-listbox"
-		aria-activedescendant={enterIndex >= 0 ? `jump-option-${enterIndex}` : undefined}
-		aria-autocomplete="list"
 		aria-busy={searching}
 		class="mt-4 h-9 w-full rounded-control border border-hairline px-3 text-body focus:border-border-focus"
 		placeholder="Spaces, workflows, runs, people"
@@ -264,20 +259,12 @@
 			Search could not be reached right now.
 		</p>
 	{/if}
-	<ul
-		id="jump-listbox"
-		role="listbox"
-		aria-label="Search results"
-		bind:this={listEl}
-		class="mt-3 max-h-90 overflow-auto text-support"
-	>
+	<ul bind:this={listEl} class="mt-3 max-h-90 overflow-auto text-support">
 		{#each items as item, idx (item.key)}
-			<li role="presentation">
+			<li>
 				<button
-					id="jump-option-{idx}"
-					role="option"
-					aria-selected={enterIndex === idx}
 					type="button"
+					aria-current={enterIndex === idx ? 'true' : undefined}
 					class="flex w-full items-center justify-between gap-2 rounded-control px-2 py-1.5 text-left {enterIndex ===
 					idx
 						? 'bg-selected'

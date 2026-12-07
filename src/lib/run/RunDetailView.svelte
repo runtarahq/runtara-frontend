@@ -424,7 +424,7 @@
 						<Button
 							variant={mayRun ? 'primary' : 'secondary'}
 							href="/waiting?d={run.decisionId}"
-							testid="answer"
+							testid={mayRun ? 'answer' : 'see-question'}
 						>
 							{mayRun ? 'Answer it' : 'See the question'}
 						</Button>

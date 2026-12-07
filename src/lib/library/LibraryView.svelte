@@ -19,7 +19,8 @@
 		fieldsWords,
 		loadRecordStores,
 		type RecordSort,
-		type RecordStore
+		type RecordStore,
+		type RecordStoreCache
 	} from './record-stores';
 
 	// The complete inventory of a space or cut (08). Kinds always in this order. Records are the
@@ -115,6 +116,9 @@
 		deep || scope.cut ? topics.contentsDeep(scope) : topics.contents(scope)
 	);
 
+	// Per-instance dedupe cache shared between counts and list loads.
+	const recordStoreCache: RecordStoreCache = {};
+
 	// Counts for the kind tabs, with the same Everything inside setting.
 	const counts = useLive<{ workflows: number; connections: number; records: number | null }>(() => {
 		const base = { spaceId: scope.spaceId, cut: scope.cut, deep, size: 1 };
@@ -124,7 +128,7 @@
 				const [w, cn, r] = await Promise.all([
 					core.workflows(base),
 					core.connections(base),
-					countRecordStores(base).catch(() => null)
+					countRecordStores(base, recordStoreCache).catch(() => null)
 				]);
 				return {
 					data: {
@@ -176,7 +180,7 @@
 					const r = await core.connections(qq);
 					return { data: { kind: k, page: r.data }, cursor: r.cursor };
 				}
-				const r = await loadRecordStores(qq, recordSort);
+				const r = await loadRecordStores(qq, recordSort, recordStoreCache);
 				return { data: { kind: k, page: r.data }, cursor: r.cursor };
 			},
 			apply: (d, e) => {

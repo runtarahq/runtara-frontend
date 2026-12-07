@@ -3,31 +3,34 @@
 import { management } from '#lib/api/client.js';
 import { session } from './session.svelte';
 
-let names = $state<Record<string, string>>({});
-let members = $state<{ id: string; name: string | null; email: string }[]>([]);
+let cache = $state<{
+	tenant: string | null | undefined;
+	names: Record<string, string>;
+	members: { id: string; name: string | null; email: string }[];
+}>({
+	tenant: undefined,
+	names: {},
+	members: []
+});
 let loadedFor: string | null | undefined;
 let loadingFor: string | null | undefined;
-let hasLoadedTenant = false;
+let hasLoaded = false;
 
 function load() {
 	const tenant = session.tenant;
-	if (hasLoadedTenant && loadedFor !== tenant) {
-		// Switching workspaces drops the previous tenant's cached directory immediately.
-		names = {};
-		members = [];
-		hasLoadedTenant = false;
-		loadedFor = undefined;
-	}
-	if (loadedFor === tenant || loadingFor === tenant) return;
+	if ((hasLoaded && loadedFor === tenant) || loadingFor === tenant) return;
 	loadingFor = tenant;
 	void management.people().then(
 		(p) => {
 			if (session.tenant !== tenant) return;
 			loadingFor = undefined;
 			loadedFor = tenant;
-			hasLoadedTenant = true;
-			members = p.members.map((m) => ({ id: m.id, name: m.name ?? null, email: m.email }));
-			names = Object.fromEntries(p.members.map((m) => [m.id, m.name ?? m.email]));
+			hasLoaded = true;
+			cache = {
+				tenant,
+				members: p.members.map((m) => ({ id: m.id, name: m.name ?? null, email: m.email })),
+				names: Object.fromEntries(p.members.map((m) => [m.id, m.name ?? m.email]))
+			};
 		},
 		() => {
 			if (loadingFor === tenant) loadingFor = undefined;
@@ -39,15 +42,17 @@ function load() {
 export function personName(id: string | null | undefined): string | null {
 	if (!id) return null;
 	load();
-	return names[id] ?? null;
+	if (cache.tenant !== session.tenant) return null;
+	return cache.names[id] ?? null;
 }
 
 /** Members whose name or email contains `query` (case-insensitive), at most `limit`. */
 export function peopleMatching(query: string, limit = 5) {
 	load();
+	if (cache.tenant !== session.tenant) return [];
 	const needle = query.trim().toLowerCase();
 	if (!needle) return [];
-	return members
+	return cache.members
 		.filter(
 			(m) => (m.name ?? '').toLowerCase().includes(needle) || m.email.toLowerCase().includes(needle)
 		)

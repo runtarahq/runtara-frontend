@@ -260,7 +260,8 @@ test.describe('Baseline', () => {
 		await open(page, '/waiting');
 		await expect(page.getByTestId('decision-form')).toBeVisible();
 		await expect(page.getByTestId('send-answer')).toHaveText('Send the answer');
-		await expect(page.getByTestId('send-answer')).toBeDisabled();
+		await page.getByTestId('send-answer').click();
+		await expect(page.getByText('Reason is required.')).toBeVisible();
 		await expect(page.getByLabel('Tier')).toHaveValue('urgent');
 		await expect(page.getByLabel('Reference (optional)')).toBeVisible();
 

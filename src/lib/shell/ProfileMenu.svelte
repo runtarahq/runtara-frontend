@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { afterNavigate } from '$app/navigation';
+	import { untrack } from 'svelte';
+	import { page } from '$app/state';
 	import { app } from '#lib/app/app.svelte.js';
 	import {
 		chooseAgain,
@@ -33,8 +34,13 @@
 	);
 	const canSignOut = $derived(sessionAuth()?.mode === 'oidc');
 
-	afterNavigate(() => {
-		open = false;
+	let lastPath = untrack(() => page.url.pathname);
+	$effect(() => {
+		const next = page.url.pathname;
+		if (next !== lastPath) {
+			lastPath = next;
+			open = false;
+		}
 	});
 
 	function closeAndRestore() {

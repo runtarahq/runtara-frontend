@@ -86,7 +86,9 @@
 		return ids
 			.map((id) => {
 				const found = flowGraph.nodes.find((n) => n.id === id);
-				return found ? stepName(found) : id;
+				if (!found) return id;
+				if (found.kind === 'Binding') return found.label?.trim() || found.id;
+				return stepName(found);
 			})
 			.join(', ');
 	}

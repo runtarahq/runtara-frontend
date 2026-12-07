@@ -153,7 +153,7 @@ describe('Shell components (M2)', () => {
 
 		const menu = screen.getByTestId('profile-menu');
 		await expect.element(menu).toBeVisible();
-		await expect.element(screen.getByText('Acme Logistics · owner')).toBeVisible();
+		await expect.element(screen.getByText('Acme Logistics · Owner')).toBeVisible();
 		const settingsLink = screen.getByTestId('settings-link');
 		await expect.element(settingsLink).toHaveAttribute('role', 'menuitem');
 		await expect.element(settingsLink).toHaveAttribute('href', '/settings');
