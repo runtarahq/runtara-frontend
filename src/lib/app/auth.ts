@@ -66,6 +66,14 @@ export async function startAuth(config: ConsoleConfig): Promise<Auth | null> {
 	});
 
 	const url = new URL(location.href);
+	if (url.searchParams.has('error')) {
+		const desc =
+			url.searchParams.get('error_description') ??
+			url.searchParams.get('error') ??
+			'Sign-in was cancelled or refused.';
+		history.replaceState(null, '', '/');
+		throw new Error(desc);
+	}
 	if (url.searchParams.has('code') && url.searchParams.has('state')) {
 		const signedIn = await manager.signinRedirectCallback();
 		const back = (signedIn.state as { back?: string } | undefined)?.back;

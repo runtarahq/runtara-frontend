@@ -22,6 +22,7 @@ export type Phase =
 	| 'no-access'
 	| 'lookup-failed'
 	| 'invitation-failed'
+	| 'auth-failed'
 	| 'misconfigured'
 	| 'ready';
 
@@ -33,6 +34,10 @@ export const session = $state<{
 	serverVersion: string | null;
 	/** Why an invitation could not be accepted. */
 	invitationError: string | null;
+	/** Why OIDC sign-in failed or was cancelled. */
+	authError: string | null;
+	/** True when lookup-failed came from "Switch workspace" rather than initial boot. */
+	picking: boolean;
 	/** Where someone who just accepted an invitation starts: the space it said they work in. */
 	startSpaceId: string | null;
 }>({
@@ -42,6 +47,8 @@ export const session = $state<{
 	tenant: null,
 	serverVersion: null,
 	invitationError: null,
+	authError: null,
+	picking: false,
 	startSpaceId: null
 });
 
@@ -143,14 +150,22 @@ export async function resolveWorkspace(): Promise<void> {
 	const a = auth!;
 	const c = config!;
 	session.phase = 'starting';
+	session.picking = false;
+	session.invitationError = null;
 	let tenant: string | null = c.tenantId;
 	// An invitation link: accept it first, then open the workspace it was to.
-	const invitation = a.mode === 'oidc' ? invitationIn(location.href) : null;
+	const invitation = a.mode !== 'local' ? invitationIn(location.href) : null;
+	if (!invitation && a.mode !== 'local' && location.pathname.endsWith('/invitations/accept')) {
+		session.invitationError = 'This invitation link is incomplete.';
+		session.phase = 'invitation-failed';
+		return;
+	}
 	if (invitation) {
 		try {
 			const accepted = await management.acceptInvitation(invitation.tenant, invitation.token);
 			session.startSpaceId = accepted.spaceId ?? null;
 			localStorage.setItem(REMEMBER, invitation.tenant);
+			if (!tenant) tenant = invitation.tenant;
 			history.replaceState(null, '', '/');
 		} catch (err) {
 			session.invitationError =
@@ -189,22 +204,40 @@ async function openWorkspace(tenant: string | null) {
 	}
 	session.tenant = tenant;
 	configureRequests({ tenant });
-	session.me = await access.me().catch(() => session.me);
+	try {
+		session.me = await access.me();
+	} catch (err) {
+		if (err instanceof ApiRequestError && err.code === 'NOT_A_MEMBER') {
+			if (config?.tenantId) {
+				session.phase = 'no-access';
+				return;
+			}
+			localStorage.removeItem(REMEMBER);
+			await resolveWorkspace();
+			return;
+		}
+	}
 	if (session.phase !== 'maintenance') session.phase = 'ready';
 }
 
 /** The person picked a workspace (or switches to another). */
 export function pickWorkspace(id: string) {
 	localStorage.setItem(REMEMBER, id);
+	if (id === session.tenant) {
+		session.phase = 'ready';
+		return;
+	}
 	// The token is no one workspace's: switching needs no new sign-in.
 	location.href = '/';
 }
 
 /** Shows the workspace picker again (from the menu). */
 export async function chooseAgain() {
+	session.picking = true;
 	try {
-		session.tenants = (await access.myTenants()).tenants;
-		session.phase = 'pick';
+		const tenants = (await access.myTenants()).tenants;
+		session.tenants = tenants;
+		session.phase = tenants.length === 0 ? 'no-access' : 'pick';
 	} catch {
 		session.phase = 'lookup-failed';
 	}

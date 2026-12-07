@@ -1,12 +1,14 @@
 <script lang="ts">
 	import RuntaraLogo from '#lib/ui/RuntaraLogo.svelte';
 	import {
+		chooseAgain,
 		pickWorkspace,
 		resolveWorkspace,
 		session,
 		sessionAuth,
 		signOut
 	} from '#lib/app/session.svelte.js';
+	import { roleName } from '#lib/setup/copy.js';
 	import Button from '#lib/ui/Button.svelte';
 
 	// What shows instead of the app while the session is not ready (03).
@@ -17,7 +19,24 @@
 		const u = auth?.user?.();
 		return u?.email ?? u?.name ?? null;
 	});
+	const gateTitle = $derived(
+		session.phase === 'pick'
+			? 'Choose a workspace · Runtara'
+			: session.phase === 'maintenance'
+				? 'Updating · Runtara'
+				: session.phase === 'no-access'
+					? 'No workspace · Runtara'
+					: session.phase === 'invitation-failed'
+						? 'Invitation · Runtara'
+						: session.phase === 'auth-failed'
+							? 'Sign in · Runtara'
+							: 'Runtara'
+	);
 </script>
+
+<svelte:head>
+	<title>{gateTitle}</title>
+</svelte:head>
 
 <div class="min-h-screen bg-white">
 	<header class="flex h-13 items-center px-3 sm:px-5">
@@ -29,6 +48,14 @@
 			<p class="mt-2.5 text-secondary">
 				Whoever runs Runtara here needs to give it the sign-in settings.
 			</p>
+		{:else if session.phase === 'auth-failed'}
+			<h1 class="page-heading">Sign-in did not finish.</h1>
+			<p class="mt-2.5 text-secondary">
+				{session.authError ?? 'Your sign-in session could not be completed. Try again.'}
+			</p>
+			<div class="mt-8">
+				<Button variant="primary" onclick={() => (location.href = '/')}>Sign in again</Button>
+			</div>
 		{:else if session.phase === 'maintenance'}
 			<h1 class="page-heading">Runtara is being updated.</h1>
 			<p class="mt-2.5 text-secondary">This page reloads on its own when it's back.</p>
@@ -47,7 +74,9 @@
 						>
 							{#if t.name}<span>{t.name}</span>{:else}<span class="mono">{t.id}</span>{/if}
 							<span class="text-support text-muted">
-								{[t.role, t.id === session.tenant ? 'current' : null].filter(Boolean).join(' · ')}
+								{[t.role ? roleName(t.role) : null, t.id === session.tenant ? 'current' : null]
+									.filter(Boolean)
+									.join(' · ')}
 							</span>
 						</button>
 					</li>
@@ -90,6 +119,7 @@
 				<Button
 					variant="primary"
 					onclick={() => {
+						session.invitationError = null;
 						history.replaceState(null, '', '/');
 						void resolveWorkspace();
 					}}
@@ -104,7 +134,12 @@
 			<h1 class="page-heading">Your workspaces could not be loaded right now.</h1>
 			<p class="mt-2.5 text-secondary">Check your connection and try again.</p>
 			<div class="mt-8 flex items-center gap-2">
-				<Button variant="primary" onclick={() => void resolveWorkspace()}>Try again</Button>
+				<Button
+					variant="primary"
+					onclick={() => void (session.picking ? chooseAgain() : resolveWorkspace())}
+				>
+					Try again
+				</Button>
 				{#if session.tenant}
 					<Button
 						variant="secondary"
