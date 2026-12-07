@@ -7,6 +7,7 @@
 	import { ago } from '#lib/domain/format.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Dialog from '#lib/ui/Dialog.svelte';
+	import LoadError from '#lib/ui/LoadError.svelte';
 	import AddStartDialog from './AddStartDialog.svelte';
 	import SectionHead from './SectionHead.svelte';
 	import StartDialog from './StartDialog.svelte';
@@ -20,15 +21,31 @@
 
 	let starts = $state<InvocationTrigger[] | null>(null);
 	let versions = $state<WorkflowVersionInfo[] | null>(null);
-	let error = $state<string | null>(null);
+	let startsError = $state(false);
+	let versionsError = $state(false);
+	let startError = $state<string | null>(null);
+	let removeError = $state<string | null>(null);
+	let versionError = $state<string | null>(null);
+	let loadSeq = 0;
 
 	async function load(id: string) {
+		const seq = ++loadSeq;
+		startsError = false;
+		versionsError = false;
 		const [s, v] = await Promise.allSettled([core.workflowStarts(id), core.workflowVersions(id)]);
-		starts = s.status === 'fulfilled' ? s.value.data : [];
-		versions =
-			v.status === 'fulfilled'
-				? [...v.value.data].sort((a, b) => b.versionNumber - a.versionNumber)
-				: [];
+		if (seq !== loadSeq) return;
+		if (s.status === 'fulfilled') {
+			starts = s.value.data;
+		} else {
+			starts = null;
+			startsError = true;
+		}
+		if (v.status === 'fulfilled') {
+			versions = [...v.value.data].sort((a, b) => b.versionNumber - a.versionNumber);
+		} else {
+			versions = null;
+			versionsError = true;
+		}
 	}
 	$effect(() => {
 		void load(workflow.id);
@@ -59,7 +76,7 @@
 	async function setActive(t: InvocationTrigger, active: boolean, undo = true) {
 		if (toggling) return;
 		toggling = t.id;
-		error = null;
+		startError = null;
 		try {
 			const r = await core.updateStart(t.id, { active });
 			replace(t.id, r.data);
@@ -76,7 +93,7 @@
 				});
 			}
 		} catch (e) {
-			error = e instanceof ApiRequestError ? e.message : 'The start could not be changed.';
+			startError = e instanceof ApiRequestError ? e.message : 'The start could not be changed.';
 		} finally {
 			toggling = null;
 		}
@@ -88,7 +105,7 @@
 		const t = removing;
 		if (!t || busy) return;
 		busy = true;
-		error = null;
+		removeError = null;
 		try {
 			await core.removeStart(t.id);
 			starts = (starts ?? []).filter((x) => x.id !== t.id);
@@ -100,7 +117,7 @@
 			removing = null;
 			onchange?.();
 		} catch (e) {
-			error = e instanceof ApiRequestError ? e.message : 'The start could not be removed.';
+			removeError = e instanceof ApiRequestError ? e.message : 'The start could not be removed.';
 		} finally {
 			busy = false;
 		}
@@ -109,7 +126,7 @@
 	async function makeLive(v: WorkflowVersionInfo) {
 		if (busy) return;
 		busy = true;
-		error = null;
+		versionError = null;
 		try {
 			await core.setCurrentVersion(workflow.id, v.versionNumber);
 			versions = (versions ?? []).map((x) => ({
@@ -123,7 +140,7 @@
 			});
 			onchange?.();
 		} catch (e) {
-			error = e instanceof ApiRequestError ? e.message : 'That version could not be made live.';
+			versionError = e instanceof ApiRequestError ? e.message : 'That version could not be made live.';
 		} finally {
 			busy = false;
 		}
@@ -147,7 +164,9 @@
 			</Button>
 		{/if}
 	</div>
-	{#if starts && starts.length}
+	{#if startsError}
+		<LoadError what="Starts" onretry={() => void load(workflow.id)} />
+	{:else if starts && starts.length}
 		<ul class="mt-2 rounded-container border border-hairline">
 			{#each starts as t (t.id)}
 				<StartRow
@@ -161,7 +180,10 @@
 						editOpen = true;
 					}}
 					ontoggle={() => void setActive(t, !t.active)}
-					onremove={() => (removing = t)}
+					onremove={() => {
+						removeError = null;
+						removing = t;
+					}}
 				/>
 			{/each}
 		</ul>
@@ -170,12 +192,18 @@
 			Nothing starts it on its own. It runs when someone runs it.
 		</p>
 	{/if}
+	{#if startError}<p class="mt-2 text-support text-failed-text" role="alert">{startError}</p>{/if}
 </section>
 
 <section aria-label="Versions" data-testid="workflow-versions">
 	<SectionHead title="VERSIONS · {versions?.length ?? '…'}" />
-	{#if versions && versions.length}
-		<ul class="mt-2 max-h-80 overflow-y-auto rounded-container border border-hairline">
+	{#if versionsError}
+		<LoadError what="Versions" onretry={() => void load(workflow.id)} />
+	{:else if versions && versions.length}
+		<ul
+			tabindex="0"
+			class="mt-2 max-h-80 overflow-y-auto rounded-container border border-hairline"
+		>
 			{#each versions as v (v.versionNumber)}
 				<li
 					class="flex items-center gap-3 border-t border-row px-4 py-2 text-support first:border-t-0"
@@ -187,7 +215,7 @@
 					</span>
 					{#if v.isActive}
 						<span class="text-meta font-medium text-ok-text" data-testid="live-version">Live</span>
-					{:else if can('workflow:update') && v.compiled && v.compilationStatus !== 'failed'}
+					{:else if canOn('workflow:update', owner) && v.compiled && v.compilationStatus !== 'failed'}
 						<Button
 							variant="text"
 							disabled={busy}
@@ -201,7 +229,7 @@
 			{/each}
 		</ul>
 	{/if}
-	{#if error}<p class="mt-2 text-support text-failed-text" role="alert">{error}</p>{/if}
+	{#if versionError}<p class="mt-2 text-support text-failed-text" role="alert">{versionError}</p>{/if}
 </section>
 
 {#if removing}
@@ -212,7 +240,7 @@
 				? ' Its address stops working.'
 				: ''} Runs already going carry on, and the workflow can still be run by hand.
 		</p>
-		{#if error}<p class="mt-2 text-support text-failed-text" role="alert">{error}</p>{/if}
+		{#if removeError}<p class="mt-2 text-support text-failed-text" role="alert">{removeError}</p>{/if}
 		<div class="mt-5 flex justify-end gap-2">
 			<Button variant="text" onclick={() => (removing = null)}>Keep it</Button>
 			<Button

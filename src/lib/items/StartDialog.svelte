@@ -42,7 +42,18 @@
 	let timezone = $state('');
 	let error = $state<string | null>(null);
 	let busy = $state(false);
+	let copied = $state(false);
 	let confirmingAddress = $state(false);
+	async function copyAddress() {
+		if (!t.address || !navigator.clipboard?.writeText) return;
+		try {
+			await navigator.clipboard.writeText(t.address);
+			copied = true;
+			setTimeout(() => (copied = false), 2000);
+		} catch {
+			copied = false;
+		}
+	}
 	$effect(() => {
 		if (!open) return;
 		name = t.name ?? '';
@@ -160,6 +171,7 @@
 				<input
 					class="mt-1.5 h-8 w-full rounded-control border border-hairline bg-white px-2.5 text-support focus:border-border-focus"
 					bind:value={name}
+					maxlength={100}
 					placeholder={KIND_LABEL[kind]}
 					data-testid="start-name"
 				/>
@@ -169,13 +181,20 @@
 			{#if kind === 'request'}
 				<div class="mt-5">
 					<div class="text-support font-medium">Address</div>
-					<code
-						class="mt-1.5 block truncate rounded-control bg-tint px-2.5 py-1.5 mono text-meta"
-						title={t.address ?? ''}
-						data-testid="dialog-address"
-					>
-						{t.address ?? '…'}
-					</code>
+					<div class="mt-1.5 flex items-center gap-2">
+						<code
+							class="block min-w-0 flex-1 truncate rounded-control bg-tint px-2.5 py-1.5 mono text-meta"
+							title={t.address ?? ''}
+							data-testid="dialog-address"
+						>
+							{t.address ?? '…'}
+						</code>
+						{#if t.address}
+							<Button variant="secondary" onclick={() => void copyAddress()} testid="copy-address">
+								{copied ? 'Copied' : 'Copy'}
+							</Button>
+						{/if}
+					</div>
 					<p class="mt-1.5 text-meta text-muted">
 						Takes POST, PUT, PATCH, GET and DELETE. What is sent becomes the run’s input.
 					</p>

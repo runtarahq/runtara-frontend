@@ -83,7 +83,9 @@
 	}
 
 	function onkey(e: KeyboardEvent) {
-		if (step !== 'pick' || busy) return;
+		if (step !== 'pick' || busy || e.metaKey || e.ctrlKey || e.altKey) return;
+		const tag = (e.target as HTMLElement | null)?.tagName;
+		if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 		if (e.key === '1') void create('HTTP');
 		if (e.key === '2') step = 'schedule';
 	}
@@ -154,7 +156,15 @@
 			<ScheduleFields bind:expression bind:timezone />
 			{#if error}<p class="mt-3 text-support text-failed-text" role="alert">{error}</p>{/if}
 			<div class="mt-6 flex justify-end gap-2">
-				<Button variant="text" onclick={() => (step = 'pick')}>Back</Button>
+				<Button
+					variant="text"
+					onclick={() => {
+						error = null;
+						step = 'pick';
+					}}
+				>
+					Back
+				</Button>
 				<Button variant="primary" type="submit" disabled={busy} testid="add-schedule">
 					Add schedule
 				</Button>
