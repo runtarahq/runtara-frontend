@@ -97,7 +97,15 @@
 					<td class="pr-6 whitespace-nowrap">
 						<span class="inline-flex items-center gap-2">
 							<Status tone={label.tone} text={label.text} />
-							{#if mayAct && st === 'failed' && !every}
+							{#if every && str(r.runId)}
+								<a
+									href="/runs/{encodeURIComponent(str(r.runId))}"
+									class="text-meta font-medium text-link hover:text-link-hover"
+									data-testid="open-run"
+								>
+									Open run
+								</a>
+							{:else if mayAct && st === 'failed' && !every}
 								<button
 									type="button"
 									class="inline-flex h-6 items-center rounded-control border border-hairline bg-white px-2 text-meta font-medium text-ink hover:bg-tint"

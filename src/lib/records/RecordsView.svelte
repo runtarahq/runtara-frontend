@@ -207,12 +207,24 @@
 		note = null;
 		try {
 			const { data } = await core.run(id);
-			await core.retry(id, data.failedStep ?? 1);
+			if (data.failedStep === null) {
+				retrying = retrying.filter((x) => x !== id);
+				note = {
+					tone: 'failed',
+					text: `${label} has no failed step to retry from. Open the run to inspect or replay it.`
+				};
+				return;
+			}
+			await core.retry(id, data.failedStep);
 			note = {
 				tone: 'running',
 				text: `Retrying ${label} from the step that failed. The steps before it keep what they did.`
 			};
 			tick++;
+			// Evict optimistic Running badge after a bounded window in case a retry fails fast.
+			setTimeout(() => {
+				retrying = retrying.filter((x) => x !== id);
+			}, 10_000);
 		} catch {
 			retrying = retrying.filter((x) => x !== id);
 			note = {
@@ -648,7 +660,16 @@
 				</div>
 			{/if}
 		{:else if rows}
-			{#if rows.length === 0 && (isNarrowed(view) || view.every)}
+			{#if rows.length === 0 && view.page > 0}
+				<section class="rounded-container border border-hairline px-6 py-8" data-testid="no-match">
+					<h2 class="font-semibold">Nothing on page {view.page + 1}.</h2>
+					<p class="mt-2 text-secondary">There are fewer pages than this address asks for.</p>
+					<div class="mt-4 flex gap-2">
+						<Button onclick={() => setView({ page: 0 })}>First page</Button>
+						<Button onclick={() => setView({ page: Math.max(0, view.page - 1) })}>Previous</Button>
+					</div>
+				</section>
+			{:else if rows.length === 0 && (isNarrowed(view) || view.every)}
 				{@render nothing()}
 			{:else if rows.length}
 				<RecordsTable
