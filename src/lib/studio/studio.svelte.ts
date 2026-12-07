@@ -167,7 +167,7 @@ export class LispStudioState {
 	);
 
 	private validateSeq = 0;
-	private sourceSeq = 0;
+	sourceSeq = $state(0);
 	private loadSeq = 0;
 	private fetchSeq = 0;
 	private hasViewportBaseline = false;

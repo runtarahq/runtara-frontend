@@ -110,7 +110,9 @@
 					? 'puts it before steps it depends on'
 					: 'puts it after steps that use its result';
 			onRequestConfirmWarning(
-				direction === 'up' ? 'This step depends on an earlier one' : 'Later steps depend on this one',
+				direction === 'up'
+					? 'This step depends on an earlier one'
+					: 'Later steps depend on this one',
 				`Moving “${stepName(selectedNode)}” ${direction} ${relation}: ${formatNodeNames(check.conflicts)}.`,
 				edit
 			);
@@ -124,7 +126,7 @@
 		const edit: UiEdit = { op: 'deleteNode', nodeId: selectedNode.id };
 		const consumers = Array.from(
 			new Set(
-				flowGraph.dataFlowEdges
+				(flowGraph.dataFlowEdges ?? [])
 					.filter((e) => e.fromNodeId === selectedNode.id)
 					.map((e) => e.toNodeId)
 			)
@@ -275,7 +277,10 @@
 				<p class="mt-1 text-meta text-failed-text" role="status">{runError}</p>
 			{/if}
 			{#if canEditStep}
-				<div class="mt-2.5 flex flex-wrap items-center gap-1.5" data-testid="inspector-step-actions">
+				<div
+					class="mt-2.5 flex flex-wrap items-center gap-1.5"
+					data-testid="inspector-step-actions"
+				>
 					<button
 						type="button"
 						disabled={!stepNeighbors.prevId}

@@ -701,7 +701,9 @@
 						<dd data-testid="end-reason">{endReason(run.terminationType, run.status)}</dd>{/if}
 					{#if !away && whyStopped}<dt class="text-muted">Why it stopped</dt>
 						<dd data-testid="stop-reason">{whyStopped}</dd>{/if}
-					{#if !away && !waitingTurn && waitReason(run.suspensionReason)}<dt class="text-muted">Now</dt>
+					{#if !away && !waitingTurn && waitReason(run.suspensionReason)}<dt class="text-muted">
+							Now
+						</dt>
 						<dd data-testid="wait-reason">{waitReason(run.suspensionReason)}</dd>{/if}
 					<dt class="text-muted">Waited to start</dt>
 					<dd class="mono">{seconds(run.queueDurationSeconds)}</dd>

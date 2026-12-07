@@ -384,7 +384,7 @@
 							<li
 								class="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-row px-4 py-2.5 text-support first:border-t-0"
 							>
-								<a href="/connections/{c.id}" class="font-medium hover:underline">{c.name}</a>
+								<a href="/connections/{c.id}" class="font-medium hover:underline">{c.title}</a>
 								<span class="text-muted">{c.app}</span>
 								<span class="ml-auto"><Status tone={c.health.tone} text={c.health.text} /></span>
 							</li>

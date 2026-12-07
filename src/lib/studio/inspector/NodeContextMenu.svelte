@@ -102,7 +102,9 @@
 					? 'puts it before steps it depends on'
 					: 'puts it after steps that use its result';
 			onRequestConfirmWarning(
-				direction === 'up' ? 'This step depends on an earlier one' : 'Later steps depend on this one',
+				direction === 'up'
+					? 'This step depends on an earlier one'
+					: 'Later steps depend on this one',
 				`Moving “${stepName(node)}” ${direction} ${relation}: ${formatNodeIds(check.conflicts)}.`,
 				edit
 			);

@@ -132,7 +132,11 @@
 	const items = $derived.by<CommandItem[]>(() => {
 		const out: CommandItem[] = [];
 		const needle = q.trim().toLowerCase();
-		if (!app.noSpaces && can('workflow:folder_rename') && (!needle || 'new space'.includes(needle))) {
+		if (
+			!app.noSpaces &&
+			can('workflow:folder_rename') &&
+			(!needle || 'new space'.includes(needle))
+		) {
 			out.push({
 				key: 'action:new-space',
 				label: 'New space…',

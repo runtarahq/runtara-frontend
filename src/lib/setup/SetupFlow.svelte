@@ -532,7 +532,10 @@
 				aria-valuetext="{STAGES[stage].label}, {stage + 1} of {STAGES.length}"
 			>
 				{#each STAGES as s, i (s.label)}
-					<div class="flex min-w-0 flex-1 flex-col gap-1.5 sm:w-24 sm:flex-none" data-testid="setup-stage">
+					<div
+						class="flex min-w-0 flex-1 flex-col gap-1.5 sm:w-24 sm:flex-none"
+						data-testid="setup-stage"
+					>
 						<span class="h-1 rounded-full {i <= stage ? 'bg-ink' : 'bg-row'}"></span>
 						<span
 							class="truncate text-support {i === stage

@@ -140,7 +140,8 @@
 			});
 			onchange?.();
 		} catch (e) {
-			versionError = e instanceof ApiRequestError ? e.message : 'That version could not be made live.';
+			versionError =
+				e instanceof ApiRequestError ? e.message : 'That version could not be made live.';
 		} finally {
 			busy = false;
 		}
@@ -200,36 +201,43 @@
 	{#if versionsError}
 		<LoadError what="Versions" onretry={() => void load(workflow.id)} />
 	{:else if versions && versions.length}
-		<ul
-			tabindex="0"
+		<div
+			role="region"
+			aria-label="Workflow versions"
 			class="mt-2 max-h-80 overflow-y-auto rounded-container border border-hairline"
 		>
-			{#each versions as v (v.versionNumber)}
-				<li
-					class="flex items-center gap-3 border-t border-row px-4 py-2 text-support first:border-t-0"
-					data-testid="version-row"
-				>
-					<span class="w-10 shrink-0 font-medium tabular-nums">v{v.versionNumber}</span>
-					<span class="min-w-0 flex-1 truncate text-muted">
-						Saved {ago(v.createdAt)}{versionState(v) ? ` · ${versionState(v)}` : ''}
-					</span>
-					{#if v.isActive}
-						<span class="text-meta font-medium text-ok-text" data-testid="live-version">Live</span>
-					{:else if canOn('workflow:update', owner) && v.compiled && v.compilationStatus !== 'failed'}
-						<Button
-							variant="text"
-							disabled={busy}
-							onclick={() => void makeLive(v)}
-							testid="make-live"
-						>
-							Make live
-						</Button>
-					{/if}
-				</li>
-			{/each}
-		</ul>
+			<ul>
+				{#each versions as v (v.versionNumber)}
+					<li
+						class="flex items-center gap-3 border-t border-row px-4 py-2 text-support first:border-t-0"
+						data-testid="version-row"
+					>
+						<span class="w-10 shrink-0 font-medium tabular-nums">v{v.versionNumber}</span>
+						<span class="min-w-0 flex-1 truncate text-muted">
+							Saved {ago(v.createdAt)}{versionState(v) ? ` · ${versionState(v)}` : ''}
+						</span>
+						{#if v.isActive}
+							<span class="text-meta font-medium text-ok-text" data-testid="live-version">
+								Live
+							</span>
+						{:else if canOn('workflow:update', owner) && v.compiled && v.compilationStatus !== 'failed'}
+							<Button
+								variant="text"
+								disabled={busy}
+								onclick={() => void makeLive(v)}
+								testid="make-live"
+							>
+								Make live
+							</Button>
+						{/if}
+					</li>
+				{/each}
+			</ul>
+		</div>
 	{/if}
-	{#if versionError}<p class="mt-2 text-support text-failed-text" role="alert">{versionError}</p>{/if}
+	{#if versionError}<p class="mt-2 text-support text-failed-text" role="alert">
+			{versionError}
+		</p>{/if}
 </section>
 
 {#if removing}
@@ -240,7 +248,9 @@
 				? ' Its address stops working.'
 				: ''} Runs already going carry on, and the workflow can still be run by hand.
 		</p>
-		{#if removeError}<p class="mt-2 text-support text-failed-text" role="alert">{removeError}</p>{/if}
+		{#if removeError}<p class="mt-2 text-support text-failed-text" role="alert">
+				{removeError}
+			</p>{/if}
 		<div class="mt-5 flex justify-end gap-2">
 			<Button variant="text" onclick={() => (removing = null)}>Keep it</Button>
 			<Button

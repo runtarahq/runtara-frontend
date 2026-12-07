@@ -94,7 +94,9 @@ async function loadAllRecordStores(
 		);
 		// An uncounted workflow stays listed only when it declares state: one that merely ran
 		// may well keep no records.
-		const content = counted.filter((r) => (r.records === null ? r.fields.length > 0 : r.records > 0));
+		const content = counted.filter((r) =>
+			r.records === null ? r.fields.length > 0 : r.records > 0
+		);
 		return { content, cursor };
 	})();
 	inflightStores.set(key, run);

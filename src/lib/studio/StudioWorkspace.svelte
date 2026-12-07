@@ -667,7 +667,15 @@
 		draggingSplit = false;
 	}
 	function handleWindowKeyDown(e: KeyboardEvent) {
-		if (editLocked || contextMenuOpen || stepPickerOpen || publishOpen || discardOpen || runDialogOpen || warningOpen) {
+		if (
+			editLocked ||
+			contextMenuOpen ||
+			stepPickerOpen ||
+			publishOpen ||
+			discardOpen ||
+			runDialogOpen ||
+			warningOpen
+		) {
 			return;
 		}
 		const target = e.target as HTMLElement | null;
@@ -703,7 +711,7 @@
 			const edit: UiEdit = { op: 'deleteNode', nodeId: node.id };
 			const consumers = Array.from(
 				new Set(
-					activeFlowGraph.dataFlowEdges
+					(activeFlowGraph.dataFlowEdges ?? [])
 						.filter((edge) => edge.fromNodeId === node.id)
 						.map((edge) => edge.toNodeId)
 				)

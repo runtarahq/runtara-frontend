@@ -25,6 +25,7 @@
 	import { runStatusLabel } from '#lib/domain/status.js';
 	import { topics } from '#lib/domain/topics.js';
 	import { REFETCH, useLive } from '#lib/live/use-live.svelte.js';
+	import Button from '#lib/ui/Button.svelte';
 	import Figure from '#lib/ui/Figure.svelte';
 	import LoadError from '#lib/ui/LoadError.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';

@@ -3,7 +3,7 @@
 import type { LiveEvent, LiveEventMap } from '#lib/api/types.js';
 import { createSseParser } from './sse';
 
-export type ConnectionState = 'connecting' | 'live' | 'reconnecting';
+export type ConnectionState = 'connecting' | 'live' | 'reconnecting' | 'idle';
 
 export interface ConnectionOptions {
 	clientId: string;

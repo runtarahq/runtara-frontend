@@ -111,7 +111,9 @@
 		<h2 class="mt-1.5 text-title font-semibold tracking-subhead" data-testid="question">
 			{activeDecision.question}
 		</h2>
-		{#if activeDecision.why}<p class="mt-1 text-support text-secondary">{activeDecision.why}</p>{/if}
+		{#if activeDecision.why}<p class="mt-1 text-support text-secondary">
+				{activeDecision.why}
+			</p>{/if}
 		{#if activeDecision.assignee?.kind === 'team'}
 			<p class="mt-1 text-support text-muted">Waiting on {activeDecision.assignee.teamName}</p>
 		{/if}
@@ -168,8 +170,7 @@
 					disabled={sending}
 					rows={2}
 					class="rounded-control border border-waiting-border bg-white px-3 py-1.5 text-support"
-					bind:value={note}
-				></textarea>
+					bind:value={note}></textarea>
 			</label>
 			{#if activeDecision.answer.kind === 'form'}
 				<div class="mt-4">
