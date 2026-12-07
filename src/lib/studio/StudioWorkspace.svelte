@@ -466,11 +466,20 @@
 		}
 	}
 
+	let prevSourceSeq = -1;
+	$effect(() => {
+		const seq = activeStore.sourceSeq;
+		if (prevSourceSeq !== -1 && seq !== prevSourceSeq) {
+			statusBanner = null;
+		}
+		prevSourceSeq = seq;
+	});
+
 	async function handleDiscard() {
-		if (readonly) return;
-		discardOpen = false;
+		if (readonly || editLocked) return;
 		statusBanner = null;
-		await activeStore.discardDraft();
+		const ok = await activeStore.discardDraft();
+		if (ok) discardOpen = false;
 	}
 
 	async function handleValidate() {
@@ -908,13 +917,16 @@
 		</div>
 	</header>
 
-	<!-- Validation & Runtime Error Bar -->
-	{#if activeStore.lastError}
+	<!-- Validation, Conflict & Runtime Error Bar -->
+	{#if activeStore.lastError || (activeStore.conflict && !readonly)}
 		<div
 			role="alert"
 			class="flex items-center justify-between gap-2 border-b border-failed bg-failed-surface px-3 py-1.5 text-micro text-failed-text"
 		>
-			<span>{activeStore.lastError}</span>
+			<span>
+				{activeStore.lastError ??
+					'Someone else saved a newer version of this workflow. Load that version (Undo brings yours back) or overwrite it with yours.'}
+			</span>
 			{#if activeStore.conflict && !readonly}
 				<div class="flex shrink-0 items-center gap-3" data-testid="studio-save-conflict">
 					<button

@@ -1071,6 +1071,8 @@ export class LispStudioState {
 	async takeTheirs(): Promise<void> {
 		const current = this.conflict;
 		if (!current) return;
+		const workflowId = this.workflowId;
+		const loadSeq = this.loadSeq;
 		this.cancelAutosave();
 		this.pushUndoSnapshot();
 		this.conflict = null;
@@ -1080,6 +1082,22 @@ export class LispStudioState {
 		this.lispSource = current.source;
 		this.version = current.version;
 		this.dirty = false;
+		if (workflowId) {
+			const stored = await readStoredSource(workflowId).catch(() => null);
+			if (stored && loadSeq === this.loadSeq && workflowId === this.workflowId) {
+				this.publishedVersion = stored.currentVersion;
+				if (stored.layoutSidecarJson !== undefined) {
+					this.layoutSidecar = normalizeLayoutSidecar(stored.layoutSidecarJson);
+				}
+				if (stored.currentVersion === stored.version) {
+					this.liveSource = stored.source;
+					this.liveSidecar = normalizeLayoutSidecar(stored.layoutSidecarJson);
+				} else {
+					this.liveSource = null;
+					this.liveSidecar = null;
+				}
+			}
+		}
 		await this.reproject(this.lispSource, this.layoutSidecar);
 	}
 
