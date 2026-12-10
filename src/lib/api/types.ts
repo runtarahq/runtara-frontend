@@ -1286,7 +1286,6 @@ export interface WorkflowDetail {
 	lastVersionNumber: number;
 	lispSource?: string | null;
 	layoutSidecar?: LayoutSidecar | null;
-	executionGraph?: unknown;
 	inputSchema?: unknown;
 	outputSchema?: unknown;
 	stateSchema?: unknown;
@@ -1303,7 +1302,6 @@ export interface WorkflowDetail {
 export interface UpdateWorkflowPayload {
 	lispSource?: string | null;
 	layoutSidecar?: LayoutSidecar | null;
-	executionGraph?: unknown;
 	durable?: boolean | null;
 	memoryMb?: number | null;
 	memoryTier?: string | null;

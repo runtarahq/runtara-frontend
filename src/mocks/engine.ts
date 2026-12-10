@@ -2464,7 +2464,6 @@ export class Engine {
 			lastVersionNumber: w.version,
 			lispSource: w.lispSource ?? null,
 			layoutSidecar: w.layoutSidecar ?? null,
-			executionGraph: livePlan ?? null,
 			inputSchema: livePlan?.inputSchema ?? {},
 			outputSchema: {},
 			stateSchema: w.stateSchema ?? {},
