@@ -70,9 +70,6 @@ export type Tone = "ok" | "waiting" | "failed" | "running" | "muted";
  */
 export type TextIndexKind = "none" | "trigram";
 
-/** What a text is written in. */
-export type TextFormat = "markdown" | "plain";
-
 /** Termination type providing context for why an execution terminated */
 export type TerminationType =
   | "normal_completion"
@@ -169,9 +166,6 @@ export type OperationDisplayKind =
   | "date"
   | "datetime"
   | "relative";
-
-/** What became of a message. */
-export type MessageState = "queued" | "started" | "delivered" | "failed";
 
 /** Memory allocation tier for workflow execution */
 export type MemoryTier = "S" | "M" | "L" | "XL";
@@ -936,58 +930,6 @@ export interface ApiResponseBatchCreateSpacesResponse {
 }
 
 /** Generic API response wrapper */
-export interface ApiResponseConversationList {
-  /** A page of a workflow's conversations, most recently active first. */
-  data: {
-    conversations: ConversationSummary[];
-    /**
-     * Ask again with this as `cursor` for the next page. Absent on the
-     * last.
-     */
-    next?: string | null;
-  };
-  message: string;
-  success: boolean;
-}
-
-/** Generic API response wrapper */
-export interface ApiResponseConversationState {
-  /** A conversation, as it stands. */
-  data: {
-    /** @format date-time */
-    createdAt: string;
-    /** @format uuid */
-    id: string;
-    /** The run that carries it now. */
-    instanceId?: string | null;
-    key: string;
-    /**
-     * The last event's number: read on from it.
-     * @format int64
-     */
-    lastSeq: number;
-    /** What the client keeps about it. */
-    metadata?: any;
-    /**
-     * Messages waiting their turn.
-     * @format int64
-     */
-    queued: number;
-    /** The kinds of event the reply workflow is started for. */
-    replyEvents: string[];
-    replyWorkflowId?: string | null;
-    title?: string | null;
-    /** @format date-time */
-    updatedAt: string;
-    /** What that run waits to be told. */
-    waitingFor?: any;
-    workflowId: string;
-  };
-  message: string;
-  success: boolean;
-}
-
-/** Generic API response wrapper */
 export interface ApiResponseCreateOrganisationResponse {
   data: {
     dimensions: Dimension[];
@@ -1139,19 +1081,6 @@ export interface ApiResponseInvocationTrigger {
      * @example "workflow-456"
      */
     workflow_id?: string | null;
-  };
-  message: string;
-  success: boolean;
-}
-
-/** Generic API response wrapper */
-export interface ApiResponseIssuedToken {
-  /** A token as it is handed over: once, and never again. */
-  data: {
-    /** @format date-time */
-    expiresAt: string;
-    /** Present it as `Authorization: Bearer <token>`. */
-    token: string;
   };
   message: string;
   success: boolean;
@@ -1353,29 +1282,10 @@ export interface ApiResponseSavedOperationView {
 export interface ApiResponseSearchResponse {
   /** Global search response for `GET /api/runtime/search?q=`. */
   data: {
+    connections?: ConnectionSummary[];
     runs: RunSummary[];
     spaces: Space[];
     workflows: WorkflowSummary[];
-  };
-  message: string;
-  success: boolean;
-}
-
-/** Generic API response wrapper */
-export interface ApiResponseSent {
-  /** The answer to sending a message. */
-  data: {
-    /** Why it failed. */
-    detail?: string | null;
-    /** Whether this id had been sent before: nothing was done again. */
-    duplicate: boolean;
-    /** The run it started or answered. */
-    instanceId?: string | null;
-    messageId: string;
-    /** What became of a message. */
-    state: MessageState;
-    /** What came of it, where the sender asked to wait for that. */
-    turn?: null | TurnSoFar;
   };
   message: string;
   success: boolean;
@@ -1465,22 +1375,6 @@ export interface ApiResponseSpacesResponse {
 }
 
 /** Generic API response wrapper */
-export interface ApiResponseStopped {
-  /** What stopping a conversation did. */
-  data: {
-    /**
-     * The messages that were waiting their turn and now never have it.
-     * @format int64
-     */
-    cleared: number;
-    /** The run that was asked to stop, if one carried the conversation. */
-    instanceId?: string | null;
-  };
-  message: string;
-  success: boolean;
-}
-
-/** Generic API response wrapper */
 export interface ApiResponseSuggestionsResponse {
   data: {
     aiTool?: null | AiTool;
@@ -1508,26 +1402,6 @@ export interface ApiResponseTopicsResponse {
     cursor: string;
     topics: string[];
   };
-  message: string;
-  success: boolean;
-}
-
-/** Generic API response wrapper */
-export interface ApiResponseVecConversationEvent {
-  data: (ConversationEventKind & {
-    /** @format date-time */
-    createdAt: string;
-    /**
-     * Its place in the log, and the stream's event id.
-     * @format int64
-     */
-    seq: number;
-    /**
-     * The id of the message this event is for: the one that started the
-     * run, or the one that answered what it waited for.
-     */
-    turn?: string | null;
-  })[];
   message: string;
   success: boolean;
 }
@@ -1650,12 +1524,23 @@ export interface ApiResponseVecWorkflowState {
   data: {
     description?: string | null;
     name?: string | null;
+    /**
+     * Number of active records (non-removed labels) for this workflow, when runtime is available.
+     * @format int64
+     * @min 0
+     */
+    recordCount?: number | null;
     slug?: string | null;
     /**
      * The newest version's state schema: each field's type, label and
      * description, with nested `properties` and array `items`.
      */
     stateSchema: object;
+    /**
+     * Most recent record state update (or creation) timestamp, when runtime is available.
+     * @format date-time
+     */
+    updatedAt?: string | null;
     workflowId: string;
   }[];
   message: string;
@@ -1789,13 +1674,6 @@ export interface ApiResponseWorkflowDto {
      * A declaration only; `{}` when the version declares none.
      */
     stateSchema?: any;
-    /**
-     * Whether this version can hold a conversation, i.e. whether it contains a
-     * step that waits for a reply. See `graph_supports_chat`. Consumers use it
-     * to decide whether to offer chat at all, rather than opening a surface
-     * that accepts messages nothing will ever read.
-     */
-    supportsChat?: boolean;
     tags?: string[];
     /** Whether this version is compiled with step-event tracking instrumentation */
     trackEvents?: boolean;
@@ -1999,13 +1877,6 @@ export interface ApplyGroupingResponse {
   /** @min 0 */
   moved: number;
   spaces: Space[];
-}
-
-/** Something sent with a message or a reply: where to fetch it, not it. */
-export interface Attachment {
-  contentType?: string | null;
-  name: string;
-  url: string;
 }
 
 export type AttentionItem =
@@ -2905,147 +2776,6 @@ export interface ConnectionTypeResponse {
   /** A connection type with its parameter schema */
   connectionType: ConnectionTypeDto;
   success: boolean;
-}
-
-/**
- * Something a conversation has for its user: one entry of its log.
- *
- * Every event has the same envelope. `kind` says which it is and `body`
- * what it carries; the two are one type, [`ConversationEventKind`].
- */
-export type ConversationEvent = ConversationEventKind & {
-  /** @format date-time */
-  createdAt: string;
-  /**
-   * Its place in the log, and the stream's event id.
-   * @format int64
-   */
-  seq: number;
-  /**
-   * The id of the message this event is for: the one that started the
-   * run, or the one that answered what it waited for.
-   */
-  turn?: string | null;
-};
-
-/** What an event says: its `kind`, and the `body` that kind carries. */
-export type ConversationEventKind =
-  | {
-      /** Someone said this to the workflow. */
-      body: Message;
-      kind: "message";
-    }
-  | {
-      /** A run began to carry the conversation. */
-      body: RunStarted;
-      kind: "run_started";
-    }
-  | {
-      /** What a workflow told its user. */
-      body: Reply;
-      kind: "reply";
-    }
-  | {
-      /** The run waits to be told something. */
-      body: WaitingForInput;
-      kind: "waiting_for_input";
-    }
-  | {
-      /** A message answered what the run waited for. */
-      body: MessageDelivered;
-      kind: "message_delivered";
-    }
-  | {
-      /** No run would take a message. */
-      body: MessageFailed;
-      kind: "message_failed";
-    }
-  | {
-      /** The run that carried the conversation ended. */
-      body: RunEnded;
-      kind: "run_ended";
-    }
-  | {
-      /** The reply workflow could not be started for an event, and never can be. */
-      body: ReplyRouteFailed;
-      kind: "reply_route_failed";
-    }
-  | {
-      /** A piece of a reply as it is written; not kept, with `seq` 0. */
-      body: ReplyDelta;
-      kind: "reply_delta";
-    }
-  | {
-      /**
-       * What a run is doing: a model call, a tool call, a step. Its own
-       * `type` says which.
-       */
-      body: any;
-      kind: "activity";
-    };
-
-/** A page of a workflow's conversations, most recently active first. */
-export interface ConversationList {
-  conversations: ConversationSummary[];
-  /**
-   * Ask again with this as `cursor` for the next page. Absent on the
-   * last.
-   */
-  next?: string | null;
-}
-
-/** A conversation, as it stands. */
-export interface ConversationState {
-  /** @format date-time */
-  createdAt: string;
-  /** @format uuid */
-  id: string;
-  /** The run that carries it now. */
-  instanceId?: string | null;
-  key: string;
-  /**
-   * The last event's number: read on from it.
-   * @format int64
-   */
-  lastSeq: number;
-  /** What the client keeps about it. */
-  metadata?: any;
-  /**
-   * Messages waiting their turn.
-   * @format int64
-   */
-  queued: number;
-  /** The kinds of event the reply workflow is started for. */
-  replyEvents: string[];
-  replyWorkflowId?: string | null;
-  title?: string | null;
-  /** @format date-time */
-  updatedAt: string;
-  /** What that run waits to be told. */
-  waitingFor?: any;
-  workflowId: string;
-}
-
-/** One of a workflow's conversations, as a list shows it. */
-export interface ConversationSummary {
-  /** Whether a run carries it now. */
-  active: boolean;
-  /** @format date-time */
-  createdAt: string;
-  /** @format uuid */
-  id: string;
-  key: string;
-  /** The last thing said in it, by either side, shortened. */
-  lastSaid?: null | LastSaid;
-  metadata?: any;
-  title?: string | null;
-  /**
-   * When it was last active.
-   * @format date-time
-   */
-  updatedAt: string;
-  /** Whether that run waits to be told something. */
-  waiting: boolean;
 }
 
 /** CPU information for the runtime system */
@@ -4073,6 +3803,11 @@ export interface ExecutionSummaryResponse {
  * Describes the type of a field, including nested structures.
  */
 export interface FieldTypeInfo {
+  /**
+   * At a schema's root only: the object types its `typeRef`s name, each
+   * with its fields (themselves referring to others by `typeRef`).
+   */
+  definitions?: Partial<Record<string, FieldTypeInfo>> | null;
   description?: string | null;
   displayName?: string | null;
   /**
@@ -4086,6 +3821,13 @@ export interface FieldTypeInfo {
   /** Whether this field can be null */
   nullable?: boolean;
   type: string;
+  /**
+   * The named object type this is. Without `fields`, its fields are those
+   * of `definitions[typeRef]` at the schema's root (see
+   * [`FieldTypeInfo::expanded`]); a capability's output defines each object
+   * type once there instead of inlining it wherever it is used.
+   */
+  typeRef?: string | null;
 }
 
 /**
@@ -4677,29 +4419,6 @@ export interface IssueStartRequest {
   tags?: string[] | null;
 }
 
-/** What is asked when a token is made. */
-export interface IssueToken {
-  /**
-   * Who every message sent with it is from. A page that holds it cannot
-   * say otherwise.
-   */
-  sender?: null | Sender;
-  /**
-   * How long it lasts, in seconds: 3600 unless given, 60 to 86400.
-   * @format int64
-   * @min 0
-   */
-  ttlSeconds?: number | null;
-}
-
-/** A token as it is handed over: once, and never again. */
-export interface IssuedToken {
-  /** @format date-time */
-  expiresAt: string;
-  /** Present it as `Authorization: Bearer <token>`. */
-  token: string;
-}
-
 /** API-compatible known error info */
 export interface KnownErrorInfo {
   /** Context attributes included with this error */
@@ -4716,15 +4435,6 @@ export interface LastRunSummary {
   at: string;
   id: string;
   status: string;
-}
-
-/** The last thing said in a conversation. */
-export interface LastSaid {
-  /** @format date-time */
-  at: string;
-  /** `message` or `reply`. */
-  kind: string;
-  text?: string | null;
 }
 
 export interface LegacyWorkflowInstanceDto {
@@ -4948,41 +4658,6 @@ export interface MemoryInfo {
   totalBytes: number;
 }
 
-/** A message into a conversation. */
-export interface Message {
-  attachments?: Attachment[];
-  /** The sender's own id for it. The same id again is the same message. */
-  id: string;
-  /**
-   * The request this message answers: the `requestId` of a
-   * `waiting_for_input`. With it, the message answers that request or
-   * fails as stale; without it, it answers what the run waits for when
-   * its turn comes, or starts the next run.
-   */
-  inReplyTo?: string | null;
-  /** A structured message, for a run that waits for one. Used as it is. */
-  payload?: any;
-  sender?: null | Sender;
-  text?: string | null;
-}
-
-/** A message answered what the run waited for. */
-export interface MessageDelivered {
-  instanceId: string;
-  messageId: string;
-  requestId: string;
-  /** As [`RunStarted::sender`]. */
-  sender?: null | Sender;
-  /** As [`RunStarted::text`]. */
-  text?: string | null;
-}
-
-/** No run would take a message. */
-export interface MessageFailed {
-  messageId: string;
-  reason: string;
-}
-
 /**
  * A single time bucket of aggregated metrics.
  *
@@ -5188,30 +4863,6 @@ export interface OAuthPendingResponse {
   success: boolean;
 }
 
-/** What is asked when a conversation is opened. */
-export interface OpenConversation {
-  /**
-   * What the client keeps about it: an object of its own, up to 4 KB.
-   * Left out, it is kept; given, it replaces what was there. It is handed
-   * to each run and to the reply workflow, as `conversation.metadata`.
-   */
-  metadata?: any;
-  /**
-   * The kinds of event the reply workflow is started for: `reply` and
-   * `waiting_for_input` unless set. `run_ended` and `message_failed`
-   * may be added, for a client that says when something went wrong.
-   * Left out, kept.
-   */
-  replyEvents?: string[] | null;
-  /**
-   * The workflow to start with each reply and each "waiting for input".
-   * Left out, the route is kept as it is; `null` removes it.
-   */
-  replyWorkflowId?: string | null;
-  /** What a person calls it. Left out, it is kept; `null` removes it. */
-  title?: string | null;
-}
-
 export interface OperationDisplayFormat {
   /**
    * @format int32
@@ -5356,6 +5007,11 @@ export interface OutputField {
   /** Whether this field can be null */
   nullable?: boolean;
   type: string;
+  /**
+   * The named object type this field holds; without `fields`, its fields
+   * are those of `definitions[typeRef]` at the schema's root.
+   */
+  typeRef?: string | null;
 }
 
 export type OwnerRef =
@@ -5916,60 +5572,6 @@ export interface ReplayInstanceResponse {
   workflowId: string;
 }
 
-/** What a workflow told its user. */
-export interface Reply {
-  attachments?: Attachment[];
-  /** Structured data beside the text, for a client that acts on it. */
-  data?: any;
-  /** What `text` is written in. */
-  format?: TextFormat;
-  /** The run that said it. */
-  instanceId?: string | null;
-  /**
-   * The workflow's own id for it: a reply with an id is said once for
-   * its run, however often the step that says it is run.
-   */
-  replyId?: string | null;
-  text?: string | null;
-}
-
-/**
- * A piece of a reply as it is written. Not kept: it is sent to whoever is
- * reading the conversation then, and the `reply` with the same `replyId`
- * carries the whole of it.
- */
-export interface ReplyDelta {
-  instanceId: string;
-  /**
-   * This piece's place among the conversation's pieces: read on from it
-   * (`deltasAfter`).
-   * @format int64
-   * @min 0
-   */
-  n: number;
-  /**
-   * Where `text` begins in the reply, in characters. A reader that has
-   * less of the reply than this joined in the middle: it shows the reply
-   * when its `reply` comes.
-   * @format int64
-   * @min 0
-   */
-  offset: number;
-  replyId: string;
-  text: string;
-}
-
-/** The reply workflow could not be started for an event, and never can be. */
-export interface ReplyRouteFailed {
-  reason: string;
-  replyWorkflowId: string;
-  /**
-   * The event it was to be started for.
-   * @format int64
-   */
-  seq: number;
-}
-
 /** Request body for `POST /api/runtime/workflows/instances/{instanceId}/retry`. */
 export interface RetryInstanceRequest {
   /**
@@ -6009,14 +5611,6 @@ export interface RollupResponse {
   self: Rollup;
 }
 
-/** The run that carried the conversation ended. */
-export interface RunEnded {
-  error?: string | null;
-  instanceId: string;
-  /** `completed`, `failed` or `stopped`. */
-  status: string;
-}
-
 /** A query over one workflow's runs. */
 export interface RunQueryRequest {
   /**
@@ -6039,20 +5633,6 @@ export interface RunQueryResultDto {
    * @min 0
    */
   total?: number | null;
-}
-
-/** A run began to carry the conversation. */
-export interface RunStarted {
-  instanceId: string;
-  /** The message that started it. */
-  messageId: string;
-  /** The message's sender. As `text`. */
-  sender?: null | Sender;
-  /**
-   * The message's text. Read the `message` event for it: this is kept
-   * for clients written before that event, and will go.
-   */
-  text?: string | null;
 }
 
 /** One execution attempt of a step (historical retry attempt or current run). */
@@ -6101,6 +5681,8 @@ export interface RunSummary {
    */
   status: RunStatus;
   statusText?: string | null;
+  /** Why a terminal run ended (e.g. `label_refused` when turned away for its run label). */
+  terminationType?: null | TerminationType;
   workflowId: string;
   workflowName: string;
 }
@@ -6275,30 +5857,10 @@ export interface ScoreExpression {
 
 /** Global search response for `GET /api/runtime/search?q=`. */
 export interface SearchResponse {
+  connections?: ConnectionSummary[];
   runs: RunSummary[];
   spaces: Space[];
   workflows: WorkflowSummary[];
-}
-
-/** Who is speaking, as the client says. The core makes nothing of it. */
-export interface Sender {
-  id: string;
-  name?: string | null;
-}
-
-/** The answer to sending a message. */
-export interface Sent {
-  /** Why it failed. */
-  detail?: string | null;
-  /** Whether this id had been sent before: nothing was done again. */
-  duplicate: boolean;
-  /** The run it started or answered. */
-  instanceId?: string | null;
-  messageId: string;
-  /** What became of a message. */
-  state: MessageState;
-  /** What came of it, where the sender asked to wait for that. */
-  turn?: null | TurnSoFar;
 }
 
 export interface SetAiToolRequest {
@@ -6977,25 +6539,6 @@ export interface StepTypeInfo {
   name: string;
 }
 
-export interface StopConversation {
-  /**
-   * Fail the messages waiting their turn too. Left out, they keep it, and
-   * the next one starts the next run.
-   */
-  clearQueue?: boolean;
-}
-
-/** What stopping a conversation did. */
-export interface Stopped {
-  /**
-   * The messages that were waiting their turn and now never have it.
-   * @format int64
-   */
-  cleared: number;
-  /** The run that was asked to stop, if one carried the conversation. */
-  instanceId?: string | null;
-}
-
 export interface SubmitBatchRequestDto {
   answers?: AnswerManyItemDto[];
   note?: string | null;
@@ -7232,22 +6775,6 @@ export interface TestAgentResponse {
 export interface TopicsResponse {
   cursor: string;
   topics: string[];
-}
-
-/** A message's turn, as far as it had gone when its sender stopped waiting. */
-export interface TurnSoFar {
-  /** The events of the turn, in order: the replies, and what ended it. */
-  events: ConversationEvent[];
-  /**
-   * The last event read: read on from it.
-   * @format int64
-   */
-  lastSeq: number;
-  /**
-   * Whether the turn is over: the run waits to be told something, or
-   * ended, or the message failed. `false` when the time ran out first.
-   */
-  settled: boolean;
 }
 
 /** Versioned public connection update; mutable fields other than `version` are optional. */
@@ -7733,20 +7260,6 @@ export interface WaitForSignalStep {
   timeoutMs?: null | MappingValue;
 }
 
-/** The run waits to be told something. */
-export interface WaitingForInput {
-  instanceId: string;
-  message: string;
-  /** Name it as a message's `inReplyTo` to answer this and no other. */
-  requestId: string;
-  /**
-   * The JSON Schema of the answer, where the run asks for a structured
-   * one: send it as the message's `payload`.
-   */
-  responseSchema?: any;
-  toolName?: string | null;
-}
-
 /** Configuration for a While step. */
 export interface WhileConfig {
   /**
@@ -7879,13 +7392,6 @@ export interface WorkflowDto {
    * A declaration only; `{}` when the version declares none.
    */
   stateSchema?: any;
-  /**
-   * Whether this version can hold a conversation, i.e. whether it contains a
-   * step that waits for a reply. See `graph_supports_chat`. Consumers use it
-   * to decide whether to offer chat at all, rather than opening a surface
-   * that accepts messages nothing will ever read.
-   */
-  supportsChat?: boolean;
   tags?: string[];
   /** Whether this version is compiled with step-event tracking instrumentation */
   trackEvents?: boolean;
@@ -8222,12 +7728,23 @@ export interface WorkflowRuntimeActionPageInfo {
 export interface WorkflowState {
   description?: string | null;
   name?: string | null;
+  /**
+   * Number of active records (non-removed labels) for this workflow, when runtime is available.
+   * @format int64
+   * @min 0
+   */
+  recordCount?: number | null;
   slug?: string | null;
   /**
    * The newest version's state schema: each field's type, label and
    * description, with nested `properties` and array `items`.
    */
   stateSchema: object;
+  /**
+   * Most recent record state update (or creation) timestamp, when runtime is available.
+   * @format date-time
+   */
+  updatedAt?: string | null;
   workflowId: string;
 }
 
@@ -9830,7 +9347,7 @@ export class Api<
         cut?: string;
         /**
          * Display status bucket filter when `view=summary`:
-         * `all` (default), `failed`, `suspended`, `running`, `completed`, `cancelled`.
+         * `all` (default), `failed`, `turned_away`, `suspended`, `running`, `completed`, `cancelled`.
          */
         show?: string;
         /** Time range preset (`today`, `yesterday`, `7d`, `custom`; defaults to `today` when `view=summary`). */
@@ -10987,6 +10504,23 @@ export class Api<
      * No description
      *
      * @tags people-controller
+     * @name RenewInvitation
+     * @request POST:/api/runtime/people/invitations/{id}/renew
+     * @secure
+     */
+    renewInvitation: (id: string, params: RequestParams = {}) =>
+      this.request<Invitation, PlainErrorResponse>({
+        path: `/api/runtime/people/invitations/${id}/renew`,
+        method: "POST",
+        secure: true,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags people-controller
      * @name LeaveWorkspace
      * @request POST:/api/runtime/people/leave
      * @secure
@@ -11138,7 +10672,7 @@ export class Api<
      *
      * @tags executions-controller
      * @name SearchHandler
-     * @summary Search across spaces, workflows, and runs for global search (`GET /api/runtime/search?q=`).
+     * @summary Search across spaces, workflows, connections, and runs for global search (`GET /api/runtime/search?q=`).
      * @request GET:/api/runtime/search
      */
     searchHandler: (
@@ -12038,219 +11572,6 @@ export class Api<
     ) =>
       this.request<any, any>({
         path: `/api/runtime/workflows/${id}/clone`,
-        method: "POST",
-        body: data,
-        type: "application/json",
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * @description Each with its title, what its client keeps about it, whether a run carries it, and the last thing said in it, shortened. A page says where the next begins (`next`): ask again with it as `cursor`.
-     *
-     * @tags Conversations
-     * @name ListConversations
-     * @summary A workflow's conversations, most recently active first.
-     * @request GET:/api/runtime/workflows/{id}/conversations
-     */
-    listConversations: (
-      id: string,
-      query?: {
-        /** Only keys that begin with this */
-        prefix?: string;
-        /** A page's `next` */
-        cursor?: string;
-        /**
-         * At most this many, up to 200 (50 unless given)
-         * @format int32
-         * @min 0
-         */
-        limit?: number;
-      },
-      params: RequestParams = {},
-    ) =>
-      this.request<ApiResponseConversationList, void>({
-        path: `/api/runtime/workflows/${id}/conversations`,
-        method: "GET",
-        query: query,
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * No description
-     *
-     * @tags Conversations
-     * @name GetConversation
-     * @summary A conversation as it stands: its active run, what that run waits for, and how many messages wait their turn.
-     * @request GET:/api/runtime/workflows/{id}/conversations/{key}
-     */
-    getConversation: (id: string, key: string, params: RequestParams = {}) =>
-      this.request<ApiResponseConversationState, void>({
-        path: `/api/runtime/workflows/${id}/conversations/${key}`,
-        method: "GET",
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * @description The key is the client's: the same key always reaches the same conversation. `replyWorkflowId` sets the workflow started with each reply and each "waiting for input"; `null` removes it; left out, it is kept.
-     *
-     * @tags Conversations
-     * @name OpenConversation
-     * @summary Open the conversation a key names with a workflow, or find it.
-     * @request PUT:/api/runtime/workflows/{id}/conversations/{key}
-     */
-    openConversation: (
-      id: string,
-      key: string,
-      data: OpenConversation,
-      params: RequestParams = {},
-    ) =>
-      this.request<ApiResponseConversationState, void>({
-        path: `/api/runtime/workflows/${id}/conversations/${key}`,
-        method: "PUT",
-        body: data,
-        type: "application/json",
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * No description
-     *
-     * @tags Conversations
-     * @name DeleteConversation
-     * @summary Delete a conversation and what was said in it.
-     * @request DELETE:/api/runtime/workflows/{id}/conversations/{key}
-     */
-    deleteConversation: (id: string, key: string, params: RequestParams = {}) =>
-      this.request<void, void>({
-        path: `/api/runtime/workflows/${id}/conversations/${key}`,
-        method: "DELETE",
-        ...params,
-      }),
-
-    /**
-     * @description Events are numbered (`seq`) and kept: read on with `after`. **As a stream.** With `Accept: text/event-stream` this is server-sent events, each `id: <seq>`, `event: <kind>`, `data: <the event>`. It sends what is kept after `after` (or `Last-Event-ID`), then `caught_up`, then each event as it is said: nothing is polled for. `caught_up` is not kept and has no id. The stream tells the client when to connect again (`retry`), sends a comment while nothing is said so that no proxy closes it, and ends after ten minutes: connect again with `Last-Event-ID` and nothing is missed. A browser's `EventSource` cannot send an `Authorization` header; read it with `fetch`. A tenant holds a bounded number of streams open (`429 CONVERSATION_STREAMS_FULL` past it). **Replies as they are written.** A stream that asks for every kind, or names `reply_delta`, is sent the pieces of a reply as the run writes them (`reply_delta`: `replyId`, `offset`, `text`). They are not kept and have no id; the `reply` with the same `replyId` carries the whole of it. **Reading back.** `order=desc` reads from the newest, and `before=<seq>` reads on from there, newest first: how a UI shows the last screen and loads more as its user scrolls up. `kinds` names the kinds wanted, separated by commas (`message,reply` for what was said and none of a run's working); it holds for a stream too. **As one request.** Without that header, `wait` holds the request that many seconds (25 at most) for an event when there is none: answered at once if there is something, when there is, or empty when the time is up. For a client that makes one request at a time.
-     *
-     * @tags Conversations
-     * @name ConversationEvents
-     * @summary What a conversation has for its user: replies, that it waits for input, what its run is doing, and when a run starts and ends.
-     * @request GET:/api/runtime/workflows/{id}/conversations/{key}/events
-     */
-    conversationEvents: (
-      id: string,
-      key: string,
-      query?: {
-        /**
-         * Read on from this event
-         * @format int64
-         */
-        after?: number;
-        /**
-         * At most this many, up to 500
-         * @format int32
-         * @min 0
-         */
-        limit?: number;
-        /**
-         * Without a stream: wait this many seconds for an event, up to 25
-         * @format int32
-         * @min 0
-         */
-        wait?: number;
-        /**
-         * Read back: the events before this one, newest first
-         * @format int64
-         */
-        before?: number;
-        /** `desc` for newest first */
-        order?: string;
-        /** Only these kinds, separated by commas */
-        kinds?: string;
-      },
-      params: RequestParams = {},
-    ) =>
-      this.request<ApiResponseVecConversationEvent, void>({
-        path: `/api/runtime/workflows/${id}/conversations/${key}/events`,
-        method: "GET",
-        query: query,
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * @description With no active run the message starts one. If the run waits for input the message answers it. If the run is busy the message waits its turn; a conversation holds a bounded number of them and refuses one past it with `429 CONVERSATION_QUEUE_FULL`. The same `id` again is the same message: nothing is done twice, and `duplicate` says so. With `wait`, the answer waits that many seconds for the message's turn to be over (the run waits to be told something, or ended, or the message failed) and carries the turn's events in `turn`, with `settled` false if the time ran out first. One request is then a whole exchange.
-     *
-     * @tags Conversations
-     * @name SendMessage
-     * @summary Send a message into a conversation, at any time.
-     * @request POST:/api/runtime/workflows/{id}/conversations/{key}/messages
-     */
-    sendMessage: (
-      id: string,
-      key: string,
-      data: Message,
-      query?: {
-        /**
-         * Wait this many seconds for the message's turn, up to 120
-         * @format int32
-         * @min 0
-         */
-        wait?: number;
-      },
-      params: RequestParams = {},
-    ) =>
-      this.request<ApiResponseSent, void>({
-        path: `/api/runtime/workflows/${id}/conversations/${key}/messages`,
-        method: "POST",
-        query: query,
-        body: data,
-        type: "application/json",
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * @description As stopping a run does: it ends when it has, and the conversation says so then (`run_ended`, with `status: stopped`). With no run, nothing is stopped and that is not an error.
-     *
-     * @tags Conversations
-     * @name StopConversation
-     * @summary Stop the run that carries a conversation.
-     * @request POST:/api/runtime/workflows/{id}/conversations/{key}/stop
-     */
-    stopConversation: (
-      id: string,
-      key: string,
-      data: StopConversation,
-      params: RequestParams = {},
-    ) =>
-      this.request<ApiResponseStopped, void>({
-        path: `/api/runtime/workflows/${id}/conversations/${key}/stop`,
-        method: "POST",
-        body: data,
-        type: "application/json",
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * @description The token acts as the caller who makes it, held to reading and sending in this conversation and nothing else, until it expires (`ttlSeconds`, an hour unless given, a day at most). Every message sent with it is from `sender`, which the page cannot change. It is handed over once; present it as `Authorization: Bearer <token>` to this conversation's state, messages, events (a stream too) and stop. A token makes no tokens.
-     *
-     * @tags Conversations
-     * @name IssueConversationToken
-     * @summary Make a credential for one conversation, for a page that talks to the workflow for its end user.
-     * @request POST:/api/runtime/workflows/{id}/conversations/{key}/token
-     */
-    issueConversationToken: (
-      id: string,
-      key: string,
-      data: IssueToken,
-      params: RequestParams = {},
-    ) =>
-      this.request<ApiResponseIssuedToken, void>({
-        path: `/api/runtime/workflows/${id}/conversations/${key}/token`,
         method: "POST",
         body: data,
         type: "application/json",
