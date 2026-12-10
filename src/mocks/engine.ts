@@ -2472,7 +2472,6 @@ export class Engine {
 			memoryMb: w.memoryMb ?? 256,
 			path: w.path ?? '/',
 			slug: null,
-			supportsChat: w.steps.some((s) => s.type === 'WaitForSignal'),
 			trackEvents: w.trackEvents ?? true,
 			notes: livePlan?.notes ?? [],
 			spaceId: w.spaceId,
