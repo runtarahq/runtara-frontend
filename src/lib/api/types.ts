@@ -1294,7 +1294,6 @@ export interface WorkflowDetail {
 	memoryMb?: number;
 	path?: string;
 	slug?: string | null;
-	supportsChat?: boolean;
 	trackEvents?: boolean;
 	notes?: WorkflowNote[];
 	spaceId?: Id;
