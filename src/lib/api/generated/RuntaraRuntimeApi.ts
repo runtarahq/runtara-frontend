@@ -10,23 +10,6 @@
  * ---------------------------------------------------------------
  */
 
-/** When a WaitForInstances step settles. */
-export type WaitForInstancesMode = "all" | "any";
-
-/**
- * Data types for variables.
- * Matches the operator field types for consistency.
- */
-export type VariableType =
-  | "string"
-  | "number"
-  | "integer"
-  | "boolean"
-  | "array"
-  | "object"
-  | "file"
-  | "connection";
-
 /**
  * Type hints for reference values.
  * Used to interpret data from unknown sources (e.g., HTTP responses).
@@ -78,33 +61,6 @@ export type TerminationType =
   | "execution_timeout"
   | "system_error"
   | "label_refused";
-
-/**
- * Match type for switch cases.
- *
- * The comparison (`GT`, `GTE`, `LT`, `LTE`, `EQ`, `NE`), string, array and
- * emptiness operators of [`ConditionOperator`], plus the Switch-only `BETWEEN`
- * and `RANGE`. The logical operators (`AND`, `OR`, `NOT`), `LENGTH` and the
- * search operators (`MATCH`, `SIMILARITY_GTE`, the distance operators) are not
- * match types: a case compares the switch value with its `match`.
- */
-export type SwitchMatchType =
-  | "GT"
-  | "GTE"
-  | "LT"
-  | "LTE"
-  | "EQ"
-  | "NE"
-  | "STARTS_WITH"
-  | "ENDS_WITH"
-  | "CONTAINS"
-  | "IN"
-  | "NOT_IN"
-  | "IS_DEFINED"
-  | "IS_EMPTY"
-  | "IS_NOT_EMPTY"
-  | "BETWEEN"
-  | "RANGE";
 
 /** Why a `suspended` execution is not running. */
 export type SuspensionReason =
@@ -172,25 +128,6 @@ export type MemoryTier = "S" | "M" | "L" | "XL";
 
 export type MemberRole = "owner" | "admin" | "member" | "viewer";
 
-/** Log level for Log steps */
-export type LogLevel = "debug" | "info" | "warn" | "error";
-
-/**
- * What a start does when its run label is held by another run of the same
- * workflow, which it is from that run's start until it ends.
- */
-export type LabelConcurrency = "allow" | "queue" | "refuse" | "once";
-
-/** Severity of a validation issue */
-export type IssueSeverity = "error" | "warning";
-
-/** Category of validation issue */
-export type IssueCategory =
-  | "missing_step"
-  | "unknown_field_path"
-  | "invalid_reference_path"
-  | "missing_connection";
-
 export type InstanceCommandEffect =
   | "requested"
   | "applied"
@@ -246,18 +183,6 @@ export type ExecutionPhase =
   | "suspended"
   | "paused"
   | "waiting_for_label";
-
-/** Error severity for logging and alerting. */
-export type ErrorSeverity = "info" | "warning" | "error" | "critical";
-
-/**
- * Error category for retry behavior.
- *
- * Orthogonal to `ErrorSeverity`:
- * - `category`: `transient` (retryable) vs `permanent` (don't retry)
- * - `severity`: `error` for technical, `warning` for expected business outcomes
- */
-export type ErrorCategory = "transient" | "permanent";
 
 export type ControlKind =
   | "text"
@@ -344,9 +269,6 @@ export type ConditionOperator =
   | "MATCH"
   | "COSINE_DISTANCE_LTE"
   | "L2_DISTANCE_LTE";
-
-/** Strategy for compacting conversation memory. */
-export type CompactionStrategy = "summarize" | "slidingWindow";
 
 /** Behavior on per-row validation failure for bulk-create. */
 export type BulkValidationMode = "stop" | "skip";
@@ -450,76 +372,6 @@ export interface AgentInfo {
   supportsConnections: boolean;
 }
 
-/** Executes an agent capability */
-export interface AgentStep {
-  /** Agent name (e.g., "utils", "transform", "http", "mcp") */
-  agentId: string;
-  /** When true, execution pauses before this step in debug mode */
-  breakpoint?: boolean | null;
-  /** Capability name (e.g., "http-request", "group-by", "http-request") */
-  capabilityId: string;
-  /**
-   * Connection ID for agents requiring authentication.
-   *
-   * A same-tenant literal id, pinned at author time (back-compat). Ignored
-   * when `connection_ref` is set — the ref then supplies the id at runtime.
-   */
-  connectionId?: string | null;
-  /**
-   * Resolvable connection binding, evaluated against the execution source at
-   * runtime to ONE concrete connection id.
-   *
-   * This is how a step binds to a caller-supplied connection (a `connection`
-   * input, `{"valueType": "reference", "value": "data.crm"}`), rotates
-   * connections (point the ref at a different value), or selects one
-   * dynamically per record (`data.chosenConnectionId`). When set, it takes
-   * precedence over the `connection_id` literal; the resolved value is an
-   * opaque per-tenant connection id (never a secret — the host resolves
-   * credentials by id at outbound-call time).
-   */
-  connectionRef?: null | MappingValue;
-  /**
-   * Disable durability for this step when `Some(false)`. Skips checkpoint
-   * read/write around the capability call. Ignored when the enclosing
-   * workflow is already non-durable. Defaults to the workflow setting.
-   * A step whose capability suspends must stay durable (E028).
-   */
-  durable?: boolean | null;
-  /** Unique step identifier */
-  id: string;
-  /** Maps data to agent capability inputs */
-  inputMapping?: null | HashMap;
-  /**
-   * Maximum retry attempts (default: 3). Rate-limited failures (an HTTP 429
-   * or a `*_RATE_LIMITED` code) retry within the workflow's
-   * `rateLimitBudgetMs` and may exceed this count; `0` disables all
-   * retries, rate-limited ones included.
-   * @format int32
-   * @min 0
-   */
-  maxRetries?: number | null;
-  /** Human-readable step name */
-  name?: string | null;
-  /**
-   * Base delay between retries in milliseconds (default: 1000)
-   * @format int64
-   * @min 0
-   */
-  retryDelayMs?: number | null;
-  /**
-   * Cooperative guest deadline in milliseconds, including preparation,
-   * retries and durable suspension. Zero prevents invocation; absence leaves
-   * this step without its own deadline. Enclosing deadlines still apply.
-   * Cleanup can extend beyond the budget; uncooperative code may require
-   * emergency whole-workflow abort. External effects are not rolled back.
-   * A step whose capability suspends must set it above zero (E029): it is
-   * the step's hard deadline, parked time included.
-   * @format int64
-   * @min 0
-   */
-  timeoutMs?: number | null;
-}
-
 /**
  * Simplified agent info without capabilities (for list endpoint).
  *
@@ -606,205 +458,6 @@ export interface AggregateSpec {
    * @format double
    */
   percentile?: number | null;
-}
-
-/** Configuration for the AI Agent step. */
-export interface AiAgentConfig {
-  /**
-   * Maximum number of tool-call iterations before stopping (default: 10)
-   * @format int32
-   * @min 0
-   */
-  maxIterations?: number | null;
-  /**
-   * Maximum retry attempts for the LLM call (default: 0 — no retries).
-   *
-   * Retries are opt-in for AiAgent (unlike Agent steps' default of 3)
-   * because every retry re-bills the model call. Applies to every LLM
-   * call: the single-shot call and each turn of a tool loop, where a
-   * failed turn is retried in place before routing to onError.
-   * @format int32
-   * @min 0
-   */
-  maxRetries?: number | null;
-  /** Maximum tokens per LLM call, resolved when the step starts. */
-  maxTokens?: null | MappingValue;
-  /**
-   * Conversation memory configuration.
-   * Requires a "memory" labeled edge pointing to a memory provider Agent step.
-   */
-  memory?: null | AiAgentMemory;
-  /** LLM model identifier, resolved when the step starts (e.g., "gpt-4o"). */
-  model?: null | MappingValue;
-  /**
-   * Output schema for structured responses (DSL flat-map format).
-   *
-   * When set, the LLM is instructed to return JSON matching this schema
-   * via the provider's structured output feature (e.g., OpenAI `response_format`,
-   * Bedrock `outputConfig`).
-   *
-   * Uses the same `SchemaField` format as workflow `inputSchema`/`outputSchema`.
-   *
-   * Example:
-   * ```json
-   * {
-   *   "sentiment": { "type": "string", "required": true, "enum": ["positive", "negative", "neutral"] },
-   *   "confidence": { "type": "number", "required": true },
-   *   "reasoning": { "type": "string", "required": false }
-   * }
-   * ```
-   *
-   * The step output `response` will be a parsed JSON object instead of a string.
-   */
-  outputSchema?: Partial<Record<string, SchemaField>> | null;
-  /**
-   * Base delay between retries in milliseconds (default: 1000).
-   * @format int64
-   * @min 0
-   */
-  retryDelayMs?: number | null;
-  /** System prompt / instructions for the LLM */
-  systemPrompt: MappingValue;
-  /** Temperature for LLM sampling, resolved when the step starts (default: 0.7). */
-  temperature?: null | MappingValue;
-  /**
-   * Maximum duration of a single LLM "brain" turn, per attempt, in
-   * milliseconds (default: 180000).
-   *
-   * A turn is one iteration of the tool loop (or the single-shot
-   * completion), NOT a graph step — hence its own field alongside
-   * `maxIterations` (which bounds the *number* of turns). Enforced at the
-   * outbound-HTTP layer: the emitter injects it into the LLM invoke and the
-   * server proxy honors it, so it bounds the model call rather than
-   * preempting in-guest compute. Agent tools use their own cooperative
-   * per-step `timeoutMs` budget. A capability's documented transport timeout
-   * input remains separate from that guest deadline.
-   * @format int64
-   * @min 0
-   */
-  turnTimeoutMs?: number | null;
-  /** User message / request to process */
-  userPrompt: MappingValue;
-}
-
-/**
- * Conversation memory configuration for the AI Agent step.
- *
- * Memory allows conversation history to persist across:
- * - Multiple iterations within one execution
- * - Multiple AI Agent steps in the same execution (shared by conversation_id)
- * - Multiple executions (cross-execution memory via an external conversation key)
- *
- * The actual storage is delegated to a memory provider agent connected via
- * a "memory" labeled edge. The provider must implement `load_memory` and
- * `save_memory` capabilities.
- */
-export interface AiAgentMemory {
-  /**
-   * Compaction configuration — controls how old messages are handled
-   * when the conversation grows beyond a threshold.
-   */
-  compaction?: null | CompactionConfig;
-  /**
-   * Identifier for the conversation thread.
-   * Can be a reference (e.g., `data.sessionId`) or an immediate value.
-   * All AI Agent steps sharing the same conversation_id share memory.
-   */
-  conversationId: MappingValue;
-}
-
-/**
- * LLM-driven agent that selects and calls tools in a loop.
- *
- * The AI Agent step uses an LLM to autonomously decide which tools to call.
- * Tools are defined as labeled edges in the execution plan, each pointing to
- * a concrete step (Agent, EmbedWorkflow, WaitForSignal). The LLM picks which
- * tool/branch to execute, collects the result, and loops until it produces a
- * final text response or reaches max_iterations.
- *
- * Each tool is shown to the LLM as the edge label (its name), the target
- * step's `name` (its description; else the capability's or child
- * workflow's), and the JSON Schema of its arguments: the target Agent
- * capability's inputs, or the target EmbedWorkflow's child input schema. A
- * `connection` input and what the host fills (`_connection`, `timeout_ms`
- * when the step sets a timeout) are not shown. The LLM's arguments become
- * that input. A WaitForSignal tool takes no arguments.
- *
- * A tool step's `inputMapping` holds fixed arguments: evaluated when the
- * tool is called and merged over the LLM's (objects deeply, the mapped value
- * winning), and an input mapped as a whole is not shown to the LLM (W094
- * names them). A tool's required inputs need no mapping, except a
- * connection, which the LLM cannot give.
- *
- * Without tool edges, it acts as a simple LLM completion step.
- *
- * # Reserved edge labels
- *
- * Some outgoing edge labels carry special meaning to the AI Agent step and
- * are NOT exposed as tools to the LLM:
- *
- * - `next` — the default continuation edge taken after the LLM finishes.
- * - `memory` — points to a memory-provider Agent step. The codegen emits
- *   `load_memory` / `save_memory` calls against that target's `agent_id`,
- *   so the Agent step's own `capability_id` is effectively ignored for
- *   this edge.
- * - `mcp.<toolset>` — points to an Agent step with `agent_id == "mcp"`
- *   carrying an `McpConnection`. The codegen emits two synthetic tools
- *   per such edge — `<toolset>_search` and `<toolset>_invoke` — that the
- *   LLM uses to dynamically discover and call tools on an external MCP
- *   server. Each `<toolset>` suffix must be unique within one AI Agent.
- *
- * Example:
- * ```json
- * {
- *   "stepType": "AiAgent",
- *   "id": "assistant",
- *   "name": "Inventory Assistant",
- *   "connectionId": "conn-openai",
- *   "config": {
- *     "systemPrompt": { "valueType": "immediate", "value": "You are an inventory manager" },
- *     "userPrompt": { "valueType": "reference", "value": "data.userRequest" },
- *     "model": { "valueType": "immediate", "value": "gpt-4o" },
- *     "maxIterations": 10,
- *     "temperature": { "valueType": "immediate", "value": 0.7 }
- *   }
- * }
- * ```
- */
-export interface AiAgentStep {
-  /** When true, execution pauses before this step in debug mode */
-  breakpoint?: boolean | null;
-  /** AI Agent configuration */
-  config?: null | AiAgentConfig;
-  /**
-   * Connection ID for the LLM provider (e.g., OpenAI, Bedrock).
-   *
-   * A same-tenant literal id, pinned at author time (back-compat). Ignored
-   * when `connection_ref` is set — the ref then supplies the id at runtime.
-   */
-  connectionId?: string | null;
-  /**
-   * Resolvable connection binding, evaluated against the execution source at
-   * runtime to ONE concrete connection id (see `AgentStep::connection_ref`).
-   *
-   * Lets an AI step bind to a caller-supplied `connection` input, rotate LLM
-   * provider connections, or select one dynamically. When set, it takes
-   * precedence over the `connection_id` literal.
-   */
-  connectionRef?: null | MappingValue;
-  /**
-   * Disable durability for this step when `Some(false)`. Skips the
-   * checkpoints of the tool loop (the latest turn — LLM response plus
-   * dispatched tool results — so a crash never re-runs finished turns,
-   * and the finished step's result, so a replay runs no turn, memory call
-   * or summary again) and the invoke checkpoint on the single-shot path.
-   * Ignored when the enclosing workflow is already non-durable.
-   */
-  durable?: boolean | null;
-  /** Unique step identifier */
-  id: string;
-  /** Human-readable step name */
-  name?: string | null;
 }
 
 export interface AiToolState {
@@ -2201,13 +1854,6 @@ export interface CheckpointMetadataDto {
   stepId?: string | null;
 }
 
-/**
- * Child workflow version specification: `"latest"`, `"current"`, or a
- * version number. The keywords are case-insensitive and a numeric string
- * (`"3"`) is the version number, so every spelling resolves the same way.
- */
-export type ChildVersion = string | number;
-
 export interface CloneWorkflowRequest {
   name: string;
 }
@@ -2298,22 +1944,6 @@ export type ColumnType =
       indexMethod?: null | VectorIndexMethod;
       type: "vector";
     };
-
-/** Controls how conversation memory is compacted when it grows too large. */
-export interface CompactionConfig {
-  /**
-   * Maximum number of messages before compaction triggers.
-   * Default: 50
-   * @format int32
-   * @min 0
-   */
-  maxMessages?: number | null;
-  /**
-   * Strategy for compacting old messages.
-   * Default: SlidingWindow
-   */
-  strategy?: null | CompactionStrategy;
-}
 
 /**
  * Response body for the compilation-progress endpoint. Mirrors the Redis
@@ -2457,25 +2087,6 @@ export interface ConditionOperation {
   arguments: ConditionArgument[];
   /** The operator (AND, OR, GT, EQ, STARTS_WITH, etc.) */
   op: ConditionOperator;
-}
-
-/**
- * Evaluates a condition and branches execution.
- *
- * Runtime stores the evaluated boolean as `steps.<id>.outputs.result` for
- * inspection and later mappings. Branch routing still uses executionPlan edges
- * labeled `"true"` and `"false"`; do not route Conditional branches with
- * edge-level conditions.
- */
-export interface ConditionalStep {
-  /** When true, execution pauses before this step in debug mode */
-  breakpoint?: boolean | null;
-  /** The condition expression to evaluate */
-  condition: ConditionExpression;
-  /** Unique step identifier */
-  id: string;
-  /** Human-readable step name */
-  name?: string | null;
 }
 
 /** DTO for returning auth type metadata to the frontend */
@@ -2984,74 +2595,6 @@ export interface CreateWorkflowRequest {
   trackEvents?: boolean | null;
 }
 
-/** Request body for CSV export */
-export interface CsvExportRequest {
-  /** Columns to include in export (default: all schema columns) */
-  columns?: string[] | null;
-  /** Filter condition (reuses existing Condition type) */
-  condition?: null | Condition;
-  /** Include system columns (id, created_at, updated_at). Default: true */
-  includeSystemColumns?: boolean;
-  /** Sort fields */
-  sortBy?: string[] | null;
-  /** Sort order for each field ("asc" or "desc") */
-  sortOrder?: string[] | null;
-}
-
-/** JSON request body for CSV import (base64-encoded CSV with mapping) */
-export interface CsvImportJsonRequest {
-  /** Column mapping: CSV header → schema column name */
-  columnMapping: Partial<Record<string, string>>;
-  /** Conflict columns for upsert mode */
-  conflictColumns?: string[] | null;
-  /** Base64-encoded CSV data */
-  data: string;
-  /** Import mode: "create" or "upsert" */
-  mode?: string;
-  /** Error handling: "abort" (reject all on any error) or "skip" (import valid rows, skip invalid) */
-  onError?: string;
-}
-
-/** Successful import response */
-export interface CsvImportResponse {
-  /** @format int64 */
-  affectedRows: number;
-  message: string;
-  mode: string;
-  /**
-   * Number of rows skipped due to validation errors (only present in "skip" mode)
-   * @format int64
-   */
-  skippedRows?: number | null;
-  success: boolean;
-  /** Validation errors for skipped rows (only present in "skip" mode) */
-  validationErrors?: CsvValidationError[] | null;
-}
-
-/** Validation failure response (HTTP 400) */
-export interface CsvImportValidationErrorResponse {
-  error: string;
-  success: boolean;
-  validationErrors: CsvValidationError[];
-}
-
-/** JSON request body for import preview (base64-encoded CSV) */
-export interface CsvPreviewJsonRequest {
-  /** Base64-encoded CSV data */
-  data: string;
-}
-
-/** Per-row validation error */
-export interface CsvValidationError {
-  column: string;
-  error: string;
-  /**
-   * 1-indexed row number (excluding header)
-   * @min 0
-   */
-  row: number;
-}
-
 export type DecisionAnswerDto =
   | {
       default: any;
@@ -3156,53 +2699,6 @@ export interface DecisionQuestionsResponseDto {
 export interface DecisionsResponseDto {
   counts: InboxCountsDto;
   items: DecisionDto[];
-}
-
-/**
- * Delay step - pause workflow execution for a specified duration.
- *
- * This is a **durable** delay: the run parks with its wake time stored, so
- * it holds no runner while it waits and a crash or restart resumes it at the
- * same deadline rather than restarting the delay. It therefore requires a
- * durable workflow and step (E145).
- *
- * Example:
- * ```json
- * {
- *   "stepType": "Delay",
- *   "id": "wait-for-cooldown",
- *   "name": "Wait 5 seconds",
- *   "durationMs": { "valueType": "immediate", "value": 5000 }
- * }
- * ```
- *
- * Duration can also be dynamic:
- * ```json
- * {
- *   "stepType": "Delay",
- *   "id": "dynamic-wait",
- *   "durationMs": { "valueType": "reference", "value": "data.waitTimeMs" }
- * }
- * ```
- */
-export interface DelayStep {
-  /** When true, execution pauses before this step in debug mode */
-  breakpoint?: boolean | null;
-  /**
-   * A Delay parks the run (a durable sleep) instead of holding a runner,
-   * so it requires durability: `Some(false)` here, or a non-durable
-   * workflow or enclosing body, is rejected at save (E145).
-   */
-  durable?: boolean | null;
-  /**
-   * Duration to delay in milliseconds.
-   * Can be an immediate value or a reference to data/variables.
-   */
-  durationMs: MappingValue;
-  /** Unique step identifier */
-  id: string;
-  /** Human-readable step name */
-  name?: string | null;
 }
 
 /** Response for delete operation */
@@ -3364,50 +2860,6 @@ export interface DynamicAssignee {
   kind: AssigneeKind;
 }
 
-/** Executes a nested child workflow */
-export interface EmbedWorkflowStep {
-  /** When true, execution pauses before this step in debug mode */
-  breakpoint?: boolean | null;
-  /** Version of child workflow ("latest" or specific version number) */
-  childVersion: ChildVersion;
-  /** ID of the child workflow to execute */
-  childWorkflowId: string;
-  /**
-   * Disable durability for this step when `Some(false)`. Skips checkpoint
-   * on the child workflow's final result at this call site. The child
-   * workflow's internal steps still run according to the enclosing
-   * workflow setting (step-level flag does not leak into the child).
-   */
-  durable?: boolean | null;
-  /** Unique step identifier */
-  id: string;
-  /** Maps parent data to child workflow inputs */
-  inputMapping?: null | HashMap;
-  /**
-   * Maximum retry attempts (default: 3)
-   * @format int32
-   * @min 0
-   */
-  maxRetries?: number | null;
-  /** Human-readable step name */
-  name?: string | null;
-  /**
-   * Base delay between retries in milliseconds (default: 1000)
-   * @format int64
-   * @min 0
-   */
-  retryDelayMs?: number | null;
-  /**
-   * Cooperative guest deadline for the inline child, in milliseconds,
-   * including retries and durable suspension. Zero prevents child execution;
-   * absence leaves only enclosing deadlines. Cleanup can extend beyond the
-   * budget, and uncooperative code may require whole-workflow abort.
-   * @format int64
-   * @min 0
-   */
-  timeoutMs?: number | null;
-}
-
 /** Named option with optional effect description for an enum/boolean schema field. */
 export interface EnumOption {
   /** Optional description / side-effect hint shown beneath the label. */
@@ -3424,68 +2876,6 @@ export interface ErrorResponse {
   error: string;
   message?: string | null;
   success: boolean;
-}
-
-/**
- * Emit a structured error and terminate the workflow.
- *
- * The Error step allows workflows to explicitly emit categorized errors
- * with structured metadata. This is the primary mechanism for business
- * logic errors that should be distinguishable from technical errors.
- *
- * `message` is a verbatim string — no interpolation is performed. Put
- * dynamic values in `context`, which is a regular input mapping:
- *
- * Example:
- * ```json
- * {
- *   "stepType": "Error",
- *   "id": "credit_limit_error",
- *   "category": "permanent",
- *   "code": "CREDIT_LIMIT_EXCEEDED",
- *   "message": "Order total exceeds credit limit",
- *   "context": {
- *     "total": { "valueType": "reference", "value": "data.total" },
- *     "limit": { "valueType": "reference", "value": "data.limit" }
- *   }
- * }
- * ```
- */
-export interface ErrorStep {
-  /** When true, execution pauses before this step in debug mode */
-  breakpoint?: boolean | null;
-  /**
-   * Error category determines retry behavior:
-   * - "transient": Retry is likely to succeed (network, timeout, rate limit)
-   * - "permanent": Don't retry (validation, not found, authorization, business rules)
-   *
-   * Use `code` and `severity` to distinguish technical vs business errors.
-   */
-  category?: ErrorCategory;
-  /** Machine-readable error code (e.g., "CREDIT_LIMIT_EXCEEDED", "INVALID_ACCOUNT") */
-  code: string;
-  /**
-   * Additional context data to include with the error.
-   * Keys are field names, values specify how to obtain the data.
-   */
-  context?: null | HashMap;
-  /** Unique step identifier */
-  id: string;
-  /**
-   * Human-readable error message (static string).
-   * For dynamic data, use the `context` field with mappings.
-   */
-  message: string;
-  /** Human-readable step name */
-  name?: string | null;
-  /**
-   * Error severity for logging/alerting:
-   * - "info": Informational (expected errors)
-   * - "warning": Warning (degraded but functional)
-   * - "error": Error (operation failed) - default
-   * - "critical": Critical (system-level failure)
-   */
-  severity?: null | ErrorSeverity;
 }
 
 /**
@@ -3540,223 +2930,6 @@ export interface ExecuteWorkflowRequest {
 export interface ExecuteWorkflowResponse {
   instanceId: string;
   status: string;
-}
-
-/** The execution graph containing all steps and control flow */
-export interface ExecutionGraph {
-  /**
-   * Start each run with its run label's latest state: the state the
-   * label's latest run left, copied when the run is admitted, or, for a
-   * run waiting for its label (`labelConcurrency: queue`), when it is
-   * let in. With `queue`, each run of a label carries its predecessor's
-   * state on. Only the workflow's own graph is read (W084).
-   */
-  carryStateForward?: boolean | null;
-  /** Detailed description of what the workflow does */
-  description?: string | null;
-  /**
-   * Durability of this graph's steps. `None` inherits: the workflow's own
-   * graph defaults to durable, and a nested graph (Split/While body, onWait)
-   * takes its parent's setting. An explicit value wins for this graph and
-   * everything nested in it, so a body can opt out with `false` inside a
-   * durable workflow (or opt in under a non-durable one). An embedded
-   * workflow follows its own definition, not the embedding run's.
-   * `parse_workflow` copies `Workflow.durable` here when this is `None`.
-   */
-  durable?: boolean | null;
-  /**
-   * UI edge positions for the visual workflow editor.
-   * This is opaque data managed by the UI - the runtime does not interpret this field.
-   * Typically contains an array of edge objects connecting nodes.
-   * Not used in compilation or execution.
-   */
-  edges?: any;
-  /**
-   * ID of the entry point step (step with no incoming edges)
-   *
-   * A workflow that has not been authored yet carries no entry point, so an
-   * explicit `null` deserializes to an empty string. That lets a stepless
-   * graph parse and reach validation, which reports the real problem,
-   * instead of failing here with a type error. The field stays required so
-   * the published JSON Schema is unchanged.
-   */
-  entryPoint: string;
-  /** Ordered list of step transitions defining control flow */
-  executionPlan?: ExecutionPlanEdge[];
-  /**
-   * Maximum wall-clock time (in seconds) an execution of this workflow may
-   * run before the server stops it. Written by the workflow editor
-   * (validated 1-3600 in the UI) and enforced server-side when scheduling
-   * the execution — the compiler does not interpret this field. Only the
-   * workflow's own graph is read; a nested graph's value is ignored (W084).
-   * @format int32
-   * @min 0
-   */
-  executionTimeoutSeconds?: number | null;
-  /**
-   * Schema defining expected input data structure for this workflow.
-   * Keys are field names, values define the field type and constraints.
-   */
-  inputSchema?: Partial<Record<string, SchemaField>>;
-  /**
-   * Keep each run label's latest run past the retention that deletes
-   * finished runs: the label's current record, with its history up to it,
-   * stays until a newer run of the label takes its place. Only the
-   * workflow's own graph is read (W084).
-   */
-  keepLatestPerLabel?: boolean | null;
-  /**
-   * What happens when a run of this workflow starts with a run label that
-   * another of its runs holds. A run holds its label from its start until
-   * it ends, suspended time included. `None` is [`LabelConcurrency::Allow`].
-   * Only the workflow's own graph is read; a nested graph's value is
-   * ignored (W084). Read by the engine from the approved definition when
-   * it starts a run.
-   */
-  labelConcurrency?: null | LabelConcurrency;
-  /**
-   * Refuse a start of this workflow that carries no run label. Only the
-   * workflow's own graph is read (W084).
-   */
-  labelRequired?: boolean | null;
-  /** Human-readable name for the workflow */
-  name?: string | null;
-  /**
-   * UI node positions for the visual workflow editor.
-   * This is opaque data managed by the UI - the runtime does not interpret this field.
-   * Typically contains an array of node objects with position coordinates.
-   * Not used in compilation or execution.
-   */
-  nodes?: any;
-  /** Visual annotations for UI (not used in compilation) */
-  notes?: Note[] | null;
-  /**
-   * Schema defining output data structure for this workflow.
-   * Keys are field names, values define the field type and constraints.
-   */
-  outputSchema?: Partial<Record<string, SchemaField>>;
-  /**
-   * Maximum cumulative time (in milliseconds) that rate-limited retries may
-   * durable-sleep before giving up.  Applies to every step of this
-   * workflow, including those in Split/While bodies and onWait; set it on
-   * the workflow's own graph, as a nested graph's value is ignored (W084).
-   * An embedded workflow uses its own setting.
-   * Default: 60 000 (1 minute).  Set higher for workflows that make many
-   * calls through a slow rate limit (e.g. 3 600 000 for 1 hour).
-   * @format int64
-   * @min 0
-   */
-  rateLimitBudgetMs?: number;
-  /**
-   * Schema declaring the typed state a run of this workflow exposes.
-   * Keys are state field names, values define the field type, label and
-   * display format. State starts empty and is written by `SetState`
-   * steps, so `required`, `default` and `visibleWhen` have no effect here.
-   * Only the root graph's declaration is used.
-   */
-  stateSchema?: Partial<Record<string, SchemaField>>;
-  /** Map of step IDs to step definitions */
-  steps: Partial<Record<string, Step>>;
-  /**
-   * Variables available as `variables.<name>` during execution. Keys are
-   * variable names, values contain type and value.
-   *
-   * On the workflow's own graph these are defaults that a run's input
-   * `variables` can override. A nested graph (Split/While body, onWait)
-   * sees its parent's variables; its own declarations are added to them,
-   * replacing any with the same name, and the step's `config.variables`
-   * win over both.
-   *
-   * The runtime also binds `_`-prefixed variables of its own, such as
-   * `_instance_id` and, in a Split body, `_index` and `_item`
-   * ([`crate::PUBLIC_RUNTIME_VARIABLES`] lists the ones to read). Those
-   * names are reserved: declaring or overriding one is rejected (E137).
-   */
-  variables?: Partial<Record<string, Variable>>;
-}
-
-/**
- * An edge in the execution plan defining control flow between steps.
- *
- * # Edge Selection Semantics
- *
- * When multiple edges originate from the same step with the same label:
- *
- * 1. **Conditional edges** (with `condition`): Evaluated in priority order (highest first).
- *    The first condition that evaluates to true wins.
- *
- * 2. **Default edge** (without `condition`): At most one is allowed per (from_step, label) pair.
- *    Only taken if no conditional edge matches.
- *
- * 3. **Parallel edges** (without conditions OR labels): Multiple unlabeled, condition-less
- *    edges can exist - they execute in parallel (e.g., fan-out patterns).
- *
- * 4. **Conditional step exception**: Outgoing edges from a Conditional step must use
- *    `true`/`false` labels. The step's own `condition` chooses the branch; edge-level
- *    `condition` and `priority` fields are not evaluated for Conditional branches.
- *
- * # Validation Rules
- *
- * - Multiple conditional edges from the same step with the same label must have unique priorities
- * - At most one default (condition-less) edge per (from_step, label) pair
- * - Conditional step outgoing edges must be unconditioned `true`/`false` branches
- * - If no condition matches and no default exists, the workflow fails (for onError) or continues normally
- */
-export interface ExecutionPlanEdge {
-  /**
-   * Optional condition expression for conditional transitions.
-   *
-   * Uses the same format as `Conditional` step conditions, supporting
-   * operators like EQ, AND, OR, STARTS_WITH, CONTAINS, etc.
-   * Do not set this on outgoing edges from a `Conditional` step; use the
-   * `Conditional.condition` field plus `true`/`false` edge labels instead.
-   *
-   * Available context for conditions:
-   * - `data.*` - Input data
-   * - `steps.<stepId>.outputs.*` - Previous step outputs
-   * - `variables.*` - Workflow variables
-   * - `steps.__error.*` - Error details (for `onError` edges): code, message, category, severity, attributes
-   *   (alias: `steps.error.*`). The bare `__error.*` root also resolves for
-   *   back-compat, but `steps.__error.*` is canonical and typo-checked.
-   *
-   * Example for onError routing:
-   * ```json
-   * {
-   *   "condition": {
-   *     "type": "operation",
-   *     "op": "EQ",
-   *     "arguments": [
-   *       { "valueType": "reference", "value": "steps.__error.category" },
-   *       { "valueType": "immediate", "value": "transient" }
-   *     ]
-   *   }
-   * }
-   * ```
-   */
-  condition?: null | ConditionExpression;
-  /** Source step ID */
-  fromStep: string;
-  /**
-   * Edge label for control flow:
-   * - `"true"`/`"false"` for Conditional step branches
-   * - `"onError"` for error handling transition (step failed after retries)
-   * - `None` or empty for normal sequential flow (an empty label is read
-   *   as no label)
-   */
-  label?: string | null;
-  /**
-   * Priority for conditional edge selection (higher = checked first, default = 0).
-   *
-   * When multiple edges with conditions exist for the same (from_step, label) pair:
-   * - Edges are evaluated in descending priority order
-   * - The first condition that evaluates to true wins
-   * - Priorities must be unique among conditional edges from the same step/label
-   * - Edges without conditions (default fallback) are always checked last
-   * @format int32
-   */
-  priority?: number | null;
-  /** Target step ID */
-  toStep: string;
 }
 
 export interface ExecutionSummary {
@@ -3843,21 +3016,6 @@ export interface FileData {
   mimeType?: string | null;
 }
 
-/** Configuration for a Filter step */
-export interface FilterConfig {
-  /**
-   * Condition expression evaluated for each item.
-   * Within the condition, `item.*` references resolve to the current element.
-   */
-  condition: ConditionExpression;
-  /**
-   * Array to filter (MappingValue resolving to array).
-   * If null or non-array, treated as empty array. (A Split is stricter: it
-   * fails on `null` unless `allowNull` is set.)
-   */
-  value: MappingValue;
-}
-
 export interface FilterInstancesResponse {
   instances: Instance[];
   /** @format int64 */
@@ -3893,77 +3051,6 @@ export interface FilterRequest {
   sortBy?: string[] | null;
   /** Sort order for each field (e.g., ["desc", "asc"]). Defaults to "asc" for unspecified fields. */
   sortOrder?: string[] | null;
-}
-
-/**
- * Error category for structured errors.
- * Filter step - filters an array using a condition expression
- *
- * The condition is evaluated for each item in the array, with `item.*`
- * references resolving to the current element being evaluated.
- *
- * Example:
- * ```json
- * {
- *   "stepType": "Filter",
- *   "id": "filter-active",
- *   "config": {
- *     "value": { "valueType": "reference", "value": "steps.get-users.outputs.items" },
- *     "condition": {
- *       "type": "operation",
- *       "op": "EQ",
- *       "arguments": [
- *         { "valueType": "reference", "value": "item.status" },
- *         { "valueType": "immediate", "value": "active" }
- *       ]
- *     }
- *   }
- * }
- * ```
- */
-export interface FilterStep {
-  /** When true, execution pauses before this step in debug mode */
-  breakpoint?: boolean | null;
-  /** Filter configuration: array to filter and condition */
-  config: FilterConfig;
-  /** Unique step identifier */
-  id: string;
-  /** Human-readable step name */
-  name?: string | null;
-}
-
-/**
- * Exit point step - defines workflow outputs.
- *
- * The Finish step's `inputMapping` IS the workflow's (or, when nested in a
- * Split subgraph, the iteration's) output: each map key becomes a field on
- * the resulting object, and the values reference workflow data via the
- * standard mapping system (`data.*`, `steps.<id>.outputs.*`, `variables.*`).
- *
- * There is no `outputMapping` field — Finish only takes `inputMapping`.
- *
- * A mapping whose only key is `outputs` returns that value itself, not an
- * object holding it, so `{"outputs": <array>}` returns the array. This is the
- * one way to return a value that is not an object. An `outputSchema` that
- * declares just `outputs` therefore describes the mapping, not the caller's
- * fields, and references into the result are not checked against it.
- */
-export interface FinishStep {
-  /** When true, execution pauses before this step in debug mode */
-  breakpoint?: boolean | null;
-  /** Unique step identifier */
-  id: string;
-  /**
-   * Defines the workflow's final output (or a Split iteration's per-item
-   * result when nested in a Split subgraph). Each map key becomes a field
-   * on the resulting object; values reference workflow data via the
-   * standard mapping system (`data.*`, `steps.<id>.outputs.*`,
-   * `variables.*`). Finish has no `outputMapping` — `inputMapping` *is*
-   * the output.
-   */
-  inputMapping?: null | HashMap;
-  /** Human-readable step name */
-  name?: string | null;
 }
 
 /** Workflows held directly at one folder path */
@@ -4061,29 +3148,6 @@ export type GetSchemaResponse = (null | TableSummary) & {
   writtenBy?: WorkflowSummary[];
 };
 
-/**
- * Read the run's state as of this point in the run.
- *
- * The output is the state object, so its fields are
- * `steps.<id>.outputs.<field>` (a field never written is absent). The read
- * is checkpointed: a replay gets back what the first execution read, so a
- * read-modify-write loop takes the same path. A workflow running embedded,
- * as a published workflow-agent or non-durably reads its local state.
- *
- * Example:
- * ```json
- * { "stepType": "GetState", "id": "current" }
- * ```
- */
-export interface GetStateStep {
-  /** When true, execution pauses before this step in debug mode */
-  breakpoint?: boolean | null;
-  /** Unique step identifier */
-  id: string;
-  /** Human-readable step name */
-  name?: string | null;
-}
-
 /** Response for get step events endpoint */
 export interface GetStepEventsResponse {
   /** Step events data container */
@@ -4102,62 +3166,6 @@ export interface GettingStartedItem {
   key: GettingStartedKey;
   state: GettingStartedItemState;
   workflowId?: string | null;
-}
-
-/** Configuration for a GroupBy step */
-export interface GroupByConfig {
-  /**
-   * Optional list of expected key values.
-   * These keys are pre-initialized with count=0 and groups=[]
-   * before grouping, ensuring they always exist in output.
-   */
-  expectedKeys?: string[] | null;
-  /**
-   * Path, inside each item, of the value to group by (e.g. `"status"`,
-   * `"user.role"`). It is not a workflow reference: `"data.category"`
-   * reads `item.data.category`, not the workflow's `data.category`.
-   *
-   * The group name is the value as text: strings as-is, numbers and
-   * booleans in their JSON spelling, and other values as their JSON. An
-   * item without the key (or with `null` there) goes into the `"_null"`
-   * group.
-   */
-  key: string;
-  /**
-   * Array to group (MappingValue resolving to array).
-   * If null or non-array, treated as empty array. (A Split is stricter: it
-   * fails on `null` unless `allowNull` is set.)
-   */
-  value: MappingValue;
-}
-
-/**
- * GroupBy step - groups array items by a key property
- *
- * Groups items in an array based on the value at a specified property path.
- * Returns grouped items as a map, counts per group, and total number of groups.
- *
- * Example:
- * ```json
- * {
- *   "stepType": "GroupBy",
- *   "id": "group-by-status",
- *   "config": {
- *     "value": { "valueType": "reference", "value": "steps.get-orders.outputs.items" },
- *     "key": "status"
- *   }
- * }
- * ```
- */
-export interface GroupByStep {
-  /** When true, execution pauses before this step in debug mode */
-  breakpoint?: boolean | null;
-  /** GroupBy configuration: array to group and key path */
-  config: GroupByConfig;
-  /** Unique step identifier */
-  id: string;
-  /** Human-readable step name */
-  name?: string | null;
 }
 
 export interface GroupRow {
@@ -4202,24 +3210,6 @@ export interface Handoff {
   workflowName: string;
 }
 
-export type HashMap = Partial<
-  Record<
-    string,
-    | (ReferenceValue & {
-        valueType: "reference";
-      })
-    | (ImmediateValue & {
-        valueType: "immediate";
-      })
-    | (CompositeValue & {
-        valueType: "composite";
-      })
-    | (TemplateValue & {
-        valueType: "template";
-      })
-  >
->;
-
 /**
  * An immediate (literal) value.
  *
@@ -4239,22 +3229,6 @@ export interface ImmediateValue {
    * (W090 flags a nested reference there).
    */
   value: any;
-}
-
-/** Response from the import preview endpoint */
-export interface ImportPreviewResponse {
-  csvHeaders: string[];
-  sampleRows: string[][];
-  schemaColumns: SchemaColumnInfo[];
-  success: boolean;
-  suggestedMappings: Partial<Record<string, string | null>>;
-  /** @min 0 */
-  totalRows: number;
-  /**
-   * Columns that can be used as conflict columns for upsert mode
-   * (columns with UNIQUE constraints or belonging to unique indexes)
-   */
-  uniqueColumns: string[];
 }
 
 export interface InboxCountsDto {
@@ -4574,30 +3548,6 @@ export interface ListSchemasResponse {
   totalCount: number;
 }
 
-/** Response for listing all step types */
-export interface ListStepTypesResponse {
-  step_types: StepTypeInfo[];
-}
-
-/** Emit custom log/debug events during workflow execution */
-export interface LogStep {
-  /** When true, execution pauses before this step in debug mode */
-  breakpoint?: boolean | null;
-  /**
-   * Additional context data to include in the log event.
-   * Keys are field names, values specify how to obtain the data.
-   */
-  context?: null | HashMap;
-  /** Unique step identifier */
-  id: string;
-  /** Log level */
-  level?: LogLevel;
-  /** Log message */
-  message: string;
-  /** Human-readable step name */
-  name?: string | null;
-}
-
 /**
  * A mapping value specifies how to obtain data for a field.
  *
@@ -4756,17 +3706,6 @@ export interface MoveWorkflowResponse {
   path: string;
   success: boolean;
   workflowId: string;
-}
-
-export interface NotImplementedResponse {
-  endpoint: string;
-  message: string;
-  /**
-   * @format int32
-   * @min 0
-   */
-  status: number;
-  success: boolean;
 }
 
 /** Visual note/annotation for workflow canvas */
@@ -5733,15 +4672,6 @@ export interface Schema {
   updatedAt: string;
 }
 
-/** Column info from the schema, returned in preview */
-export interface SchemaColumnInfo {
-  name: string;
-  nullable: boolean;
-  type: string;
-  /** Whether the column has a UNIQUE constraint */
-  unique?: boolean;
-}
-
 /**
  * A field definition for input/output schemas.
  *
@@ -5871,48 +4801,6 @@ export interface SetRoleRequest {
   role: string;
 }
 
-/**
- * Merge values into the run's state, declared by the workflow's
- * `stateSchema`.
- *
- * The merge is shallow: each given field replaces its value, a field set to
- * `null` is cleared and arrays are replaced; fields not given are kept. Every
- * field must be declared in `stateSchema`, and each value must match its
- * declaration. Other workflows read the state with the control agent
- * (`get-state`, or `query` filtered by state) without waking the run.
- *
- * A write applies once: a replayed step changes nothing. Only the outer run
- * publishes state. When the workflow runs embedded in another or as a
- * published workflow-agent, and in a non-durable workflow, its state is
- * local: SetState and GetState work the same, but readers never see it. The
- * step's output is the values it wrote, in canonical form.
- *
- * Example:
- * ```json
- * {
- *   "stepType": "SetState",
- *   "id": "markApproved",
- *   "values": {
- *     "stage": { "valueType": "immediate", "value": "approved" },
- *     "decidedAt": { "valueType": "reference", "value": "steps.now.outputs" }
- *   }
- * }
- * ```
- */
-export interface SetStateStep {
-  /** When true, execution pauses before this step in debug mode */
-  breakpoint?: boolean | null;
-  /** Unique step identifier */
-  id: string;
-  /** Human-readable step name */
-  name?: string | null;
-  /**
-   * The state fields to write, each declared in `stateSchema`. A `null`
-   * value clears the field.
-   */
-  values: HashMap;
-}
-
 /** Request body for `PUT /api/live/clients/{clientId}/topics`. */
 export interface SetTopicsRequest {
   topics?: string[];
@@ -6025,138 +4913,6 @@ export interface SpacesResponse {
   spaces: Space[];
 }
 
-/**
- * Configuration for a Split step.
- * Defines the array to iterate over and execution options.
- */
-export interface SplitConfig {
-  /**
-   * Allow null values as input (default: false).
-   * When true, null input is treated as an empty array (zero iterations).
-   * When false, null input raises an error.
-   */
-  allowNull?: boolean | null;
-  /**
-   * Batch size for grouping array elements into sub-arrays before iteration.
-   *
-   * When 0 or unset (the default), the array is split element-by-element —
-   * `[1,2,3,4,5]` yields five iterations with items `1, 2, 3, 4, 5`.
-   *
-   * When > 0, elements are grouped into chunks of `batch_size` (last chunk
-   * may be shorter). For example with `batch_size: 2`, `[1,2,3,4,5]` yields
-   * three iterations with items `[1,2]`, `[3,4]`, `[5]`. Each iteration's
-   * subgraph receives an array value instead of an individual element.
-   * @format int32
-   * @min 0
-   */
-  batchSize?: number | null;
-  /**
-   * Convert single values to a single-element array (default: false).
-   * When true, non-array values are wrapped in an array.
-   * When false, non-array values raise an error.
-   * `null` is not a single value here: it still fails unless `allowNull`
-   * is set (unlike Filter and GroupBy, which read `null` as an empty array).
-   * Use `transform/ensure-array` agent for explicit conversion.
-   */
-  convertSingleValue?: boolean | null;
-  /** Continue execution even if some iterations fail */
-  dontStopOnFailed?: boolean | null;
-  /**
-   * Maximum retry attempts for the split operation (default: 0 - no retries)
-   * @format int32
-   * @min 0
-   */
-  maxRetries?: number | null;
-  /**
-   * Maximum concurrent iterations (0 = unlimited, capped by the runtime's
-   * per-agent instance pool).
-   *
-   * When > 1 and the Split body is an eligible single-Agent subgraph (no
-   * breakpoints, no split-level retries, not a workflow-agent
-   * child, no operation-scoped (suspending or control) step), iterations
-   * run as CONCURRENT windows: agent calls are launched
-   * as component-model-async subtasks and their I/O overlaps. Ineligible
-   * shapes keep the strictly sequential execution (advisory W073).
-   * Results, error routing, and `dontStopOnFailed` semantics are identical
-   * to sequential execution.
-   * @format int32
-   * @min 0
-   */
-  parallelism?: number | null;
-  /**
-   * Base delay between retries in milliseconds (default: 1000)
-   * @format int64
-   * @min 0
-   */
-  retryDelayMs?: number | null;
-  /**
-   * Run iterations one at a time. `true` overrides `parallelism` (W087
-   * when both are set); the default already runs sequentially unless
-   * `parallelism` asks for a window.
-   */
-  sequential?: boolean | null;
-  /**
-   * Step timeout in milliseconds. If exceeded, step fails. `0` means no
-   * timeout here (unlike an Agent's `timeoutMs`, where 0 fails the step;
-   * W091 flags both).
-   * @format int64
-   * @min 0
-   */
-  timeoutMs?: number | null;
-  /** The array to iterate over */
-  value: MappingValue;
-  /** Additional variables to pass to each iteration's subgraph */
-  variables?: null | HashMap;
-}
-
-/**
- * Iterates over an array, executing subgraph for each item.
- *
- * Each iteration's outer-array entry is whatever the subgraph's reachable
- * `Finish` step returns (via its `inputMapping`). If `output_schema` is
- * non-empty, the per-iteration result is checked for required fields before
- * being collected — extra fields are allowed, missing required fields fail
- * the iteration. Likewise `input_schema` validates each iteration's `data`
- * (the array element) before the subgraph runs.
- */
-export interface SplitStep {
-  /** When true, execution pauses before this step in debug mode */
-  breakpoint?: boolean | null;
-  /** Split configuration: array to iterate, parallelism settings, error handling */
-  config?: null | SplitConfig;
-  /**
-   * Disable durability for this step when `Some(false)`. Skips checkpoint
-   * on the split's final result; iteration subgraph steps remain durable
-   * according to the enclosing workflow setting (step-level flag does not
-   * leak into the subgraph).
-   */
-  durable?: boolean | null;
-  /** Unique step identifier */
-  id: string;
-  /**
-   * Schema defining the expected shape of each item in the array.
-   * Keys are field names, values define the field type and constraints.
-   *
-   * Validation is permissive: required fields must be present and
-   * type-compatible; extra fields are allowed. A missing required field
-   * causes the iteration to fail (see `SplitConfig.dontStopOnFailed`).
-   */
-  inputSchema?: Partial<Record<string, SchemaField>>;
-  /** Human-readable step name */
-  name?: string | null;
-  /**
-   * Schema defining the expected output from each iteration.
-   * Keys are field names, values define the field type and constraints.
-   *
-   * Validation is permissive: required fields must be present and
-   * type-compatible in the iteration's result; extra fields are allowed.
-   * The result is whatever the subgraph's reachable Finish step returned.
-   */
-  outputSchema?: Partial<Record<string, SchemaField>>;
-  /** Nested execution graph for each iteration */
-  subgraph: ExecutionGraph;
-}
-
 export interface SqlExecuteRequest {
   params?: SqlParam[];
   /**
@@ -6258,68 +5014,6 @@ export type StaticAssignee =
 export interface StatusLabel {
   text: string;
   tone: Tone;
-}
-
-/** Union of all step types, discriminated by stepType field */
-export type Step =
-  | (FinishStep & {
-      stepType: "Finish";
-    })
-  | (AgentStep & {
-      stepType: "Agent";
-    })
-  | (ConditionalStep & {
-      stepType: "Conditional";
-    })
-  | (SplitStep & {
-      stepType: "Split";
-    })
-  | (SwitchStep & {
-      stepType: "Switch";
-    })
-  | (EmbedWorkflowStep & {
-      stepType: "EmbedWorkflow";
-    })
-  | (WhileStep & {
-      stepType: "While";
-    })
-  | (LogStep & {
-      stepType: "Log";
-    })
-  | (ErrorStep & {
-      stepType: "Error";
-    })
-  | (FilterStep & {
-      stepType: "Filter";
-    })
-  | (GroupByStep & {
-      stepType: "GroupBy";
-    })
-  | (DelayStep & {
-      stepType: "Delay";
-    })
-  | (WaitForSignalStep & {
-      stepType: "WaitForSignal";
-    })
-  | (WaitForInstancesStep & {
-      stepType: "WaitForInstances";
-    })
-  | (SetStateStep & {
-      stepType: "SetState";
-    })
-  | (GetStateStep & {
-      stepType: "GetState";
-    })
-  | (AiAgentStep & {
-      stepType: "AiAgent";
-    });
-
-/** Common fields shared by all step types */
-export interface StepCommon {
-  /** Unique step identifier */
-  id: string;
-  /** Human-readable step name */
-  name?: string | null;
 }
 
 /** Individual step execution event */
@@ -6531,14 +5225,6 @@ export interface StepSummaryResponse {
   stepType: string;
 }
 
-/** Step type information */
-export interface StepTypeInfo {
-  category: string;
-  description: string;
-  id: string;
-  name: string;
-}
-
 export interface SubmitBatchRequestDto {
   answers?: AnswerManyItemDto[];
   note?: string | null;
@@ -6573,57 +5259,6 @@ export interface Suggestion {
 export interface SuggestionsResponse {
   aiTool?: null | AiTool;
   suggestions: Suggestion[];
-}
-
-/**
- * A single case in a Switch step.
- * Defines a match condition and the output to produce if matched.
- */
-export interface SwitchCase {
-  /** The value to match against (interpretation depends on match_type) */
-  match: any;
-  /** The type of match to perform */
-  matchType: SwitchMatchType;
-  /** The output to produce if this case matches */
-  output: any;
-  /**
-   * Route label for routing switches. When present, the switch acts as a
-   * branching control flow step. The label corresponds to edge labels in
-   * the execution plan.
-   *
-   * In a routing switch, a matching case without a route outputs its own
-   * `output` and takes the `default` edge (W092 warns). Write
-   * `"route": "default"` to say so.
-   */
-  route?: string | null;
-}
-
-/**
- * Configuration for a Switch step.
- * Defines the value to switch on, the cases to match, and the default output.
- */
-export interface SwitchConfig {
-  /** Array of cases to match against the value */
-  cases?: SwitchCase[];
-  /**
-   * Default output if no case matches. A routing switch then takes the
-   * `default` edge.
-   */
-  default?: any;
-  /** The value to switch on (evaluated at runtime) */
-  value: MappingValue;
-}
-
-/** Multi-way branch based on value matching */
-export interface SwitchStep {
-  /** When true, execution pauses before this step in debug mode */
-  breakpoint?: boolean | null;
-  /** Switch configuration: value to switch on, cases, and default */
-  config?: null | SwitchConfig;
-  /** Unique step identifier */
-  id: string;
-  /** Human-readable step name */
-  name?: string | null;
 }
 
 /** System analytics data containing memory, disk, and CPU information */
@@ -6933,19 +5568,6 @@ export interface UpdateWorkspaceRequest {
   timeZone?: string | null;
 }
 
-/** Response for validate-mappings endpoint */
-export interface ValidateMappingsResponse {
-  /** @min 0 */
-  errorCount: number;
-  issues: ValidationIssue[];
-  success: boolean;
-  /** @format int32 */
-  version?: number | null;
-  /** @min 0 */
-  warningCount: number;
-  workflowId: string;
-}
-
 /** Structured validation error with step context for frontend highlighting */
 export interface ValidationErrorDto {
   /** Error code (e.g., "E023") */
@@ -7000,37 +5622,6 @@ export interface ValidationErrorDto {
   workflowId?: string | null;
 }
 
-/** A validation issue with structured information */
-export interface ValidationIssue {
-  /** Category of the issue */
-  category: IssueCategory;
-  /** Field name in input_mapping (if applicable) */
-  fieldName?: string | null;
-  /** Human-readable message */
-  message: string;
-  /** The problematic reference path (if applicable) */
-  referencePath?: string | null;
-  /** Severity: error (blocking) or warning (non-blocking) */
-  severity: IssueSeverity;
-  /** Step ID where the issue was found */
-  stepId: string;
-}
-
-/**
- * A typed variable definition with its value.
- *
- * Variables are static values available during workflow execution
- * via the `variables.*` path in mappings.
- */
-export interface Variable {
-  /** Human-readable description */
-  description?: string | null;
-  /** Variable type */
-  type: VariableType;
-  /** The actual value (must match the declared type) */
-  value: any;
-}
-
 /** Mirror of `runtara_object_store::VectorIndexMethod` for the HTTP DTO. */
 export type VectorIndexMethod =
   | {
@@ -7081,63 +5672,6 @@ export interface VisibleWhen {
   notEquals?: any;
 }
 
-/**
- * Park the run, without holding a runner, until direct child runs of this
- * run finish.
- *
- * `mode: all` (the default) settles when every run in `instanceIds` has
- * finished, `any` when the first has. The optional `timeoutMs` is a business
- * deadline: when it passes, the step settles with resolution `deadline` and
- * what finished so far. It never cancels a child and is not an error. The
- * first registration's deadline stands on every replay.
- *
- * The output is the settled wait:
- * `{mode, resolution: satisfied | deadline | empty, finished: [{instanceId,
- * status, finishedAtMs, output, outputBytes, outputOmitted, error,
- * errorOmitted}], remaining: [ids], deadlineMs}`. An empty `instanceIds`
- * settles at once with resolution `empty`. Finished runs' outputs are inlined
- * up to 256 KiB each (errors 16 KiB, 3 MiB per wait); larger values are
- * omitted and flagged.
- *
- * The workflow must be durable. Targets must be direct children of the run
- * (started by it with control `start`), at most 1000 distinct ones.
- *
- * Example:
- * ```json
- * {
- *   "stepType": "WaitForInstances",
- *   "id": "waitApprovals",
- *   "instanceIds": { "valueType": "reference", "value": "steps.startAll.outputs" },
- *   "mode": "all",
- *   "timeoutMs": { "valueType": "immediate", "value": 86400000 }
- * }
- * ```
- */
-export interface WaitForInstancesStep {
-  /** When true, execution pauses before this step in debug mode */
-  breakpoint?: boolean | null;
-  /** Unique step identifier */
-  id: string;
-  /**
-   * The runs to wait for: an array of instance ids, each a direct child of
-   * this run, at most 1000 distinct ones.
-   */
-  instanceIds: MappingValue;
-  /**
-   * `all` (default): settle when every run has finished. `any`: settle when
-   * the first has.
-   */
-  mode?: WaitForInstancesMode;
-  /** Human-readable step name */
-  name?: string | null;
-  /**
-   * Optional business deadline in milliseconds from the first time the
-   * step runs. When it passes, the step settles with resolution `deadline`;
-   * children keep running.
-   */
-  timeoutMs?: null | MappingValue;
-}
-
 export interface WaitForSignalActionConfig {
   /** Optional assignee (person or team; absent means anyone can answer). */
   assignee?: null | ActionAssigneeConfig;
@@ -7154,178 +5688,6 @@ export interface WaitForSignalActionConfig {
   onTimeout?: null | ActionTimeoutBehavior;
   /** Optional warning configuration (either a `MappingValue` or a structured rule). */
   warning?: null | ActionWarningConfig;
-}
-
-/**
- * Wait for an external signal before continuing execution.
- *
- * This step pauses workflow execution until an external system sends a signal
- * with the matching signal_id. The signal_id is auto-generated based on the
- * step's position in the workflow (instance_id + workflow context + step_id + loop indices).
- *
- * The `on_wait` subgraph executes immediately when the step starts waiting,
- * allowing the workflow to notify external systems of the signal_id they should
- * use to resume execution.
- *
- * Example:
- * ```json
- * {
- *   "stepType": "WaitForSignal",
- *   "id": "approval",
- *   "name": "Wait for manager approval",
- *   "onWait": {
- *     "name": "Notify approver",
- *     "entryPoint": "send_notification",
- *     "steps": {
- *       "send_notification": {
- *         "stepType": "Agent",
- *         "id": "send_notification",
- *         "agentId": "http",
- *         "capabilityId": "http-request",
- *         "inputMapping": {
- *           "url": { "valueType": "immediate", "value": "https://approval-system/request" },
- *           "body": {
- *             "valueType": "composite",
- *             "value": {
- *               "signal_id": { "valueType": "reference", "value": "variables._signal_id" },
- *               "instance_id": { "valueType": "reference", "value": "variables._instance_id" }
- *             }
- *           }
- *         }
- *       },
- *       "finish": { "stepType": "Finish", "id": "finish" }
- *     },
- *     "executionPlan": [{ "fromStep": "send_notification", "toStep": "finish" }]
- *   },
- *   "timeoutMs": { "valueType": "immediate", "value": 86400000 }
- * }
- * ```
- */
-export interface WaitForSignalStep {
-  /**
-   * Optional platform action metadata exposed to runtime
-   * action consumers. Correlation and context values are evaluated when the
-   * workflow reaches the wait step.
-   */
-  action?: null | WaitForSignalActionConfig;
-  /** When true, execution pauses before this step in debug mode */
-  breakpoint?: boolean | null;
-  /** Unique step identifier */
-  id: string;
-  /** Human-readable step name */
-  name?: string | null;
-  /**
-   * Subgraph to execute when starting to wait.
-   * This runs before suspending and is typically used to notify
-   * external systems of the signal_id they should use.
-   * The subgraph has access to `variables._signal_id` and `variables._instance_id`.
-   *
-   * It runs at this step's position, so a step in it that keeps checkpoints
-   * (any step except Finish, Log, Error, Conditional, Switch, Filter and
-   * GroupBy without a breakpoint) needs an id no such step of the graph
-   * around it, or of the other `onWait` graphs there, uses (E152): steps
-   * with one id at one position share their checkpoints.
-   *
-   * **Ignored when this step is used as an AiAgent tool** (reached via a
-   * tool-labelled edge): the tool lowering emits the durable wait but never
-   * runs `onWait` (validation warns with W072).
-   */
-  onWait?: null | ExecutionGraph;
-  /**
-   * Deprecated and ignored (W088): a waiting run resumes as soon as the
-   * signal arrives, so there is no polling to tune. Accepted so stored
-   * definitions keep parsing; to be removed in DSL 4.0.
-   * @format int64
-   * @min 0
-   */
-  pollIntervalMs?: number | null;
-  /**
-   * Schema describing the expected response from the human/external system.
-   * Uses the same flat-map format as workflow `inputSchema`.
-   *
-   * Examples:
-   * - Confirm: `{"approved": {"type": "boolean", "required": true}}`
-   * - Choice: `{"decision": {"type": "string", "required": true, "enum": ["approve", "reject"]}}`
-   * - Text: `{"response": {"type": "string", "required": true}}`
-   *
-   * When used as an AI Agent tool, this schema is exposed to the LLM as tool
-   * parameters and included in debug events so the frontend can render the
-   * appropriate input widget.
-   */
-  responseSchema?: Partial<Record<string, SchemaField>> | null;
-  /**
-   * Optional timeout in milliseconds.
-   * If the signal is not received within this duration, the step fails.
-   */
-  timeoutMs?: null | MappingValue;
-}
-
-/** Configuration for a While step. */
-export interface WhileConfig {
-  /**
-   * Maximum number of iterations (default: 10).
-   * Prevents infinite loops.
-   * @format int32
-   * @min 0
-   */
-  maxIterations?: number | null;
-  /**
-   * Step timeout in milliseconds. If exceeded, step fails. `0` means no
-   * timeout here (unlike an Agent's `timeoutMs`, where 0 fails the step;
-   * W091 flags both).
-   * @format int64
-   * @min 0
-   */
-  timeoutMs?: number | null;
-  /**
-   * Additional variables to pass to every iteration's subgraph.
-   * Mappings are evaluated against the parent execution scope when the
-   * While step is entered, matching `SplitConfig.variables` semantics.
-   */
-  variables?: null | HashMap;
-}
-
-/** Conditional loop - repeat subgraph until condition is false */
-export interface WhileStep {
-  /** When true, execution pauses before this step in debug mode */
-  breakpoint?: boolean | null;
-  /**
-   * The condition expression to evaluate before each iteration.
-   * Loop continues while condition is true.
-   */
-  condition: ConditionExpression;
-  /** While loop configuration */
-  config?: null | WhileConfig;
-  /** Unique step identifier */
-  id: string;
-  /** Human-readable step name */
-  name?: string | null;
-  /** Nested execution graph to execute on each iteration */
-  subgraph: ExecutionGraph;
-}
-
-/** Complete workflow definition */
-export interface Workflow {
-  /**
-   * Disable durability for this workflow when `false`. Copied into
-   * `ExecutionGraph.durable` by `parse_workflow` when that is unset; see
-   * there for how nested graphs inherit it. Default: durable.
-   */
-  durable?: boolean | null;
-  /** The execution graph containing all steps */
-  executionGraph: ExecutionGraph;
-  /**
-   * Memory allocation tier for workflow execution. Not read from this
-   * type: the server takes it from the update request's `memoryTier`
-   * and stores it on the workflow. To be removed in DSL 4.0.
-   */
-  memoryTier?: null | MemoryTier;
-  /**
-   * Enable step-level debug instrumentation. Not read from this type: the
-   * server takes it from the update request's `trackEvents` (stored per
-   * workflow) and `runtara-compile` from `--debug`. To be removed in DSL 4.0.
-   */
-  trackEvents?: boolean | null;
 }
 
 /** Public acknowledgement deliberately omits the top-level accepted response payload. */
@@ -9501,21 +7863,6 @@ export class Api<
     /**
      * No description
      *
-     * @tags workflow-step-type-api
-     * @name GetWorkflowStepTypesHandler
-     * @summary Get all available workflow step types
-     * @request GET:/api/runtime/metadata/workflow/step-types
-     */
-    getWorkflowStepTypesHandler: (params: RequestParams = {}) =>
-      this.request<void, any>({
-        path: `/api/runtime/metadata/workflow/step-types`,
-        method: "GET",
-        ...params,
-      }),
-
-    /**
-     * No description
-     *
      * @tags metrics-controller
      * @name GetTenantMetrics
      * @summary Get tenant-level metrics aggregated across all workflows (hourly)
@@ -9690,32 +8037,6 @@ export class Api<
       }),
 
     /**
-     * @description Exports filtered and sorted instances from a schema as a CSV file. Supports column selection and all existing filter/sort capabilities.
-     *
-     * @tags api::handlers::csv_import_export
-     * @name ExportCsv
-     * @summary Export instances as CSV
-     * @request POST:/api/runtime/object-model/instances/schema/{name}/export-csv
-     */
-    exportCsv: (
-      name: string,
-      data: CsvExportRequest,
-      query?: {
-        /** Optional connection ID */
-        connectionId?: string;
-      },
-      params: RequestParams = {},
-    ) =>
-      this.request<void, void>({
-        path: `/api/runtime/object-model/instances/schema/${name}/export-csv`,
-        method: "POST",
-        query: query,
-        body: data,
-        type: "application/json",
-        ...params,
-      }),
-
-    /**
      * No description
      *
      * @tags object-model
@@ -9738,54 +8059,6 @@ export class Api<
         query: query,
         body: data,
         type: "application/json",
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * @description Imports CSV data into a schema with column mapping. Supports create (insert) and upsert modes. Accepts multipart/form-data or JSON with base64. Atomic: all rows validated first, none imported if any fail.
-     *
-     * @tags api::handlers::csv_import_export
-     * @name ImportCsv
-     * @summary Import CSV data
-     * @request POST:/api/runtime/object-model/instances/schema/{name}/import-csv
-     */
-    importCsv: (
-      name: string,
-      query?: {
-        /** Optional connection ID */
-        connectionId?: string;
-      },
-      params: RequestParams = {},
-    ) =>
-      this.request<CsvImportResponse, void>({
-        path: `/api/runtime/object-model/instances/schema/${name}/import-csv`,
-        method: "POST",
-        query: query,
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * @description Parses CSV headers and sample rows, returns schema columns and auto-suggested column mappings. Accepts multipart/form-data or JSON with base64.
-     *
-     * @tags api::handlers::csv_import_export
-     * @name ImportCsvPreview
-     * @summary Preview CSV import
-     * @request POST:/api/runtime/object-model/instances/schema/{name}/import-csv/preview
-     */
-    importCsvPreview: (
-      name: string,
-      query?: {
-        /** Optional connection ID */
-        connectionId?: string;
-      },
-      params: RequestParams = {},
-    ) =>
-      this.request<ImportPreviewResponse, void>({
-        path: `/api/runtime/object-model/instances/schema/${name}/import-csv/preview`,
-        method: "POST",
-        query: query,
         format: "json",
         ...params,
       }),
@@ -10951,118 +9224,6 @@ export class Api<
       }),
 
     /**
-     * @description Returns the JSON Schema for the core DSL structure including: - Registered step types - Execution graph format - Data mapping DSL
-     *
-     * @tags Specifications
-     * @name GetDslSpec
-     * @summary Get the current DSL specification
-     * @request GET:/api/runtime/specs/dsl
-     */
-    getDslSpec: (params: RequestParams = {}) =>
-      this.request<void, void>({
-        path: `/api/runtime/specs/dsl`,
-        method: "GET",
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * No description
-     *
-     * @tags Specifications
-     * @name GetDslChangelog
-     * @summary Get the DSL changelog
-     * @request GET:/api/runtime/specs/dsl/changelog
-     */
-    getDslChangelog: (params: RequestParams = {}) =>
-      this.request<void, void>({
-        path: `/api/runtime/specs/dsl/changelog`,
-        method: "GET",
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * @description Returns a list of all available step types with full JSON Schema for each. This is generated dynamically from static step metadata.
-     *
-     * @tags Specifications
-     * @name ListStepTypes
-     * @summary List all step types with their schemas
-     * @request GET:/api/runtime/specs/dsl/steps
-     */
-    listStepTypes: (params: RequestParams = {}) =>
-      this.request<void, any>({
-        path: `/api/runtime/specs/dsl/steps`,
-        method: "GET",
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * @description Returns the full JSON Schema for the specified step type.
-     *
-     * @tags Specifications
-     * @name GetStepTypeSchema
-     * @summary Get schema for a specific step type
-     * @request GET:/api/runtime/specs/dsl/steps/{stepType}
-     */
-    getStepTypeSchema: (stepType: string, params: RequestParams = {}) =>
-      this.request<void, void>({
-        path: `/api/runtime/specs/dsl/steps/${stepType}`,
-        method: "GET",
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * @description Currently only the embedded version is available.
-     *
-     * @tags Specifications
-     * @name GetDslSpecVersion
-     * @summary Get a specific version of the DSL spec
-     * @request GET:/api/runtime/specs/dsl/{version}
-     */
-    getDslSpecVersion: (version: string, params: RequestParams = {}) =>
-      this.request<void, void>({
-        path: `/api/runtime/specs/dsl/${version}`,
-        method: "GET",
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * No description
-     *
-     * @tags Specifications
-     * @name GetSpecVersions
-     * @summary Get all available spec versions
-     * @request GET:/api/runtime/specs/versions
-     */
-    getSpecVersions: (params: RequestParams = {}) =>
-      this.request<void, any>({
-        path: `/api/runtime/specs/versions`,
-        method: "GET",
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * @description Returns registry-backed metadata about available step types. No database or external dependencies - just static DSL metadata.
-     *
-     * @tags workflow-controller
-     * @name ListStepTypesHandler
-     * @summary List all supported step types
-     * @request GET:/api/runtime/steps
-     */
-    listStepTypesHandler: (params: RequestParams = {}) =>
-      this.request<ListStepTypesResponse, void>({
-        path: `/api/runtime/steps`,
-        method: "GET",
-        format: "json",
-        ...params,
-      }),
-
-    /**
      * No description
      *
      * @tags Invocation Triggers
@@ -11829,33 +9990,6 @@ export class Api<
         method: "POST",
         body: data,
         type: "application/json",
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * No description
-     *
-     * @tags workflow-controller
-     * @name ValidateMappingsHandler
-     * @summary Validate workflow mappings without full compilation Returns validation issues (errors and warnings) for reference paths, types, and connections
-     * @request POST:/api/runtime/workflows/{id}/validate-mappings
-     */
-    validateMappingsHandler: (
-      id: string,
-      query?: {
-        /**
-         * Version number (defaults to latest)
-         * @format int32
-         */
-        versionNumber?: number;
-      },
-      params: RequestParams = {},
-    ) =>
-      this.request<ValidateMappingsResponse, ErrorResponse>({
-        path: `/api/runtime/workflows/${id}/validate-mappings`,
-        method: "POST",
-        query: query,
         format: "json",
         ...params,
       }),
