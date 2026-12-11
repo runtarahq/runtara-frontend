@@ -603,11 +603,6 @@ export const core = {
 			)
 		).then((r) => r.data),
 	replEval: (body: T.ReplEvalRequest) => plain<T.ReplEvalResponse>('POST', `${RT}/repl/eval`, body),
-	// One pure expression, run on the engine with no effects: a step's preview, a REPL local.
-	evaluateExpression: (body: T.EvaluateExpressionRequest) =>
-		callGeneratedPlain<T.EvaluateExpressionResponse>(
-			runtimeApi.api.evaluateExpressionHandler(body)
-		),
 	// Connecting an app: the existing connection endpoints (plain JSON).
 	connectionTypes: () =>
 		callGeneratedPlain<T.ConnectionTypesResponse>(runtimeApi.api.listConnectionTypesHandler()),

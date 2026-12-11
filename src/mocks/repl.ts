@@ -473,7 +473,7 @@ function expandHelperCalls(
 					.map((a) => expandHelperCalls(a, helpers, depth + 1, counter));
 				const expandedBody = expandHelperCalls(helper.body, helpers, depth + 1, counter);
 				if (helper.params.length === 0) return expandedBody;
-				const temps = helper.params.map(() => `__repl_arg_${counter.n++}`);
+				const temps = helper.params.map(() => `repl-arg-${counter.n++}`);
 				const tempBindings = expandedArgs.map((arg, idx) => `${temps[idx]} ${arg}`);
 				const paramBindings = helper.params.map((p, idx) => `${p} ${temps[idx]}`);
 				return `(let [${[...tempBindings, ...paramBindings].join(' ')}] ${expandedBody})`;

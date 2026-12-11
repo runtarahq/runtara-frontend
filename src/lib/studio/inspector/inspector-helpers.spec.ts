@@ -1,5 +1,4 @@
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { evaluateOnMockEngine } from '../../../mocks/evaluate-spy';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { projectLispFlowGraph } from '../wasm';
 import { ensureWasmLoaded } from '../wasm';
 import {
@@ -13,10 +12,6 @@ describe('inspector-helpers', () => {
 	beforeAll(async () => {
 		await ensureWasmLoaded();
 	});
-	beforeEach(() => {
-		evaluateOnMockEngine();
-	});
-
 	it('toPatchNumber handles string | number | null | undefined safely', () => {
 		expect(toPatchNumber(undefined, '')).toBeUndefined();
 		expect(toPatchNumber(undefined, null)).toBeUndefined();

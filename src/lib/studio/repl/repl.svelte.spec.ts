@@ -1,6 +1,5 @@
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ApiRequestError, core } from '#lib/api/client.js';
-import { evaluateOnMockEngine } from '../../../mocks/evaluate-spy';
 import type { ReplEvalRequest, ReplEvalResponse, RunDetail, RunStep } from '#lib/api/types.js';
 import { LispStudioState } from '../studio.svelte';
 import {
@@ -40,10 +39,6 @@ describe('ReplSessionState (Chromium browser)', () => {
 	beforeAll(async () => {
 		await ensureWasmLoaded();
 		await setAgentCatalog([]);
-	});
-
-	beforeEach(() => {
-		evaluateOnMockEngine();
 	});
 
 	afterEach(() => {
@@ -651,7 +646,7 @@ describe('ReplSessionState (Chromium browser)', () => {
 		expect(map.get('sum-pair')?.params).toEqual(['{:keys [a b]}']);
 
 		const expandedCommented = expandDefnHelperCalls('; add one\n(foo 5)', map);
-		expect(expandedCommented).toContain('(let [__repl_arg_');
+		expect(expandedCommented).toContain('(let [repl-arg-');
 		expect(expandedCommented).toContain('(+ x 1)');
 		const resFoo = await evaluateLispExpression(expandedCommented, {
 			data: {},
@@ -672,7 +667,7 @@ describe('ReplSessionState (Chromium browser)', () => {
 		expect(resDoc.success && resDoc.value).toBe(15);
 
 		const expandedDestr = expandDefnHelperCalls('(sum-pair {:a 3 :b 4})', map);
-		expect(expandedDestr).toContain('{:keys [a b]} __repl_arg_');
+		expect(expandedDestr).toContain('{:keys [a b]} repl-arg-');
 		expect(expandedDestr).toContain('(+ a b)');
 		const resDestr = await evaluateLispExpression(expandedDestr, {
 			data: {},

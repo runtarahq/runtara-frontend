@@ -4,6 +4,7 @@ import initWasm, {
 	agentCatalogLoaded,
 	applyLispUiEditJson,
 	buildReplStepContextJson,
+	compileExpression,
 	extractLispWorkflowMetadataJson,
 	findLispNodeAtOffsetJson,
 	formatLispWorkflowJson,
@@ -18,7 +19,8 @@ import initWasm, {
 	validateLispWorkflowJson
 } from 'runtara-validation-wasm';
 import wasmUrl from 'runtara-validation-wasm/runtara_validation_bg.wasm?url';
-import { core } from '#lib/api/client.js';
+import runtimeUrl from 'runtara-validation-wasm/runtara_rt_plain.wasm?url';
+import { runCompiledExpression, type ExpressionRun } from './expression-run';
 import type {
 	AddAgentCapabilitiesResult,
 	ApplyLispUiEditResult,
@@ -347,34 +349,105 @@ export async function buildReplStepContext(
 	return parseJson<BuildReplStepContextResult>(buildReplStepContextJson(source, nodeId));
 }
 
+/** How long one expression may run before it is stopped. */
+const EXPRESSION_TIME_MS = 2_000;
+/** How many compiled expressions are kept before the cache starts again. */
+const KEPT_EXPRESSIONS = 256;
+
+let runtimeBytes: Promise<Uint8Array> | null = null;
+const compiled = new Map<string, Uint8Array>();
+let worker: Worker | null = null;
+
+/** The plain runtime module the package ships: what expressions are compiled with. */
+function plainRuntime(): Promise<Uint8Array> {
+	runtimeBytes ??= (async () => {
+		if (isNodeRuntime()) {
+			const fs = process.getBuiltinModule('node:fs');
+			const mod = process.getBuiltinModule('node:module');
+			const require = mod.createRequire(import.meta.url);
+			return fs.readFileSync(require.resolve('runtara-validation-wasm/runtara_rt_plain.wasm'));
+		}
+		const response = await fetch(runtimeUrl);
+		if (!response.ok) throw new Error(`the plain runtime module: ${response.status}`);
+		return new Uint8Array(await response.arrayBuffer());
+	})().catch((error: unknown) => {
+		runtimeBytes = null;
+		throw error;
+	});
+	return runtimeBytes;
+}
+
+/** Runs a compiled expression: in a worker in the browser, stopped past its time; inline in Node. */
+function runWithLimit(bytes: Uint8Array, input: string): Promise<ExpressionRun> {
+	if (isNodeRuntime() || typeof Worker === 'undefined') {
+		return runCompiledExpression(bytes, input);
+	}
+	worker ??= new Worker(new URL('./expression.worker.ts', import.meta.url), { type: 'module' });
+	const running = worker;
+	return new Promise((resolve) => {
+		const timer = setTimeout(() => {
+			running.terminate();
+			if (worker === running) worker = null;
+			resolve({ ok: false, error: 'The expression ran past its limits.' });
+		}, EXPRESSION_TIME_MS);
+		running.onmessage = (event: MessageEvent<ExpressionRun>) => {
+			clearTimeout(timer);
+			resolve(event.data);
+		};
+		running.postMessage({ bytes, input });
+	});
+}
+
 /**
- * Evaluates one pure expression on the engine (`POST /api/runtime/expressions/evaluate`): since
- * runtara 14.0.1 the browser's validator reads and checks a workflow but no longer runs any of
- * it. With `form`, the expression is a schema field's `:visible-when` or `:required-when`.
+ * Evaluates one pure expression here, in the browser: runtara compiles it (`compileExpression`,
+ * with the plain runtime module) into a module that imports nothing, and the module runs in a
+ * worker, stopped past its time. The server evaluates nothing. With `form`, the expression is a
+ * schema field's `:visible-when` or `:required-when`, and a bare name is one of the form's fields.
  */
 export async function evaluateLispExpression(
 	exprSource: string,
 	context: EvalExpressionContext
 ): Promise<EvaluateLispExpressionResult> {
 	try {
-		const res = await core.evaluateExpression(
-			'form' in context
-				? { source: exprSource, form: context.form }
+		await ensureWasmLoaded();
+		const form = 'form' in context;
+		const bindings = form ? {} : (context.bindings ?? {});
+		const names = Object.keys(bindings).sort();
+		const key = JSON.stringify([exprSource, names, form]);
+		let bytes = compiled.get(key);
+		if (!bytes) {
+			try {
+				bytes = compileExpression(await plainRuntime(), exprSource, JSON.stringify(names), form);
+			} catch (refusal) {
+				const raw = typeof refusal === 'string' ? refusal : String(refusal);
+				try {
+					const parsed = JSON.parse(raw) as { error?: string; diagnostic?: DiagnosticView };
+					return {
+						success: false,
+						error: parsed.error ?? raw,
+						...(parsed.diagnostic ? { diagnostic: parsed.diagnostic } : {})
+					};
+				} catch {
+					return { success: false, error: raw };
+				}
+			}
+			if (compiled.size >= KEPT_EXPRESSIONS) compiled.clear();
+			compiled.set(key, bytes);
+		}
+		const input = JSON.stringify(
+			form
+				? { data: context.form, variables: null, run: null, bindings: {} }
 				: {
-						source: exprSource,
 						data: context.data ?? {},
 						variables: context.variables ?? {},
 						run: context.run ?? {},
-						bindings: context.bindings ?? {}
+						bindings
 					}
 		);
-		if (res.success) return { success: true, value: res.value ?? null };
-		return {
-			success: false,
-			error:
-				res.error ?? (res.reason === 'limit' ? 'The expression ran past its limits.' : 'No value.'),
-			...(res.diagnostic ? { diagnostic: res.diagnostic as DiagnosticView } : {})
-		};
+		const run = await runWithLimit(bytes, input);
+		return run.ok
+			? { success: true, value: run.value ?? null }
+			: { success: false, error: run.error };
 	} catch (e) {
 		return { success: false, error: e instanceof Error ? e.message : String(e) };
 	}

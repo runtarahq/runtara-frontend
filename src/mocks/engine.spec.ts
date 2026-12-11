@@ -790,38 +790,6 @@ describe('mock engine DSL 4.0 Studio, Agent catalog, and ephemeral REPL parity',
 		}
 	});
 
-	it('evaluates one pure expression at POST /api/runtime/expressions/evaluate', async () => {
-		const e = createEngine('acme');
-		const server = setupServer(...handlers(e));
-		server.listen();
-		const prevBase = apiBase();
-		setApiBase('https://api.test.invalid');
-		configureRequests({ tenant: 'org_acme', strip: true, token: () => Promise.resolve(null) });
-		try {
-			const runsBefore = e.db.runs.length;
-			const tax = await core.evaluateExpression({
-				source: '(* (:amount data) (:taxRate variables))',
-				data: { amount: 100 },
-				variables: { taxRate: 0.1 }
-			});
-			expect(tax).toMatchObject({ success: true, value: 10 });
-
-			const visible = await core.evaluateExpression({
-				source: '(= (:role form) "admin")',
-				form: { role: 'admin' }
-			});
-			expect(visible).toMatchObject({ success: true, value: true });
-
-			const unresolved = await core.evaluateExpression({ source: '(+ nope 1)' });
-			expect(unresolved.success).toBe(false);
-			expect(unresolved.error).toContain('nope');
-			expect(e.db.runs.length).toBe(runsBefore);
-		} finally {
-			setApiBase(prevBase);
-			server.close();
-		}
-	});
-
 	it('evaluates POST /api/runtime/repl/eval and creates ZERO persisted runs, steps, or decisions', async () => {
 		const e = createEngine('acme');
 		const server = setupServer(...handlers(e));
