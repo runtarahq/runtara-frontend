@@ -6,7 +6,8 @@ import type {
 	FlowEdgeKind,
 	FlowGraphView,
 	FlowNode,
-	InsertAnchor
+	InsertAnchor,
+	SlotReturnView
 } from './types';
 import {
 	branchPillWords,
@@ -38,6 +39,7 @@ export type SlotHandleLayout = {
 	kind: 'body' | 'branch' | 'catch' | 'onWait';
 	isEmpty: boolean;
 	hasSelfEdge?: boolean;
+	slotReturn?: SlotReturnView;
 	frameX?: number;
 	frameY?: number;
 	frameWidth?: number;
@@ -555,7 +557,8 @@ export function layoutFlowGraph(view: FlowGraphView, options: LayoutOptions = {}
 					height: isEmpty ? contentH : slotBottomY - slotTopY,
 					kind: 'body',
 					isEmpty,
-					hasSelfEdge: hasControlSelfEdge(node.id, 'body')
+					hasSelfEdge: hasControlSelfEdge(node.id, 'body'),
+					slotReturn: node.slotReturns?.['body']
 				}
 			];
 
@@ -634,6 +637,7 @@ export function layoutFlowGraph(view: FlowGraphView, options: LayoutOptions = {}
 					kind: 'branch',
 					isEmpty: item.isEmpty,
 					hasSelfEdge: hasControlSelfEdge(node.id, item.slot),
+					slotReturn: node.slotReturns?.[item.slot],
 					frameX: curX,
 					frameY: lanesTopY,
 					frameWidth: item.laneW,
@@ -744,6 +748,7 @@ export function layoutFlowGraph(view: FlowGraphView, options: LayoutOptions = {}
 					kind: 'body',
 					isEmpty: bodyEmpty,
 					hasSelfEdge: hasControlSelfEdge(node.id, 'body'),
+					slotReturn: node.slotReturns?.['body'],
 					frameX: opts.containerPadX,
 					frameY: lanesTopY,
 					frameWidth: bodyW,
@@ -773,6 +778,7 @@ export function layoutFlowGraph(view: FlowGraphView, options: LayoutOptions = {}
 						kind: 'catch',
 						isEmpty: item.isEmpty,
 						hasSelfEdge: hasControlSelfEdge(node.id, item.slot),
+						slotReturn: node.slotReturns?.[item.slot],
 						frameX: curX,
 						frameY: lanesTopY,
 						frameWidth: item.colW,
@@ -852,6 +858,7 @@ export function layoutFlowGraph(view: FlowGraphView, options: LayoutOptions = {}
 				kind: 'onWait',
 				isEmpty: onWaitEmpty,
 				hasSelfEdge: hasControlSelfEdge(node.id, 'on-wait'),
+				slotReturn: node.slotReturns?.['on-wait'],
 				frameX,
 				frameY,
 				frameWidth: frameW,

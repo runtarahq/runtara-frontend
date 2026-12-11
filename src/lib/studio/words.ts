@@ -50,10 +50,10 @@ export function sentenceCase(raw: string): string {
  */
 export function stepName(node: Pick<FlowNode, 'id' | 'label' | 'kind' | 'named'>): string {
 	const label = node.label?.trim();
+	if (node.named === false) return kindWords(node.kind);
 	if (label && label !== node.id) return label;
 	if (node.kind === 'Finish') return 'Done';
 	if (node.kind === 'Start') return label || 'Start';
-	if (node.named === false) return kindWords(node.kind);
 	const fromId =
 		node.id && (node.named === true || !LEGACY_GENERATED_ID.test(node.id))
 			? sentenceCase(node.id)
@@ -65,7 +65,8 @@ export function stepName(node: Pick<FlowNode, 'id' | 'label' | 'kind' | 'named'>
  * Ids an older projection made up for nodes it had no name for. Read only when the projection
  * does not say whether a node is `named` (before runtara 16); never for a run's steps.
  */
-const LEGACY_GENERATED_ID = /^(merge|node|step)[:_-]?\d*$/;
+const LEGACY_GENERATED_ID =
+	/^(?:(?:merge|node|step)[:_-]?\d*|(?:if|cond|case|try|parallel|split|while|call|fail|bind)[:_-]\d+)$/;
 
 /** A branch or slot pill: "true" → "Yes", "false"/"else" → "No", "default" → "Otherwise". */
 export function branchWords(raw: string | undefined | null): string {

@@ -307,4 +307,72 @@ describe('StudioInspector.svelte (Chromium browser)', () => {
 			text: 'Logs before the approval'
 		});
 	});
+
+	it('shows pure path return values on Try and hides durable controls on pure visual Split', async () => {
+		const span = { start: 0, end: 0, startLine: 1, startCol: 1, endLine: 1, endCol: 1 };
+		const tryNode: FlowNode = {
+			id: 'try-1',
+			named: false,
+			kind: 'Try',
+			label: 'try-1',
+			span,
+			slotReturns: {
+				'catch:else': {
+					exprSource: '{:notified false :reason "no-conversation"}',
+					span
+				}
+			},
+			detail: { kind: 'try', errorVar: 'err', hasElse: true }
+		};
+		const pureSplitNode: FlowNode = {
+			id: 'results',
+			named: true,
+			kind: 'Split',
+			label: 'results',
+			span,
+			detail: {
+				kind: 'split',
+				syntax: 'mapv',
+				itemVar: 'doc',
+				collectionExpr: 'docs',
+				breakpoint: false
+			}
+		};
+		const syntheticGraph: FlowGraphView = {
+			workflowName: 'test',
+			config: { rateLimitBudgetMs: 0 },
+			nodes: [tryNode, pureSplitNode],
+			edges: []
+		};
+
+		const first = await render(StudioInspector, {
+			props: {
+				flowGraph: syntheticGraph,
+				lispSource: SOURCE,
+				selectedNode: tryNode,
+				onApplyEdit: () => Promise.resolve(true),
+				onSelectNode: () => {}
+			}
+		});
+		const returns = page.getByTestId('inspector-slot-returns');
+		await expect.element(returns).toBeVisible();
+		await expect.element(returns).toMatchTextContent(/If it fails/);
+		await expect.element(returns).toMatchTextContent(/returns notified, reason/);
+		await expect.element(returns).toMatchTextContent(/no-conversation/);
+		await first.unmount();
+
+		await render(StudioInspector, {
+			props: {
+				flowGraph: syntheticGraph,
+				lispSource: SOURCE,
+				selectedNode: pureSplitNode,
+				onApplyEdit: () => Promise.resolve(true),
+				onSelectNode: () => {}
+			}
+		});
+		expect(document.querySelector('#split-par')).toBeNull();
+		expect(document.querySelector('#ctrl-durable')).toBeNull();
+		expect(document.querySelector('#ctrl-step-id')).toBeNull();
+		expect(document.querySelector('#split-collection')).not.toBeNull();
+	});
 });

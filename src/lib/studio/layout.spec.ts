@@ -1057,4 +1057,111 @@ describe('layoutFlowGraph: one card width and ways in words', () => {
 			[]
 		);
 	});
+
+	it('forwards slotReturns onto container slot handles and routes Split closing join edges', () => {
+		const span = { start: 0, end: 0, startLine: 1, startCol: 1, endLine: 1, endCol: 1 };
+		const view: FlowGraphView = {
+			workflowName: 'slot-return-test',
+			config: { rateLimitBudgetMs: 0 },
+			nodes: [
+				{
+					id: 'start',
+					kind: 'Start',
+					label: 'Start',
+					span,
+					detail: { kind: 'start', dataParam: 'data' }
+				},
+				{
+					id: 'fail-notices',
+					runtimeStepId: 'fail-notices',
+					named: true,
+					kind: 'Split',
+					label: 'fail-notices',
+					span,
+					isContainer: true,
+					children: ['try-1'],
+					detail: {
+						kind: 'split',
+						syntax: 'mapv',
+						itemVar: 'f',
+						collectionExpr: 'failures',
+						breakpoint: false
+					}
+				},
+				{
+					id: 'try-1',
+					named: false,
+					kind: 'Try',
+					label: 'try-1',
+					span,
+					parentId: 'fail-notices',
+					slot: 'body',
+					isContainer: true,
+					children: ['erp-alert'],
+					slotReturns: {
+						'catch:else': {
+							exprSource: '{:orderId (:orderId f) :notified false}',
+							span
+						}
+					},
+					detail: { kind: 'try', errorVar: 'err', hasElse: true }
+				},
+				{
+					id: 'erp-alert',
+					runtimeStepId: 'erp-alert',
+					named: true,
+					kind: 'Agent',
+					label: 'erp-alert',
+					span,
+					parentId: 'try-1',
+					slot: 'body',
+					detail: {
+						kind: 'agent',
+						agentId: 'conversation',
+						capabilityId: 'reply',
+						inputs: {},
+						breakpoint: false
+					}
+				},
+				{
+					id: 'finish',
+					kind: 'Finish',
+					label: 'Output',
+					span,
+					detail: { kind: 'finish', returnExpr: 'fail-notices' }
+				}
+			],
+			edges: [
+				{ id: 'e1', from: 'start', to: 'fail-notices', kind: 'next' },
+				{
+					id: 'e2',
+					from: 'fail-notices',
+					to: 'try-1',
+					kind: 'branch',
+					label: 'body',
+					insertAnchor: { kind: 'intoSlot', containerNodeId: 'fail-notices', slot: 'body' }
+				},
+				{
+					id: 'e3',
+					from: 'try-1',
+					to: 'erp-alert',
+					kind: 'next',
+					label: 'body',
+					insertAnchor: { kind: 'intoSlot', containerNodeId: 'try-1', slot: 'body' }
+				},
+				{ id: 'e4', from: 'erp-alert', to: 'try-1', kind: 'join' },
+				{ id: 'e5', from: 'try-1', to: 'fail-notices', kind: 'join' },
+				{ id: 'e6', from: 'fail-notices', to: 'finish', kind: 'next' }
+			]
+		};
+
+		const res = layoutFlowGraph(view);
+		const tryNode = res.nodes.find((n) => n.id === 'try-1');
+		const catchElse = tryNode?.data.slotHandles?.find((s) => s.slot === 'catch:else');
+		expect(catchElse?.isEmpty).toBe(true);
+		expect(catchElse?.slotReturn?.exprSource).toBe('{:orderId (:orderId f) :notified false}');
+
+		const splitJoinEdge = res.edges.find((e) => e.id === 'e5');
+		expect(splitJoinEdge?.targetHandle).toBe('slot-join:body');
+	});
 });

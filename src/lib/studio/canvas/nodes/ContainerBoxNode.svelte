@@ -7,7 +7,7 @@
 	import RunBadge from '../RunBadge.svelte';
 	import StudioNodeIcon from '../StudioNodeIcon.svelte';
 	import NoteGlyph from './NoteGlyph.svelte';
-	import { cardName, cardSettings } from '../card-words';
+	import { cardName, cardSettings, slotReturnWords } from '../card-words';
 
 	let { data, selected }: NodeProps<StudioFlowNode> = $props();
 	const actions = getContext<StudioCanvasActionsContext | undefined>(STUDIO_CANVAS_ACTIONS_KEY);
@@ -143,25 +143,44 @@
 					>
 						<span class="truncate">{slot.label}</span>
 					</div>
-					{#if slot.isEmpty && !slot.hasSelfEdge && !readonly}
-						<div data-studio-box="empty-slot" class="flex items-center justify-center">
-							<button
-								type="button"
-								class="studio-slot-interactive nopan nodrag rounded-full border border-dashed border-border-strong bg-white px-2.5 py-1 text-micro font-medium text-secondary hover:border-brand hover:text-ink"
-								onclick={(e) => {
-									e.stopPropagation();
-									actions?.onInsertAt(
-										{
-											kind: 'intoSlot',
-											containerNodeId: flowNode.id,
-											slot: slot.slot
-										},
-										centreOf(e.currentTarget)
-									);
-								}}
-							>
-								+ Add step
-							</button>
+					{#if slot.isEmpty && !slot.hasSelfEdge && (slot.slotReturn || !readonly)}
+						<div
+							data-studio-box="empty-slot"
+							class="flex flex-col items-center justify-center gap-1.5 px-2"
+						>
+							{#if slot.slotReturn}
+								<button
+									type="button"
+									data-testid="studio-slot-return"
+									data-slot={slot.slot}
+									class="studio-slot-interactive nopan nodrag max-w-full truncate rounded-full border border-hairline bg-white/95 px-2.5 py-0.5 text-2xs font-medium text-secondary hover:border-brand hover:text-ink"
+									onclick={(e) => {
+										e.stopPropagation();
+										actions?.onSelectNode(flowNode.id);
+									}}
+								>
+									{slotReturnWords(slot.slotReturn.exprSource)}
+								</button>
+							{/if}
+							{#if !readonly}
+								<button
+									type="button"
+									class="studio-slot-interactive nopan nodrag rounded-full border border-dashed border-border-strong bg-white px-2.5 py-1 text-micro font-medium text-secondary hover:border-brand hover:text-ink"
+									onclick={(e) => {
+										e.stopPropagation();
+										actions?.onInsertAt(
+											{
+												kind: 'intoSlot',
+												containerNodeId: flowNode.id,
+												slot: slot.slot
+											},
+											centreOf(e.currentTarget)
+										);
+									}}
+								>
+									+ Add step
+								</button>
+							{/if}
 						</div>
 					{/if}
 				</div>
@@ -229,47 +248,85 @@
 						>
 							<span class="truncate">{slot.label}</span>
 						</div>
-						{#if slot.isEmpty && !slot.hasSelfEdge && !readonly}
-							<div data-studio-box="empty-slot" class="flex items-center justify-center">
-								<button
-									type="button"
-									class="studio-slot-interactive nopan nodrag rounded-full border border-dashed border-border-strong bg-white px-2.5 py-1 text-micro font-medium text-secondary hover:border-brand hover:text-ink"
-									onclick={(e) => {
-										e.stopPropagation();
-										actions?.onInsertAt(
-											{
-												kind: 'intoSlot',
-												containerNodeId: flowNode.id,
-												slot: slot.slot
-											},
-											centreOf(e.currentTarget)
-										);
-									}}
-								>
-									+ Add step
-								</button>
+						{#if slot.isEmpty && !slot.hasSelfEdge && (slot.slotReturn || !readonly)}
+							<div
+								data-studio-box="empty-slot"
+								class="flex flex-col items-center justify-center gap-1.5 px-2"
+							>
+								{#if slot.slotReturn}
+									<button
+										type="button"
+										data-testid="studio-slot-return"
+										data-slot={slot.slot}
+										class="studio-slot-interactive nopan nodrag max-w-full truncate rounded-full border border-hairline bg-white/95 px-2.5 py-0.5 text-2xs font-medium text-secondary hover:border-brand hover:text-ink"
+										onclick={(e) => {
+											e.stopPropagation();
+											actions?.onSelectNode(flowNode.id);
+										}}
+									>
+										{slotReturnWords(slot.slotReturn.exprSource)}
+									</button>
+								{/if}
+								{#if !readonly}
+									<button
+										type="button"
+										class="studio-slot-interactive nopan nodrag rounded-full border border-dashed border-border-strong bg-white px-2.5 py-1 text-micro font-medium text-secondary hover:border-brand hover:text-ink"
+										onclick={(e) => {
+											e.stopPropagation();
+											actions?.onInsertAt(
+												{
+													kind: 'intoSlot',
+													containerNodeId: flowNode.id,
+													slot: slot.slot
+												},
+												centreOf(e.currentTarget)
+											);
+										}}
+									>
+										+ Add step
+									</button>
+								{/if}
 							</div>
 						{/if}
 					</div>
-				{:else if slot.isEmpty && !slot.hasSelfEdge && !readonly}
-					<div data-studio-box="empty-body" class="flex items-center justify-center">
-						<button
-							type="button"
-							class="studio-slot-interactive nopan nodrag rounded-full border border-dashed border-border-strong bg-white px-2.5 py-1 text-micro font-medium text-secondary hover:border-brand hover:text-ink"
-							onclick={(e) => {
-								e.stopPropagation();
-								actions?.onInsertAt(
-									{
-										kind: 'intoSlot',
-										containerNodeId: flowNode.id,
-										slot: slot.slot
-									},
-									centreOf(e.currentTarget)
-								);
-							}}
-						>
-							+ Add step
-						</button>
+				{:else if slot.isEmpty && !slot.hasSelfEdge && (slot.slotReturn || !readonly)}
+					<div
+						data-studio-box="empty-body"
+						class="flex flex-col items-center justify-center gap-1.5 px-2"
+					>
+						{#if slot.slotReturn}
+							<button
+								type="button"
+								data-testid="studio-slot-return"
+								data-slot={slot.slot}
+								class="studio-slot-interactive nopan nodrag max-w-full truncate rounded-full border border-hairline bg-white/95 px-2.5 py-0.5 text-2xs font-medium text-secondary hover:border-brand hover:text-ink"
+								onclick={(e) => {
+									e.stopPropagation();
+									actions?.onSelectNode(flowNode.id);
+								}}
+							>
+								{slotReturnWords(slot.slotReturn.exprSource)}
+							</button>
+						{/if}
+						{#if !readonly}
+							<button
+								type="button"
+								class="studio-slot-interactive nopan nodrag rounded-full border border-dashed border-border-strong bg-white px-2.5 py-1 text-micro font-medium text-secondary hover:border-brand hover:text-ink"
+								onclick={(e) => {
+									e.stopPropagation();
+									actions?.onInsertAt(
+										{
+											kind: 'intoSlot',
+											containerNodeId: flowNode.id,
+											slot: slot.slot
+										},
+										centreOf(e.currentTarget)
+									);
+								}}
+							>
+								+ Add step
+							</button>
+						{/if}
 					</div>
 				{/if}
 			{/each}

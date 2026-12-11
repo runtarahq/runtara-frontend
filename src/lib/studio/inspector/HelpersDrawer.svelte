@@ -280,10 +280,20 @@
 					{#each helpers as helper (helper.name)}
 						<li class="rounded-control border border-hairline bg-tint p-2.5">
 							<div class="flex items-center justify-between gap-2">
-								<div class="min-w-0 truncate text-meta">
-									<span class="mono font-semibold text-ink">{helper.name}</span>
+								<div class="flex min-w-0 items-center gap-1.5 text-meta">
+									<span class="truncate mono font-semibold text-ink">{helper.name}</span>
 									{#if (helper.params ?? []).length > 0}
-										<span class="text-muted">· takes {(helper.params ?? []).join(', ')}</span>
+										<span class="truncate text-muted">
+											· takes {(helper.params ?? []).join(', ')}
+										</span>
+									{/if}
+									{#if helper.canFail}
+										<span
+											data-testid="helper-can-fail-badge"
+											class="shrink-0 rounded-full border border-waiting-border bg-waiting-surface px-1.5 py-0.5 text-2xs font-medium text-waiting-text"
+										>
+											can fail
+										</span>
 									{/if}
 								</div>
 								{#if !readonly}
