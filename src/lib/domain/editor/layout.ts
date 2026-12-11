@@ -860,41 +860,7 @@ export function layoutExecutionPlan(
 			recordSideX(-END_PILL_WIDTH / 2, END_PILL_WIDTH / 2);
 		}
 
-		// 2. AiAgent tools, memory, mcpToolsets
-		if (step.stepType === 'AiAgent') {
-			const sideIds = [
-				...(step.tools ?? []).map((id) => ({ id, prefix: 'Tool' })),
-				...(step.memory ?? []).map((id) => ({ id, prefix: 'Memory' })),
-				...(step.mcpToolsets ?? []).map((id) => ({ id, prefix: 'MCP' }))
-			];
-			for (const item of sideIds) {
-				const ts = steps[item.id];
-				if (!ts) continue;
-				hasSide = true;
-				if (visitedInLayout.has(ts.id)) {
-					pushEdge(`e:${step.id}-${ts.id}`, step.id, ts.id, {
-						sourceHandle: 'side-right',
-						targetHandle: 'left',
-						tone: 'dashed',
-						label: item.prefix
-					});
-					continue;
-				}
-				visitedInLayout.add(ts.id);
-				const node = makeStepNode(ts, 0, sideY);
-				nodes.push(node);
-				pushEdge(`e:${step.id}-${ts.id}`, step.id, ts.id, {
-					sourceHandle: 'side-right',
-					targetHandle: 'left',
-					tone: 'dashed',
-					label: item.prefix
-				});
-				sideY += (node.height ?? CARD_HEIGHT_BASE) + 14;
-				recordSideX(-CARD_WIDTH / 2, CARD_WIDTH / 2);
-			}
-		}
-
-		// 3. Before waiting (onWait)
+		// 2. Before waiting (onWait)
 		if (step.onWait && steps[step.onWait]) {
 			hasSide = true;
 			pillCounter += 1;
@@ -949,7 +915,7 @@ export function layoutExecutionPlan(
 			}
 		}
 
-		// 4. Error paths & onError (amber side path)
+		// 3. Error paths & onError (amber side path)
 		const errorTargets: {
 			targetId: Id;
 			label: string;
@@ -1030,7 +996,7 @@ export function layoutExecutionPlan(
 			}
 		}
 
-		// 5. Pinned notes
+		// 4. Pinned notes
 		for (const note of meta.notesByStepId.get(step.id) ?? []) {
 			hasSide = true;
 			const noteNode: NoteFlowNode = {

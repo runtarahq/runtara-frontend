@@ -8,7 +8,6 @@
 	import { durationWords, kindWords, stepName } from '../words';
 	import { getLexicalSiblingNeighbors, wouldInvertDataFlow } from './inspector-helpers';
 	import AgentStepForm from './AgentStepForm.svelte';
-	import AiAgentForm from './AiAgentForm.svelte';
 	import BindingInspectorForm from './BindingInspectorForm.svelte';
 	import ControlStepForm from './ControlStepForm.svelte';
 	import DataFlowLineage from './DataFlowLineage.svelte';
@@ -331,16 +330,6 @@
 					/>
 				{:else if selectedNode.detail.kind === 'agent'}
 					<AgentStepForm node={selectedNode} {flowGraph} {readonly} {onApplyEdit} {next} {more} />
-				{:else if selectedNode.detail.kind === 'aiAgent'}
-					<AiAgentForm
-						node={selectedNode}
-						{flowGraph}
-						{lispSource}
-						{readonly}
-						{onApplyEdit}
-						{next}
-						{more}
-					/>
 				{:else if selectedNode.detail.kind === 'merge'}
 					<section class="border-b border-hairline px-4 py-3">
 						<p class="text-support text-secondary">

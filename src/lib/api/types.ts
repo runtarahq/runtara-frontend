@@ -876,8 +876,6 @@ export interface ExecutionStep {
 	severity?: 'error' | 'warning' | (string & {});
 	workflowId?: Id;
 	pinnedVersion?: number | null;
-	model?: string;
-	instructions?: string;
 	message?: MappingValue | string;
 	outputSchema?: Record<string, SchemaField>;
 	durationMs?: MappingValue | number;
@@ -896,9 +894,6 @@ export interface ExecutionStep {
 	onError?: Id | null;
 	errorPaths?: { priority: number; condition: ConditionExpr; next: Id }[];
 	onWait?: Id | null;
-	tools?: Id[];
-	memory?: Id[];
-	mcpToolsets?: Id[];
 	maxRetries?: number;
 	retryDelayMs?: number;
 	timeoutMs?: number;

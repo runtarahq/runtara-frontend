@@ -177,11 +177,7 @@ export function getOutgoingEdges(
 }
 
 export function getAllReferencedStepIds(step: ExecutionStep): Id[] {
-	const out = getOutgoingEdges(step).map((e) => e.targetId);
-	for (const id of step.tools ?? []) out.push(id);
-	for (const id of step.memory ?? []) out.push(id);
-	for (const id of step.mcpToolsets ?? []) out.push(id);
-	return out;
+	return getOutgoingEdges(step).map((e) => e.targetId);
 }
 
 export function slotToInsertTarget(
@@ -246,11 +242,6 @@ export function analyzePlan(plan: ExecutionPlan): PlanGraphMeta {
 				visitScope(e.targetId, childScope);
 			} else {
 				visitScope(e.targetId, scope);
-			}
-		}
-		for (const sideId of [...(st.tools ?? []), ...(st.memory ?? []), ...(st.mcpToolsets ?? [])]) {
-			if (steps[sideId]) {
-				visitScope(sideId, scope);
 			}
 		}
 	};
@@ -744,12 +735,6 @@ export function availableValuesAt(
 
 	// 4. Upstream reachable steps + strict dominator check for guaranteed vs "may be missing"
 	if (plan.entryPoint && steps[plan.entryPoint] && meta.reachableStepIds.has(stepId)) {
-		const getSideToolIds = (st: ExecutionStep): Id[] => [
-			...(st.tools ?? []),
-			...(st.memory ?? []),
-			...(st.mcpToolsets ?? [])
-		];
-
 		const canReachTargetWithout = (
 			startId: Id,
 			targetId: Id,
@@ -778,7 +763,7 @@ export function availableValuesAt(
 				if (!st) continue;
 
 				if (cur === excludedId) {
-					// excludedId did not complete normally: only error, onWait, and internal AI tool edges may still run
+					// excludedId did not complete normally: only error and onWait edges may still run
 					for (const e of getOutgoingEdges(st)) {
 						if (
 							(e.slot.kind === 'error-default' ||
@@ -788,9 +773,6 @@ export function availableValuesAt(
 						) {
 							q.push(e.targetId);
 						}
-					}
-					for (const sideId of getSideToolIds(st)) {
-						if (steps[sideId] && !visited.has(sideId)) q.push(sideId);
 					}
 					continue;
 				}
@@ -841,9 +823,6 @@ export function availableValuesAt(
 						q.push(e.targetId);
 					}
 				}
-				for (const sideId of getSideToolIds(st)) {
-					if (steps[sideId] && !visited.has(sideId)) q.push(sideId);
-				}
 			}
 			activePairs.delete(pairKey);
 			return false;
@@ -860,12 +839,6 @@ export function availableValuesAt(
 				const list = revAdj.get(e.targetId) ?? [];
 				list.push(st.id);
 				revAdj.set(e.targetId, list);
-			}
-			for (const sideId of getSideToolIds(st)) {
-				if (!steps[sideId]) continue;
-				const list = revAdj.get(sideId) ?? [];
-				list.push(st.id);
-				revAdj.set(sideId, list);
 			}
 		}
 		const ancestors = new Set<Id>();
@@ -892,9 +865,6 @@ export function availableValuesAt(
 			if (!st) continue;
 			for (const e of getOutgoingEdges(st)) {
 				if (!bfsVisited.has(e.targetId)) bq.push(e.targetId);
-			}
-			for (const sideId of getSideToolIds(st)) {
-				if (steps[sideId] && !bfsVisited.has(sideId)) bq.push(sideId);
 			}
 		}
 
@@ -961,8 +931,6 @@ export function availableValuesAt(
 					addField('completedCount', 'completed count', 'integer', null);
 				} else if (anc.stepType === 'Table') {
 					addField('rows', 'rows', 'array', null);
-				} else if (anc.stepType === 'AiAgent') {
-					addField('text', 'answer', 'string', null);
 				} else {
 					addField('output', 'output', 'object', runStep?.outputs ?? null);
 				}
@@ -1288,9 +1256,6 @@ export function removeStep(
 				.filter((p) => Boolean(p.next))
 				.map((p, idx) => ({ ...p, priority: idx + 1 }));
 		}
-		if (s.tools) s.tools = s.tools.filter((id) => id !== stepId);
-		if (s.memory) s.memory = s.memory.filter((id) => id !== stepId);
-		if (s.mcpToolsets) s.mcpToolsets = s.mcpToolsets.filter((id) => id !== stepId);
 	}
 	delete nextPlan.steps[stepId];
 	if (nextPlan.notes) {

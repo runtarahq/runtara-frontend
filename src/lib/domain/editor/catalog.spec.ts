@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-	AI_MODEL_CATALOG,
 	HELPER_STEP_TYPES,
 	formatConditionSummary,
 	formatFailurePolicyWords,
@@ -15,7 +14,6 @@ describe('editor catalog', () => {
 		expect(getStepKindMeta({ stepType: 'Split' }).label).toBe('For each');
 		expect(getStepKindMeta({ stepType: 'While' }).label).toBe('Repeat while');
 		expect(getStepKindMeta({ stepType: 'Parallel' }).label).toBe('At the same time');
-		expect(getStepKindMeta({ stepType: 'AiAgent' }).label).toBe('AI step');
 		expect(getStepKindMeta({ stepType: 'EmbedWorkflow' }).label).toBe('Run another workflow');
 		expect(getStepKindMeta({ stepType: 'Finish' }).label).toBe('Done');
 		expect(getStepKindMeta({ stepType: 'Error' }).label).toBe('Stop with an error');
@@ -39,7 +37,6 @@ describe('editor catalog', () => {
 
 	it('enforces distinct default failure policies and formats overrides mechanically', () => {
 		expect(getStepKindMeta({ stepType: 'Http' }).defaultFailure.maxRetries).toBe(3);
-		expect(getStepKindMeta({ stepType: 'AiAgent' }).defaultFailure.maxRetries).toBe(0);
 		expect(getStepKindMeta({ stepType: 'Split' }).defaultFailure.maxRetries).toBe(0);
 
 		expect(formatFailurePolicyWords({ id: 's1', stepType: 'Http' })).toBeNull();
@@ -49,16 +46,15 @@ describe('editor catalog', () => {
 		expect(formatFailurePolicyWords({ id: 's1', stepType: 'Http', maxRetries: 0 })).toBe(
 			'no retries'
 		);
-		expect(formatFailurePolicyWords({ id: 's1', stepType: 'AiAgent', maxRetries: 2 })).toBe(
+		expect(formatFailurePolicyWords({ id: 's1', stepType: 'Split', maxRetries: 2 })).toBe(
 			'2 retries'
 		);
 	});
 
-	it('exposes fixed helper step types and AI model shutdown dates', () => {
+	it('exposes fixed helper step types', () => {
 		expect(HELPER_STEP_TYPES.has('CurrentTimestamp')).toBe(true);
 		expect(HELPER_STEP_TYPES.has('FormatString')).toBe(true);
 		expect(HELPER_STEP_TYPES.has('Http')).toBe(false);
-		expect(AI_MODEL_CATALOG.some((m) => m.shutdownDate !== null)).toBe(true);
 	});
 
 	it('formats Rule-2 step summaries, conditions, mappings, and searches palette items', () => {

@@ -114,20 +114,7 @@ describe('panel-words: text without code quotes', () => {
 });
 
 describe('panel-words: outputs and next', () => {
-	it('names outputs from answer fields, response fields, or what later steps read', () => {
-		const ai = node({
-			id: 'ai',
-			kind: 'AiAgent',
-			detail: {
-				kind: 'aiAgent',
-				system: '"x"',
-				user: '"y"',
-				breakpoint: false,
-				outputSchema: { summary: { type: 'string' }, score: { type: 'number' } }
-			}
-		});
-		expect(stepOutputs(ai, graph([ai])).map((o) => o.name)).toEqual(['summary', 'score']);
-
+	it('names outputs from response fields, or what later steps read', () => {
 		const wait = node({
 			id: 'wait',
 			kind: 'WaitForSignal',

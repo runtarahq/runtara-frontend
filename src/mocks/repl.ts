@@ -247,6 +247,38 @@ export const AGENT_CATALOG_MOCK: AgentInfo[] = [
 				trusted: false
 			}
 		]
+	},
+	{
+		// A workflow published as an agent: an AI agent is an ordinary workflow, called like any
+		// agent (runtara's docs/ai-agent-workflow.md).
+		id: 'ai-agent',
+		name: 'AI agent',
+		description: 'Asks a model in turns and calls the workflows it may use as tools.',
+		hasSideEffects: true,
+		supportsConnections: false,
+		integrationIds: [],
+		capabilities: [
+			{
+				id: 'run',
+				name: 'Run',
+				displayName: 'Run',
+				description: 'Answer a request with a model, calling tools as it asks.',
+				inputType: 'AiAgentInput',
+				inputs: [
+					{ name: 'system', type: 'string', required: true },
+					{ name: 'user', type: 'string', required: true },
+					{ name: 'llm', type: 'string', required: true },
+					{ name: 'model', type: 'string', required: false },
+					{ name: 'scope', type: 'object', required: false },
+					{ name: 'outputSchema', type: 'object', required: false }
+				],
+				output: { type: 'object', displayName: 'Answer' },
+				hasSideEffects: true,
+				isIdempotent: false,
+				rateLimited: false,
+				trusted: false
+			}
+		]
 	}
 ];
 

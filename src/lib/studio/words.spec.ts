@@ -10,7 +10,7 @@ import {
 
 describe('studio words', () => {
 	it('names kinds as spec 15 does', () => {
-		expect(kindWords('AiAgent')).toBe('AI step');
+		expect(kindWords('Agent')).toBe('App step');
 		expect(kindWords('WaitForSignal')).toBe('Wait for a signal');
 		expect(kindWords('Case')).toBe('Route by value');
 		expect(kindWords('SomethingNew')).toBe('Something new');

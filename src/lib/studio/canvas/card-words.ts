@@ -223,8 +223,6 @@ export function cardSettings(node: FlowNode): string {
 			const parts = [sentenceCase(d.agentId), sentenceCase(d.capabilityId)].filter(Boolean);
 			return parts.join(' · ') || kindWords(node.kind);
 		}
-		case 'aiAgent':
-			return d.model ? `Model ${d.model}` : kindWords(node.kind);
 		case 'embedWorkflow':
 			return d.childVersion && d.childVersion !== 'latest'
 				? `Runs another workflow · version ${d.childVersion}`

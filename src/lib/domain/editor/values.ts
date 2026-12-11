@@ -208,11 +208,6 @@ function operationalStepOrder(plan: ExecutionPlan): Id[] {
 				q.push(e.targetId);
 			}
 		}
-		for (const sideId of [...(st.tools ?? []), ...(st.memory ?? []), ...(st.mcpToolsets ?? [])]) {
-			if (steps[sideId] && !visited.has(sideId)) {
-				q.push(sideId);
-			}
-		}
 	}
 	return order;
 }

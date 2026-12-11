@@ -9,7 +9,8 @@
 //
 // Agents and capabilities used here exist in AGENT_CATALOG_MOCK (src/mocks/repl.ts): app calls
 // go through `http/http-request` with the app's connection, tables through `tables/*`, Slack
-// through `slack/post-message` and email through `email/send-email`.
+// through `slack/post-message`, email through `email/send-email`, and the AI agent (a
+// published workflow agent) through `ai-agent/run`.
 import type { Id } from '#lib/api/types.js';
 import type { Db, StepDef, WorkflowRec } from '../db';
 
@@ -846,7 +847,7 @@ const HAND_WRITTEN: Record<string, Author> = {
 			{
 				stepId: 'step-ai-translate',
 				name: 'Translate to German',
-				type: 'AiAgent',
+				type: 'Agent',
 				kindLabel: 'AI agent'
 			},
 			slackStep('step-post-summary', 'Post summary to #content')
@@ -854,7 +855,8 @@ const HAND_WRITTEN: Record<string, Author> = {
 		const source = `(ns ${nsOf(wf)}
   (:require [runtara.core :as wf]
             [tables :as tables]
-            [slack :as slack]))
+            [slack :as slack]
+            [ai-agent :as ai]))
 
 (def config
   {:name ${str(wf.name)}
@@ -871,16 +873,15 @@ const HAND_WRITTEN: Record<string, Author> = {
                      :parallelism 3}
                    (pmap
                      (fn [article]
-                       (wf/ai-agent
-                         {:model "claude-sonnet-4-5"
-                          :system "Translate the article clearly for DACH readers. Keep product names in English."
+                       (ai/run
+                         {:system "Translate the article clearly for DACH readers. Keep product names in English."
                           :user (str "Translate " (:title article) "\\n\\n" (:body article))
-                          :tools {:glossary {:tool-type :agent
-                                             :description "Look up glossary"
-                                             :agent-id "tables"
-                                             :capability-id "query-rows"}}
-                          :output-schema {:title_de {:type :string :label "German title" :required true}
-                                          :body_de {:type :string :label "German body" :required true}}}
+                          :llm "anthropic_api_key:content"
+                          :model "claude-sonnet-4-5"
+                          :scope {:allow {:tags ["glossary"]}}
+                          :outputSchema {:type "object"
+                                         :properties {:title_de {:type "string"} :body_de {:type "string"}}
+                                         :required ["title_de" "body_de"]}}
                          {:id "step-ai-translate"
                           :name "Translate to German"}))
                      (:rows articles))

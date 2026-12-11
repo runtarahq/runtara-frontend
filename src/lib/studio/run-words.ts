@@ -265,7 +265,6 @@ function safeJson(v: unknown, max: number): string {
 /** Kinds that always record a step when they run: no record means the run did not reach them. */
 const RECORDED_KINDS = new Set([
 	'Agent',
-	'AiAgent',
 	'EmbedWorkflow',
 	'Delay',
 	'WaitForSignal',

@@ -264,7 +264,7 @@ describe('layoutFlowGraph (deterministic bottom-up tree-box layout)', () => {
 		expect(first).toEqual(second);
 	});
 
-	it('maps all 21 FlowNodeKind values to expected StudioNodeType and fixed dimensions', () => {
+	it('maps all 20 FlowNodeKind values to expected StudioNodeType and fixed dimensions', () => {
 		const span = { start: 0, end: 1, startLine: 1, startCol: 1, endLine: 1, endCol: 2 };
 		const makeDetail = (kind: FlowNodeKind): FlowNodeDetail => {
 			switch (kind) {
@@ -276,8 +276,6 @@ describe('layoutFlowGraph (deterministic bottom-up tree-box layout)', () => {
 					return { kind: 'binding', pattern: 'x', exprSource: '1', isPure: true };
 				case 'Agent':
 					return { kind: 'agent', agentId: 'http', capabilityId: 'get', breakpoint: false };
-				case 'AiAgent':
-					return { kind: 'aiAgent', system: 's', user: 'u', breakpoint: false };
 				case 'EmbedWorkflow':
 					return {
 						kind: 'embedWorkflow',
@@ -344,7 +342,6 @@ describe('layoutFlowGraph (deterministic bottom-up tree-box layout)', () => {
 			'Finish',
 			'Binding',
 			'Agent',
-			'AiAgent',
 			'EmbedWorkflow',
 			'Delay',
 			'WaitForSignal',
@@ -372,20 +369,7 @@ describe('layoutFlowGraph (deterministic bottom-up tree-box layout)', () => {
 			detail: makeDetail(kind)
 		}));
 
-		// Also include AiAgent with tools (280x96) and WaitForSignal :on-wait container
-		nodes.push({
-			id: 'ai-with-tools',
-			kind: 'AiAgent',
-			label: 'AI Tools',
-			span,
-			detail: {
-				kind: 'aiAgent',
-				system: 's',
-				user: 'u',
-				breakpoint: false,
-				tools: [{ name: 'lookup', toolType: 'Agent', target: 'http' }]
-			}
-		});
+		// Also include a WaitForSignal :on-wait container
 		nodes.push({
 			id: 'wait-container',
 			kind: 'WaitForSignal',
@@ -409,8 +393,6 @@ describe('layoutFlowGraph (deterministic bottom-up tree-box layout)', () => {
 		expect(byId.get('n-Finish')).toMatchObject({ type: 'startFinish', width: 280, height: 42 });
 		expect(byId.get('n-Binding')).toMatchObject({ type: 'bindingChip', width: 280, height: 36 });
 		expect(byId.get('n-Agent')).toMatchObject({ type: 'stepCard', width: 280, height: 76 });
-		expect(byId.get('n-AiAgent')).toMatchObject({ type: 'stepCard', width: 280, height: 76 });
-		expect(byId.get('ai-with-tools')).toMatchObject({ type: 'stepCard', width: 280, height: 96 });
 		expect(byId.get('n-EmbedWorkflow')).toMatchObject({ type: 'stepCard', width: 280, height: 76 });
 		expect(byId.get('n-Delay')).toMatchObject({ type: 'stepCard', width: 280, height: 76 });
 		expect(byId.get('n-WaitForSignal')).toMatchObject({ type: 'stepCard', width: 280, height: 76 });

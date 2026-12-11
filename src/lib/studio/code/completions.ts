@@ -52,12 +52,6 @@ const WF_STDLIB_COMPLETIONS: Completion[] = [
 		info: 'Wait for child workflow instances to finish'
 	},
 	{
-		label: 'wf/ai-agent',
-		type: 'function',
-		detail: 'stdlib',
-		info: 'Invoke an LLM agent turn with optional tools, MCP, and memory'
-	},
-	{
 		label: 'future',
 		type: 'keyword',
 		detail: 'control',

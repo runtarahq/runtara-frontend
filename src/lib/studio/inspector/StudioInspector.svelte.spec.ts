@@ -8,7 +8,8 @@ import { ensureWasmLoaded, projectLispFlowGraph } from '../wasm';
 import StudioInspector from './StudioInspector.svelte';
 
 const SOURCE = `(ns spec.panel-words
-  (:require [runtara.core :as wf]))
+  (:require [runtara.core :as wf]
+            [http :as http]))
 
 (def config
   {:name "Panel Words"
@@ -19,10 +20,8 @@ const SOURCE = `(ns spec.panel-words
         approval (wf/wait-for-signal {:timeout-ms 60000
                                       :response-schema {:approved {:type :boolean :required true}}}
                                      {:id "inventory-approval"})
-        summary (wf/ai-agent {:model "gpt-4o-mini"
-                              :system "You summarize orders."
-                              :user "Summarize the order"}
-                             {:id "summarize"})]
+        summary (http/http-request {:url "https://example.com/summary"}
+                                   {:id "summarize"})]
     {:approved (:approved approval) :summary summary}))
 `;
 
@@ -41,16 +40,10 @@ const DSL_WORDS = [
 	':INPUTS',
 	':inputs',
 	'WaitForSignal',
-	'AiAgent',
-	'System prompt',
-	'User prompt',
-	'"gpt-4o-mini"',
-	'"You summarize orders."',
 	'#inventory-approval',
 	'Test step in REPL',
 	'Breakpoint',
 	'Step ID',
-	'Max iterations',
 	'Durable'
 ];
 
@@ -159,7 +152,7 @@ describe('StudioInspector.svelte (Chromium browser)', () => {
 		expect(order).toContain('More');
 	});
 
-	it('shows no DSL words for a wait step, an AI step or the workflow settings', async () => {
+	it('shows no DSL words for a wait step, an agent step or the workflow settings', async () => {
 		for (const id of ['inventory-approval', 'summarize', 'start']) {
 			const { screen } = await mount(id);
 			await openAllSections();
@@ -170,10 +163,6 @@ describe('StudioInspector.svelte (Chromium browser)', () => {
 			await screen.unmount();
 		}
 		const { screen } = await mount('summarize');
-		await expect.element(page.getByLabelText(/^Model$/i)).toHaveValue('gpt-4o-mini');
-		await expect
-			.element(page.getByLabelText(/^Instructions$/i))
-			.toHaveValue('You summarize orders.');
 		expect(screen.container.querySelector('button[type="submit"]')).toBeNull();
 	});
 

@@ -106,7 +106,6 @@ export type FlowNodeKind =
 	| 'Finish'
 	| 'Binding'
 	| 'Agent'
-	| 'AiAgent'
 	| 'EmbedWorkflow'
 	| 'Delay'
 	| 'WaitForSignal'
@@ -137,25 +136,6 @@ export type InsertAnchor =
 	| { kind: 'workflowStart' }
 	| { kind: 'afterNode'; afterNodeId: string }
 	| { kind: 'intoSlot'; containerNodeId: string; slot: string };
-
-export interface AiToolSummary {
-	name: string;
-	toolType: 'Agent' | 'EmbedWorkflow' | 'WaitForSignal' | (string & {});
-	description?: string;
-	target: string;
-}
-
-export interface AiMemorySummary {
-	agentId: string;
-	conversationId: string;
-	maxMessages?: number;
-	strategy?: 'summarize' | 'sliding-window' | (string & {});
-}
-
-export interface AiMcpSummary {
-	name: string;
-	connection: string;
-}
 
 export interface CondArmSummary {
 	testExpr: string;
@@ -211,26 +191,6 @@ export type FlowNodeDetail =
 			maxRetries?: number;
 			retryDelayMs?: number;
 			timeoutMs?: string;
-			durable?: boolean;
-			breakpoint: boolean;
-	  }
-	| {
-			kind: 'aiAgent';
-			connection?: string;
-			model?: string;
-			temperature?: string;
-			maxTokens?: string;
-			maxIterations?: number;
-			system: string;
-			user: string;
-			turnTimeoutMs?: number;
-			timeoutMs?: string;
-			maxRetries?: number;
-			retryDelayMs?: number;
-			outputSchema?: Record<string, unknown>;
-			tools?: AiToolSummary[];
-			memory?: AiMemorySummary;
-			mcp?: AiMcpSummary[];
 			durable?: boolean;
 			breakpoint: boolean;
 	  }
@@ -477,50 +437,6 @@ export interface VariableInput {
 	description?: string | null;
 }
 
-export interface AiMemoryInput {
-	agentId: string;
-	connection?: string | null;
-	conversationId: string;
-	maxMessages?: number | null;
-	strategy?: 'summarize' | 'sliding-window' | null;
-}
-
-export interface AiMcpInput {
-	connection: string;
-}
-
-export type AiToolInput =
-	| {
-			toolType: 'agent';
-			description?: string | null;
-			agentId: string;
-			capabilityId: string;
-			connection?: string | null;
-			fixedInputs?: Record<string, string>;
-			maxRetries?: number | null;
-			retryDelayMs?: number | null;
-			timeoutMs?: string | null;
-	  }
-	| {
-			toolType: 'embedWorkflow';
-			description?: string | null;
-			childWorkflowId: string;
-			childVersion?: string | null;
-			fixedInputs?: Record<string, string>;
-			maxRetries?: number | null;
-			retryDelayMs?: number | null;
-			timeoutMs?: string | null;
-	  }
-	| {
-			toolType: 'waitForSignal';
-			description?: string | null;
-			timeoutMs?: string | null;
-			responseSchema?: Record<string, SchemaFieldInput>;
-			actionKey?: string | null;
-			actionCorrelation?: Record<string, string>;
-			actionContext?: Record<string, string>;
-	  };
-
 /**
  * Clearing semantics on patch fields:
  * - Scalar/nested patch (`T | null` via `deserialize_patch`): omit (`undefined`) preserves, `null` clears, value sets.
@@ -578,29 +494,6 @@ export type UiEdit =
 			maxRetries?: number | null;
 			retryDelayMs?: number | null;
 			timeoutMs?: string | null;
-			durable?: boolean | null;
-			breakpoint?: boolean;
-	  }
-	| {
-			op: 'updateAiAgentStep';
-			nodeId: string;
-			id?: string | null;
-			name?: string | null;
-			connection?: string | null;
-			system?: string;
-			user?: string;
-			model?: string | null;
-			temperature?: string | null;
-			maxTokens?: string | null;
-			maxIterations?: number | null;
-			maxRetries?: number | null;
-			retryDelayMs?: number | null;
-			timeoutMs?: string | null;
-			turnTimeoutMs?: number | null;
-			outputSchema?: Record<string, SchemaFieldInput>;
-			tools?: Record<string, AiToolInput>;
-			memory?: AiMemoryInput | null;
-			mcp?: Record<string, AiMcpInput>;
 			durable?: boolean | null;
 			breakpoint?: boolean;
 	  }

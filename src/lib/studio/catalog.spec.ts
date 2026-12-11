@@ -24,7 +24,8 @@ const SOURCE = `(ns demo.lazy
   (:require [runtara.core :as wf]
             [http :as h]
             [slack :as slack]
-            [xero :as xero]))
+            [xero :as xero]
+            [crm :as crm]))
 
 (def config {:name "Lazy"})
 
@@ -32,8 +33,7 @@ const SOURCE = `(ns demo.lazy
   (let [resp (h/http-request {:method "GET"} {:id "fetch"})
         _ (slack/post-message {:channel "c" :text "t"} {:id "notify"})
         _ (mapv (fn [i] (xero/create-invoice {:n i})) [1 2])
-        ai (wf/ai-agent {:system "s" :user "u"
-                         :tools {:look {:tool-type :agent :agent-id "crm" :capability-id "get-contact"}}})]
+        contact (crm/get-contact {:id "c1"} {:id "lookup"})]
     {:ok true}))
 `;
 
@@ -60,7 +60,7 @@ describe("the Studio's agent catalog, loaded as needed", () => {
 		vi.restoreAllMocks();
 	});
 
-	it('reads the capabilities a workflow uses from its graph: app steps and AI tools', async () => {
+	it('reads the capabilities a workflow uses from its graph: its app steps', async () => {
 		expect(workflowCapabilities(await graphOf(SOURCE))).toEqual([
 			{ agentId: 'http', capabilityId: 'http-request' },
 			{ agentId: 'slack', capabilityId: 'post-message' },

@@ -163,9 +163,6 @@ export function stepOutputs(node: FlowNode, flowGraph: FlowGraphView | null): St
 	if (d.kind === 'start') {
 		return schemaKeys(flowGraph?.config.inputs).map((k) => ({ name: k, path: [k] }));
 	}
-	if (d.kind === 'aiAgent' && schemaKeys(d.outputSchema).length > 0) {
-		return schemaKeys(d.outputSchema).map((k) => ({ name: k, path: [k] }));
-	}
 	if (d.kind === 'waitForSignal' && schemaKeys(d.responseSchema).length > 0) {
 		return schemaKeys(d.responseSchema).map((k) => ({ name: k, path: [k] }));
 	}

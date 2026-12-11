@@ -207,7 +207,8 @@ const PARALLEL_VENDOR_QUOTE_LISP_SOURCE = `(ns e2e.parallel-vendor-quotes
 `;
 
 const DACH_TRANSLATION_LISP_SOURCE = `(ns e2e.dach-translation
-  (:require [runtara.core :as wf]))
+  (:require [runtara.core :as wf]
+            [http :as http]))
 
 (def config
   {:name "DACH Article AI Translation"
@@ -216,15 +217,13 @@ const DACH_TRANSLATION_LISP_SOURCE = `(ns e2e.dach-translation
    :inputs {:articles {:type :array :required true}}})
 
 (defn run [data]
-  (let [translated ^{:id "split-articles" :parallelism 2} (map-indexed (fn [idx article] (let [ai-res (wf/ai-agent
-                                      {:system "Translate retail product descriptions into DACH German."
-                                       :user (str "Article #" idx ": " (:title article))
-                                       :model "gpt-4o-mini"
-                                       :temperature 0.2
-                                       :max-tokens 512}
+  (let [translated ^{:id "split-articles" :parallelism 2} (map-indexed (fn [idx article] (let [res (http/http-request
+                                      {:url "https://translate.example.com/v1"
+                                       :method "POST"
+                                       :body {:target "de" :text (str "Article #" idx ": " (:title article))}}
                                       {:id "translate-dach"
                                        :name "Translate DACH Copy"})]
-                         {:idx idx :translated ai-res})) (:articles data))]
+                         {:idx idx :translated res})) (:articles data))]
     {:count (count translated) :results translated}))
 `;
 
@@ -1205,7 +1204,7 @@ test.describe('Tier 4 — Real-World Application Scenarios', () => {
 		expect(errors).toEqual([]);
 	});
 
-	test('T4-S03: DACH Article AI Translation -> split collapse/expand, wf/ai-agent config, sticky note, Save & reload', async ({
+	test('T4-S03: DACH Article AI Translation -> split collapse/expand, app step setting, sticky note, Save & reload', async ({
 		page
 	}) => {
 		const { errors, dispose } = attachErrorListeners(page);
@@ -1222,10 +1221,10 @@ test.describe('Tier 4 — Real-World Application Scenarios', () => {
 			await selectCanvasNode(page, 'translate-dach');
 			const inspector = page.getByTestId('studio-inspector');
 			await expect(inspector).toBeVisible();
-			const modelInput = inspector.getByLabel('Model', { exact: true });
-			await expect(modelInput).toBeVisible();
-			await modelInput.fill('gpt-4o');
-			await modelInput.blur();
+			const urlInput = inspector.getByLabel(/^url/i);
+			await expect(urlInput).toHaveValue('"https://translate.example.com/v1"');
+			await urlInput.fill('"https://translate.example.com/v2"');
+			await urlInput.blur();
 
 			const splitContainer = page
 				.getByTestId('studio-canvas')
@@ -1239,10 +1238,6 @@ test.describe('Tier 4 — Real-World Application Scenarios', () => {
 			await expect(
 				page.getByTestId('studio-canvas').locator('[data-node-id="translate-dach"]')
 			).toBeVisible();
-			await expect(
-				page.getByTestId('studio-canvas').locator('[data-node-id="translate-dach"]')
-			).toContainText('gpt-4o');
-
 			await splitContainer.getByRole('button', { name: /Collapse|Toggle/i }).click();
 			await setStepNote(page, 'split-articles', 'Check the German copy');
 			await expect(noteCards(page).first()).toBeVisible();
@@ -1251,7 +1246,7 @@ test.describe('Tier 4 — Real-World Application Scenarios', () => {
 			await reloadStudio(page);
 
 			const saved = await getWorkflowSourceViaApi(page, wf.id);
-			expect(saved.source).toContain('gpt-4o');
+			expect(saved.source).toContain('https://translate.example.com/v2');
 
 			const reloadedSplit = page
 				.getByTestId('studio-canvas')
