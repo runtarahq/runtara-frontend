@@ -29,6 +29,7 @@
 		FIELD_CLASS,
 		HINT_CLASS,
 		LABEL_CLASS,
+		connectionTypesWords,
 		createAutoApply,
 		dataTypeWords,
 		editHasChanges,
@@ -93,6 +94,8 @@
 	const currentCapability = $derived(
 		selectedKey === `${agentIdDraft}/${capabilityIdDraft}` ? selectedCapability : null
 	);
+	/** The kinds of connection the action takes, when it says (its `connection:` tags). */
+	const connectionTypes = $derived(connectionTypesWords(currentCapability?.tags));
 	const schemaFieldNames = $derived(new Set((currentCapability?.inputs ?? []).map((f) => f.name)));
 	/** The apps to choose from, the step's own first when the loaded pages do not have it. */
 	const appChoices = $derived.by(() => {
@@ -422,6 +425,9 @@
 				oninput={typed}
 				oncommit={chosen}
 			/>
+			{#if connectionTypes}
+				<p class={HINT_CLASS}>{connectionTypes}</p>
+			{/if}
 		</PanelSection>
 
 		<PanelSection title="Values in">

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FlowGraphView, FlowNode } from '../types';
 import {
+	connectionTypesWords,
 	createAutoApply,
 	durationParts,
 	durationToMs,
@@ -110,6 +111,23 @@ describe('panel-words: text without code quotes', () => {
 		expect(valueWords('x'.repeat(100), 10)).toHaveLength(10);
 		expect(readPath({ a: { b: 2 } }, ['a', 'b'])).toBe(2);
 		expect(readPath({ a: 1 }, ['a', 'b'])).toBeUndefined();
+	});
+});
+
+describe('panel-words: connection types', () => {
+	it('names the connections an action takes from its connection: tags, and nothing without', () => {
+		expect(connectionTypesWords(undefined)).toBeNull();
+		expect(connectionTypesWords(['ai', 'llm'])).toBeNull();
+		expect(connectionTypesWords(['llm', 'connection:anthropic_api_key'])).toBe(
+			'Takes a connection of type Anthropic api key.'
+		);
+		expect(
+			connectionTypesWords([
+				'connection:anthropic_api_key',
+				'connection:mistral_api_key',
+				'connection:openai_compatible'
+			])
+		).toBe('Takes a connection of type Anthropic api key, Mistral api key or Openai compatible.');
 	});
 });
 
