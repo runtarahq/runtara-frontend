@@ -99,6 +99,13 @@ export interface DataFlowEdge {
 export interface FlowProjectionOptions {
 	includePureBindings?: boolean;
 	includeHelpers?: boolean;
+	expandPureControlFlow?: boolean;
+}
+
+export interface SlotReturnView {
+	exprSource: string;
+	span: SourceSpanView;
+	reads?: DataFlowRead[];
 }
 
 export type FlowNodeKind =
@@ -328,6 +335,7 @@ export interface FlowNode {
 	writes?: string[];
 	reads?: DataFlowRead[];
 	callsHelpers?: string[];
+	slotReturns?: Record<string, SlotReturnView>;
 	detail: FlowNodeDetail;
 	sourceSnippet?: string;
 	/** The note of the node's construct: the comment above it in the source. */
@@ -350,6 +358,7 @@ export interface HelperSummary {
 	span: SourceSpanView;
 	sourceSnippet?: string;
 	calledBy?: string[];
+	canFail?: boolean;
 	note?: string;
 }
 

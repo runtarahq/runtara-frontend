@@ -26,6 +26,8 @@
 		toPatchNumber,
 		toPatchString
 	} from './inspector-helpers';
+	import { branchWords } from '../words';
+	import { slotReturnWords } from '../canvas/card-words';
 	import {
 		ADD_CLASS,
 		AREA_CLASS,
@@ -522,12 +524,15 @@
 		return `branch-${idx}`;
 	}
 
+	const isPureVisualSplit = $derived(detail.kind === 'split' && !node.runtimeStepId);
+
 	const showStepIdField = $derived(
 		detail.kind !== 'if' &&
 			detail.kind !== 'cond' &&
 			detail.kind !== 'case' &&
 			detail.kind !== 'parallel' &&
-			detail.kind !== 'try'
+			detail.kind !== 'try' &&
+			!isPureVisualSplit
 	);
 
 	const breakpointState = $derived(
@@ -539,10 +544,32 @@
 			detail.kind === 'embedWorkflow' ||
 			detail.kind === 'waitForSignal' ||
 			detail.kind === 'waitForInstances' ||
-			detail.kind === 'split' ||
+			(detail.kind === 'split' && !isPureVisualSplit) ||
 			detail.kind === 'loop'
 			? breakpointDraft
 			: null
+	);
+
+	const slotReturnEntries = $derived(
+		Object.entries(node.slotReturns ?? {}).map(([slot, ret]) => ({
+			slot,
+			label:
+				slot === 'body'
+					? detail.kind === 'try'
+						? 'Steps'
+						: 'Each item'
+					: slot === 'catch:else'
+						? 'If it fails'
+						: slot.startsWith('catch:')
+							? `Error path ${Number(slot.slice(6)) + 1}`
+							: slot.startsWith('branch:')
+								? slot.slice(7)
+								: slot.startsWith('arm:')
+									? `Path ${Number(slot.slice(4)) + 1}`
+									: branchWords(slot),
+			summary: slotReturnWords(ret.exprSource),
+			exprSource: ret.exprSource
+		}))
 	);
 
 	const responseFields = $derived(
@@ -934,26 +961,33 @@
 				<input
 					id="split-collection"
 					type="text"
-					disabled={readonly}
+					disabled={readonly || isPureVisualSplit}
 					bind:value={collectionExprDraft}
 					oninput={typed}
 					onblur={settle}
 					class={CODE_FIELD_CLASS}
 				/>
+				{#if isPureVisualSplit}
+					<p class={HINT_CLASS}>
+						Pure map over items — edit this collection expression in the code.
+					</p>
+				{/if}
 			</div>
-			<div>
-				<label for="split-par" class={LABEL_CLASS}>At most at once</label>
-				<input
-					id="split-par"
-					type="text"
-					disabled={readonly}
-					placeholder="one by one"
-					bind:value={parallelismDraft}
-					oninput={typed}
-					onblur={settle}
-					class={FIELD_CLASS}
-				/>
-			</div>
+			{#if !isPureVisualSplit}
+				<div>
+					<label for="split-par" class={LABEL_CLASS}>At most at once</label>
+					<input
+						id="split-par"
+						type="text"
+						disabled={readonly}
+						placeholder="one by one"
+						bind:value={parallelismDraft}
+						oninput={typed}
+						onblur={settle}
+						class={FIELD_CLASS}
+					/>
+				</div>
+			{/if}
 		</PanelSection>
 	{:else if detail.kind === 'loop'}
 		<PanelSection title="What it does">
@@ -991,6 +1025,24 @@
 		</PanelSection>
 	{/if}
 
+	{#if slotReturnEntries.length > 0}
+		<PanelSection title="Path return values">
+			<dl class="space-y-2" data-testid="inspector-slot-returns">
+				{#each slotReturnEntries as item (item.slot)}
+					<div class="rounded-control border border-hairline bg-tint/70 px-2.5 py-1.5">
+						<dt class="flex items-center justify-between gap-2 text-2xs font-medium text-secondary">
+							<span>{item.label}</span>
+							<span class="text-muted">{item.summary}</span>
+						</dt>
+						<dd class="mt-1 overflow-x-auto font-mono text-2xs text-ink">
+							{item.exprSource}
+						</dd>
+					</div>
+				{/each}
+			</dl>
+		</PanelSection>
+	{/if}
+
 	{@render next?.()}
 
 	{#if detail.kind === 'if' && detail.hasElse && !readonly}
@@ -1017,7 +1069,7 @@
 			oninput={typed}
 			oncommit={settle}
 		/>
-	{:else if detail.kind === 'split'}
+	{:else if detail.kind === 'split' && !isPureVisualSplit}
 		<IfItFails
 			idPrefix="split"
 			bind:retries={maxRetriesDraft}
@@ -1101,7 +1153,7 @@
 					<input
 						id="split-item"
 						type="text"
-						disabled={readonly}
+						disabled={readonly || isPureVisualSplit}
 						bind:value={itemVarDraft}
 						oninput={typed}
 						onblur={settle}
@@ -1113,7 +1165,7 @@
 					<input
 						id="split-index"
 						type="text"
-						disabled={readonly}
+						disabled={readonly || isPureVisualSplit}
 						bind:value={indexVarDraft}
 						oninput={typed}
 						onblur={settle}
@@ -1135,7 +1187,7 @@
 				/>
 			</div>
 		{/if}
-		{#if detail.kind === 'embedWorkflow' || detail.kind === 'split' || detail.kind === 'loop'}
+		{#if detail.kind === 'embedWorkflow' || (detail.kind === 'split' && !isPureVisualSplit) || detail.kind === 'loop'}
 			<div>
 				<label for="ctrl-durable" class={LABEL_CLASS}>Keep progress if the server restarts</label>
 				<select

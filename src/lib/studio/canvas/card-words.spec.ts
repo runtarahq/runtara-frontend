@@ -8,6 +8,7 @@ import {
 	conditionWords,
 	finishReturnsWords,
 	mapLiteralKeys,
+	slotReturnWords,
 	startsWithWords
 } from './card-words';
 import { dataFlowArc, dataFlowFieldWords } from './edges/dataflow-path';
@@ -97,6 +98,15 @@ describe('card words (rule 2: settings by a fixed rule, never code)', () => {
 				node('if:1', 'If', { kind: 'if', condExpr: 'low-stock', hasElse: true }, 'If low-stock')
 			)
 		).toBe('Yes / no');
+		expect(
+			cardName({
+				...node('try-1', 'Try', { kind: 'try', errorVar: 'err', hasElse: true }, 'Try / Catch'),
+				named: false
+			})
+		).toBe('If it fails');
+		expect(
+			cardName(node('try-1', 'Try', { kind: 'try', errorVar: 'err', hasElse: true }, 'try-1'))
+		).toBe('If it fails');
 	});
 
 	it('writes settings lines without code', () => {
@@ -154,6 +164,12 @@ describe('card words (rule 2: settings by a fixed rule, never code)', () => {
 		expect(finishReturnsWords(fin('nil'))).toBe('returns nothing');
 		expect(finishReturnsWords(fin('nil'), ['total'])).toBe('returns total');
 		expect(finishReturnsWords(fin('result'))).toBe('returns a value');
+		expect(slotReturnWords('{:orderId (:orderId f) :notified false :reason "none"}')).toBe(
+			'returns orderId, notified, reason'
+		);
+		expect(slotReturnWords('nil')).toBe('returns nothing');
+		expect(slotReturnWords('42')).toBe('returns 42');
+		expect(slotReturnWords('(assoc x :ok true)')).toBe('returns a value');
 		expect(startsWithWords(['sku', 'qty'])).toBe('with sku, qty');
 		expect(startsWithWords([])).toBe('');
 	});

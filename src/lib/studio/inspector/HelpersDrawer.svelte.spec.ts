@@ -16,7 +16,16 @@ const FLOW_GRAPH = {
 			params: ['amount', 'rate'],
 			span: { start: 0, end: 0 },
 			sourceSnippet: '(defn- apply-discount [amount rate] (* amount (- 1 rate)))',
-			calledBy: ['log-total']
+			calledBy: ['log-total'],
+			canFail: false
+		},
+		{
+			name: 'mock-erp-update',
+			params: ['doc'],
+			span: { start: 0, end: 0 },
+			sourceSnippet: '(defn- mock-erp-update [doc] (fail {:code "E" :message "boom"}))',
+			calledBy: [],
+			canFail: true
 		}
 	]
 } as unknown as FlowGraphView;
@@ -106,5 +115,12 @@ describe('HelpersDrawer', () => {
 			params: ['x'],
 			bodySource: '(* 2 x)'
 		});
+	});
+
+	it('shows a can-fail badge only on helpers that can fail', async () => {
+		const { drawer } = await mountDrawer();
+		const badges = drawer.getByTestId('helper-can-fail-badge').elements();
+		expect(badges).toHaveLength(1);
+		expect(badges[0].textContent?.trim()).toBe('can fail');
 	});
 });

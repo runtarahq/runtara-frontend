@@ -1457,4 +1457,79 @@ describe('StudioCanvas: readable, in words, quiet until asked', () => {
 		await expect.element(second.getByTestId('studio-first-step')).not.toBeInTheDocument();
 		await second.unmount();
 	});
+
+	it('renders a pure fallback chip inside an empty Try catch slot when slotReturns is present', async () => {
+		const span = { start: 0, end: 0, startLine: 1, startCol: 1, endLine: 1, endCol: 1 };
+		const onSelectNode = vi.fn();
+		const flowGraph: FlowGraphView = {
+			workflowName: 'slot-return-canvas',
+			config: { rateLimitBudgetMs: 0 },
+			nodes: [
+				{
+					id: 'start',
+					kind: 'Start',
+					label: 'Start',
+					span,
+					detail: { kind: 'start', dataParam: 'data' }
+				},
+				{
+					id: 'try-1',
+					named: false,
+					kind: 'Try',
+					label: 'try-1',
+					span,
+					isContainer: true,
+					children: ['notify'],
+					slotReturns: {
+						'catch:else': {
+							exprSource: '{:orderId (:orderId f) :notified false}',
+							span
+						}
+					},
+					detail: { kind: 'try', errorVar: 'err', hasElse: true }
+				},
+				{
+					id: 'notify',
+					runtimeStepId: 'notify',
+					named: true,
+					kind: 'Log',
+					label: 'notify',
+					span,
+					parentId: 'try-1',
+					slot: 'body',
+					detail: { kind: 'log', level: 'info', message: '"sent"', breakpoint: false }
+				},
+				{
+					id: 'finish',
+					kind: 'Finish',
+					label: 'Output',
+					span,
+					detail: { kind: 'finish', returnExpr: 'try-1' }
+				}
+			],
+			edges: [
+				{ id: 'e1', from: 'start', to: 'try-1', kind: 'next' },
+				{
+					id: 'e2',
+					from: 'try-1',
+					to: 'notify',
+					kind: 'next',
+					label: 'body',
+					insertAnchor: { kind: 'intoSlot', containerNodeId: 'try-1', slot: 'body' }
+				},
+				{ id: 'e3', from: 'notify', to: 'try-1', kind: 'join' },
+				{ id: 'e4', from: 'try-1', to: 'finish', kind: 'next' }
+			]
+		};
+
+		await render(StudioCanvas, { flowGraph, height: 560, onSelectNode });
+		await expect
+			.poll(() => document.querySelector('[data-testid="studio-slot-return"]'), { timeout: 5000 })
+			.not.toBeNull();
+		const chip = document.querySelector<HTMLButtonElement>('[data-testid="studio-slot-return"]')!;
+		expect(chip.getAttribute('data-slot')).toBe('catch:else');
+		expect(chip.textContent?.trim()).toBe('returns orderId, notified');
+		chip.click();
+		expect(onSelectNode).toHaveBeenCalledWith('try-1');
+	});
 });

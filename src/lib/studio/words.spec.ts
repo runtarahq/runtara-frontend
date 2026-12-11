@@ -29,6 +29,10 @@ describe('studio words', () => {
 			'Log stock check'
 		);
 		expect(stepName({ id: 'merge:1', label: '', kind: 'Merge' })).toBe('Join');
+		expect(stepName({ id: 'try-1', label: 'try-1', kind: 'Try' })).toBe('If it fails');
+		expect(stepName({ id: 'try-1', label: 'Try / Catch', kind: 'Try', named: false })).toBe(
+			'If it fails'
+		);
 		expect(stepName({ id: 'finish', label: 'Output', kind: 'Finish' })).toBe('Output');
 		expect(stepName({ id: 'finish', label: '', kind: 'Finish' })).toBe('Done');
 	});

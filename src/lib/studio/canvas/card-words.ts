@@ -205,15 +205,16 @@ export function cardName(node: FlowNode): string {
 	if (node.kind === 'Parallel' && (!label || label === node.id || /^parallel/i.test(label))) {
 		return kindWords('Parallel');
 	}
-	if (node.named === false && label === node.id) return kindWords(node.kind);
-	// Before runtara 16 the projection did not say `named`; its made-up ids were `<kind>:<n>`.
+	if (node.named === false) return kindWords(node.kind);
+	// Before runtara 16 the projection did not say `named`; its made-up ids were `<kind>:<n>` or `<kind>-<n>`.
 	if (node.named === undefined && LEGACY_SYNTHETIC_ID.test(node.id) && label === node.id) {
 		return kindWords(node.kind);
 	}
 	return stepName(node);
 }
 
-const LEGACY_SYNTHETIC_ID = /^(if|cond|case|try|parallel|split|while|merge):\d+$/;
+const LEGACY_SYNTHETIC_ID =
+	/^(if|cond|case|try|parallel|split|while|merge|call|fail|bind)[:_-]\d+$/;
 
 /** The settings line on a card, by a fixed rule per kind (spec 15, rule 2). */
 export function cardSettings(node: FlowNode): string {
@@ -335,6 +336,16 @@ export function finishReturnsWords(node: FlowNode, outputs?: readonly string[]):
 	if (!expr || expr === 'nil') {
 		return outputs?.length ? returnsWords(outputs) : returnsWords([]);
 	}
+	const lit = valueWords(expr);
+	return lit && !/^[a-zA-Z_]/.test(expr) ? `returns ${lit}` : 'returns a value';
+}
+
+/** "returns orderId, notified, reason", or "returns a value" for a pure slot return expression. */
+export function slotReturnWords(exprSource: string | undefined | null): string {
+	const expr = (exprSource ?? '').trim();
+	const keys = mapLiteralKeys(expr);
+	if (keys) return returnsWords(keys);
+	if (!expr || expr === 'nil') return returnsWords([]);
 	const lit = valueWords(expr);
 	return lit && !/^[a-zA-Z_]/.test(expr) ? `returns ${lit}` : 'returns a value';
 }
