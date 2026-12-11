@@ -36,9 +36,6 @@ describe('notices for a limit the workspace reached (LIMIT_EXCEEDED)', () => {
 			title: 'Limit reached',
 			text: 'This workspace has reached its limit of 5 workflows.'
 		});
-		expect(limitNotice({ limit: 'maxObjectSchemas', maximum: 20 }).text).toBe(
-			'This workspace has reached its limit of 20 tables.'
-		);
 		expect(limitNotice({ limit: 'maxApiKeys', maximum: 3 }).text).toBe(
 			'This workspace has reached its limit of 3 API keys.'
 		);
@@ -63,10 +60,7 @@ describe('notices for a limit the workspace reached (LIMIT_EXCEEDED)', () => {
 			text: 'This workspace may run at most 4 workflows at the same time. Try again in 1 s.'
 		});
 	});
-	it('name the bulk size, and a limit it does not know by its name', () => {
-		expect(limitNotice({ limit: 'objectModelBulkRequestLimit', maximum: 1000 }).text).toBe(
-			'One request may change at most 1000 records.'
-		);
+	it('name a limit it does not know by its name', () => {
 		expect(limitNotice({ limit: 'maxSomethingNew', maximum: 7 }).text).toBe(
 			'This workspace has reached its maxSomethingNew limit (7).'
 		);

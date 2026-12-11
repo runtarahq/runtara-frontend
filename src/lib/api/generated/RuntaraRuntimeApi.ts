@@ -45,14 +45,6 @@ export type TriggerType = "HTTP" | "CRON" | "EMAIL" | "APPLICATION";
 
 export type Tone = "ok" | "waiting" | "failed" | "running" | "muted";
 
-/**
- * Optional secondary text-index annotation for string-typed columns.
- *
- * `Trigram` causes a `gin_trgm_ops` GIN index to be created alongside the
- * table, which speeds up `SIMILARITY_GTE` and `similarity()` scoring.
- */
-export type TextIndexKind = "none" | "trigram";
-
 /** Termination type providing context for why an execution terminated */
 export type TerminationType =
   | "normal_completion"
@@ -75,9 +67,6 @@ export type Structure = "team" | "region" | "team_region" | "client" | "clean";
 export type StartType = "request" | "schedule" | "email" | "app" | "workflow";
 
 export type StartSource = "app" | "email" | "schedule" | "request";
-
-/** Sort direction. JSON encoding is UPPERCASE (`"ASC"` / `"DESC"`). */
-export type SortDirection = "ASC" | "DESC";
 
 export type SkippedReason = "member" | "invited" | "invalid";
 
@@ -270,12 +259,6 @@ export type ConditionOperator =
   | "COSINE_DISTANCE_LTE"
   | "L2_DISTANCE_LTE";
 
-/** Behavior on per-row validation failure for bulk-create. */
-export type BulkValidationMode = "stop" | "skip";
-
-/** Behavior on unique-key conflict for bulk-create. */
-export type BulkConflictMode = "error" | "skip" | "upsert";
-
 export type AiToolStatus = "none" | "waiting" | "connected";
 
 export type AiTool =
@@ -285,21 +268,6 @@ export type AiTool =
   | "mistral"
   | "gemini"
   | "other";
-
-/** Aggregate function. JSON encoding is SCREAMING_SNAKE_CASE. */
-export type AggregateFn =
-  | "COUNT"
-  | "SUM"
-  | "AVG"
-  | "MIN"
-  | "MAX"
-  | "FIRST_VALUE"
-  | "LAST_VALUE"
-  | "PERCENTILE_CONT"
-  | "PERCENTILE_DISC"
-  | "STDDEV_SAMP"
-  | "VAR_SAMP"
-  | "EXPR";
 
 /**
  * The engine actually used for a given call. Only one backend exists today
@@ -378,59 +346,6 @@ export interface AgentsPage {
   agents: CatalogAgentSummary[];
   /** Pass as `cursor` for the next page; `null` on the last. */
   nextCursor?: string | null;
-}
-
-export interface AggregateOrderBy {
-  column: string;
-  /** Sort direction. JSON encoding is UPPERCASE (`"ASC"` / `"DESC"`). */
-  direction?: SortDirection;
-}
-
-export interface AggregateRequest {
-  aggregates: AggregateSpec[];
-  condition?: null | Condition;
-  groupBy?: string[];
-  /** @format int64 */
-  limit?: number | null;
-  /** @format int64 */
-  offset?: number | null;
-  orderBy?: AggregateOrderBy[];
-}
-
-export interface AggregateResponse {
-  columns: string[];
-  error?: string | null;
-  /** @format int64 */
-  groupCount: number;
-  rows: any[][];
-  success: boolean;
-}
-
-export interface AggregateSpec {
-  /** Output column name. Must match `[a-zA-Z_][a-zA-Z0-9_]*` and be unique. */
-  alias: string;
-  /**
-   * Source column. Optional for COUNT (COUNT(*)); required otherwise.
-   * Must be omitted for EXPR.
-   */
-  column?: string | null;
-  /** Apply DISTINCT. Only valid with `fn = COUNT` and a non-null `column`. */
-  distinct?: boolean;
-  /**
-   * Required for EXPR — an expression tree referencing prior aliases and
-   * constants. Rejected for every other function.
-   */
-  expression?: any;
-  /** Aggregate function. One of COUNT, SUM, MIN, MAX, FIRST_VALUE, LAST_VALUE, EXPR. */
-  fn: AggregateFn;
-  /** Required for FIRST_VALUE / LAST_VALUE; rejected for others. */
-  orderBy?: AggregateOrderBy[];
-  /**
-   * Fraction in `[0.0, 1.0]` for `PERCENTILE_CONT` / `PERCENTILE_DISC`.
-   * Required for those functions, rejected otherwise.
-   * @format double
-   */
-  percentile?: number | null;
 }
 
 export interface AiToolState {
@@ -1011,17 +926,6 @@ export interface ApiResponseSuggestionsResponse {
 }
 
 /** Generic API response wrapper */
-export interface ApiResponseTableOverviewData {
-  data: {
-    readBy: WorkflowSummary[];
-    table: TableSummary;
-    writtenBy: WorkflowSummary[];
-  };
-  message: string;
-  success: boolean;
-}
-
-/** Generic API response wrapper */
 export interface ApiResponseTopicsResponse {
   /** Response payload for `PUT /api/live/clients/{clientId}/topics`. */
   data: {
@@ -1546,114 +1450,6 @@ export interface BatchInvalidItemDto {
 }
 
 /**
- * Bulk create request supporting two input shapes.
- *
- * **Object form** — each record as a JSON object:
- * ```jsonc
- * { "instances": [ { "sku": "A", "qty": 1 }, ... ] }
- * ```
- *
- * **Columnar form** — column names once, rows as arrays of values. Optional
- * `constants` are merged into every row (row values win on overlap). Use for
- * large, uniform payloads (snapshots, CSV-style writes) to avoid repeating
- * column keys.
- * ```jsonc
- * {
- *   "columns": ["sku", "qty"],
- *   "rows":    [["A", 1], ["B", 2]],
- *   "constants":          { "snapshot_date": "2026-04-18" },
- *   "nullifyEmptyStrings": true
- * }
- * ```
- *
- * Exactly one of (`instances`) or (`columns` + `rows`) must be provided.
- */
-export interface BulkCreateRequest {
-  /** Columnar form — column names (length N). Must be paired with `rows`. */
-  columns?: string[] | null;
-  /** Columns used to detect conflicts. Required when `onConflict` is `skip` or `upsert`. */
-  conflictColumns?: string[];
-  /**
-   * Columnar form — fields merged into every row. Row cell values take
-   * precedence over constants when both provide the same column.
-   */
-  constants?: Partial<Record<string, any>>;
-  /** Object form — array of JSON objects, one per record. */
-  instances?: any[] | null;
-  /**
-   * Columnar form — when true, empty strings in non-string columns are
-   * converted to `null` before validation. Useful when ingesting from
-   * sources (CSV, SFTP) where missing values come through as "".
-   */
-  nullifyEmptyStrings?: boolean;
-  /** How to handle unique-key conflicts (default `error`). */
-  onConflict?: BulkConflictMode;
-  /** How to handle per-row validation failures (default `stop`). */
-  onError?: BulkValidationMode;
-  /** Columnar form — each row is an array of values aligned to `columns`. */
-  rows?: any[][] | null;
-}
-
-export interface BulkCreateResponse {
-  /** @format int64 */
-  createdCount: number;
-  errors?: BulkRowError[];
-  message: string;
-  /** @format int64 */
-  skippedCount?: number;
-  success: boolean;
-}
-
-export interface BulkDeleteRequest {
-  instanceIds: string[];
-}
-
-export interface BulkDeleteResponse {
-  /** @min 0 */
-  deletedCount: number;
-  message: string;
-  success: boolean;
-}
-
-export interface BulkRowError {
-  /** @min 0 */
-  index: number;
-  reason: string;
-}
-
-export interface BulkUpdateByIdEntry {
-  id: string;
-  properties: any;
-}
-
-/**
- * Bulk update request. The `mode` field selects between two semantics:
- * - `byCondition` — apply the same `properties` to every row matching `condition`.
- * - `byIds` — apply per-row `properties` to each listed `id`.
- */
-export type BulkUpdateRequest =
-  | {
-      /**
-       * Object-model filter condition, `{op, arguments?}`: logical AND/OR/NOT,
-       * comparisons, IN/NOT_IN, CONTAINS and null checks over field names.
-       */
-      condition: Condition;
-      mode: "byCondition";
-      properties: any;
-    }
-  | {
-      mode: "byIds";
-      updates: BulkUpdateByIdEntry[];
-    };
-
-export interface BulkUpdateResponse {
-  message: string;
-  success: boolean;
-  /** @format int64 */
-  updatedCount: number;
-}
-
-/**
  * API-compatible capability field info.
  * Used for agent inputs and workflow input/output schemas.
  */
@@ -1825,93 +1621,6 @@ export interface CloneWorkflowRequest {
   name: string;
 }
 
-/** Column definition for dynamic schema */
-export type ColumnDefinition = ColumnType & {
-  /** Default value (SQL expression, e.g., "0", "NOW()", "'active'") */
-  default?: string | null;
-  /** Column name (must be valid PostgreSQL identifier) */
-  name: string;
-  /** Whether the column allows NULL values (default: true) */
-  nullable?: boolean;
-  /**
-   * Optional secondary text index. Only valid for `string` / `enum`
-   * columns; rejected at validation otherwise.
-   */
-  textIndex?: TextIndexKind;
-  /** Whether the column has a UNIQUE constraint (default: false) */
-  unique?: boolean;
-};
-
-/**
- * An explicit column rename applied before the column diff, so the change
- * emits `RENAME COLUMN` (preserving data) instead of drop + add.
- */
-export interface ColumnRename {
-  /** Current column name. */
-  from: string;
-  /** New column name (must be present in the new `columns` list). */
-  to: string;
-}
-
-/** Column type definition with validation and SQL mapping */
-export type ColumnType =
-  | {
-      type: "string";
-    }
-  | {
-      type: "integer";
-    }
-  | {
-      /**
-       * Total number of digits (default: 19)
-       * @format int32
-       * @min 0
-       */
-      precision?: number;
-      /**
-       * Number of digits after decimal point (default: 4)
-       * @format int32
-       * @min 0
-       */
-      scale?: number;
-      type: "decimal";
-    }
-  | {
-      type: "boolean";
-    }
-  | {
-      type: "timestamp";
-    }
-  | {
-      type: "json";
-    }
-  | {
-      type: "enum";
-      /** List of allowed string values */
-      values: string[];
-    }
-  | {
-      /** Postgres text-search configuration. Defaults to `"english"`. */
-      language?: string;
-      /**
-       * Name of the text column to derive the tsvector from. Must be a
-       * `String` or `Enum` column declared in the same schema.
-       */
-      sourceColumn: string;
-      type: "tsvector";
-    }
-  | {
-      /**
-       * Number of dimensions. Range: 1..=16000.
-       * @format int32
-       * @min 0
-       */
-      dimension: number;
-      /** Optional approximate-nearest-neighbor index. None ⇒ no index. */
-      indexMethod?: null | VectorIndexMethod;
-      type: "vector";
-    };
-
 /**
  * Response body for the compilation-progress endpoint. Mirrors the Redis
  * hash plus terminal state from `workflow_compilations`.
@@ -1961,15 +1670,6 @@ export interface CompileWorkflowResponse {
   translatedPath: string;
   version: string;
   workflowId: string;
-}
-
-/**
- * Object-model filter condition, `{op, arguments?}`: logical AND/OR/NOT,
- * comparisons, IN/NOT_IN, CONTAINS and null checks over field names.
- */
-export interface Condition {
-  arguments?: any[] | null;
-  op: string;
 }
 
 /**
@@ -2395,20 +2095,6 @@ export interface CreateDimensionRequest {
   noun: string;
 }
 
-export interface CreateInstanceRequest {
-  properties: any;
-  /** Schema ID (UUID) - use this OR schemaName */
-  schemaId?: string | null;
-  /** Schema name - use this OR schemaId (more convenient) */
-  schemaName?: string | null;
-}
-
-export interface CreateInstanceResponse {
-  instanceId: string;
-  message: string;
-  success: boolean;
-}
-
 /** Request payload for creating a new invocation trigger */
 export interface CreateInvocationTriggerRequest {
   /**
@@ -2458,22 +2144,6 @@ export interface CreateOrganisationRequest {
 export interface CreateOrganisationResponse {
   dimensions: Dimension[];
   spaces: Space[];
-}
-
-export interface CreateSchemaRequest {
-  columns: ColumnDefinition[];
-  description?: string | null;
-  indexes?: IndexDefinition[] | null;
-  name: string;
-  spaceId?: string | null;
-  tableName: string;
-  tags?: string[] | null;
-}
-
-export interface CreateSchemaResponse {
-  message: string;
-  schemaId: string;
-  success: boolean;
 }
 
 export interface CreateSpaceRequest {
@@ -2895,43 +2565,6 @@ export interface FieldTypeInfo {
   typeRef?: string | null;
 }
 
-export interface FilterInstancesResponse {
-  instances: Instance[];
-  /** @format int64 */
-  limit: number;
-  /** @format int64 */
-  offset: number;
-  success: boolean;
-  /** @format int64 */
-  totalCount: number;
-}
-
-export interface FilterRequest {
-  condition?: null | Condition;
-  /** @format int64 */
-  limit?: number;
-  /** @format int64 */
-  offset?: number;
-  /** Optional ORDER BY entries. When set, supersedes `sortBy` / `sortOrder`. */
-  orderBy?: OrderByEntry[] | null;
-  /**
-   * Optional column projection. When set, only these schema columns are
-   * selected (system `id`/`createdAt`/`updatedAt` are always included;
-   * generated columns are always excluded). Omit to select every column.
-   * Lets callers skip large unused columns (e.g. base64 file uploads).
-   */
-  projection?: string[] | null;
-  /**
-   * Optional computed score column. Adds `<expression> AS <alias>` to
-   * the SELECT and surfaces under `instance.computed[alias]`.
-   */
-  scoreExpression?: null | ScoreExpression;
-  /** Fields to sort by (e.g., ["createdAt", "name"]). Supports system fields (id, createdAt, updatedAt) and schema-defined columns. */
-  sortBy?: string[] | null;
-  /** Sort order for each field (e.g., ["desc", "asc"]). Defaults to "asc" for unspecified fields. */
-  sortOrder?: string[] | null;
-}
-
 /** Workflows held directly at one folder path */
 export interface FolderWorkflowCount {
   /** Folder path (e.g., "/Sales/") */
@@ -3008,24 +2641,12 @@ export interface FormSection {
   order?: number;
 }
 
-export interface GetInstanceResponse {
-  instance: Instance;
-  success: boolean;
-}
-
 /** Response for single connection rate limit status */
 export interface GetRateLimitStatusResponse {
   /** Complete rate limit status for a connection */
   data: RateLimitStatusDto;
   success: boolean;
 }
-
-export type GetSchemaResponse = (null | TableSummary) & {
-  readBy?: WorkflowSummary[];
-  schema: Schema;
-  success: boolean;
-  writtenBy?: WorkflowSummary[];
-};
 
 export interface GettingStarted {
   dismissed: boolean;
@@ -3114,16 +2735,6 @@ export interface InboxCountsDto {
   team: number;
 }
 
-/** Index definition for dynamic schema */
-export interface IndexDefinition {
-  /** Columns included in the index */
-  columns: string[];
-  /** Index name */
-  name: string;
-  /** Whether this is a UNIQUE index (default: false) */
-  unique?: boolean;
-}
-
 export interface InputSubmissionErrorResponse {
   /** Stable machine-readable reasons for managed submission failures. */
   code: InputSubmissionCode;
@@ -3132,21 +2743,6 @@ export interface InputSubmissionErrorResponse {
   error: InputSubmissionCode;
   message: string;
   success: boolean;
-}
-
-export interface Instance {
-  /**
-   * Computed columns (e.g. `score_expression` output). Absent when
-   * no score expression was requested.
-   */
-  computed?: Partial<Record<string, any>> | null;
-  createdAt: string;
-  id: string;
-  properties: any;
-  schemaId?: string | null;
-  schemaName?: string | null;
-  tenantId: string;
-  updatedAt: string;
 }
 
 export interface InstanceCommandOutcomeDto {
@@ -3389,34 +2985,12 @@ export interface ListConnectionsResponse {
   success: boolean;
 }
 
-export interface ListInstancesResponse {
-  instances: Instance[];
-  /** @format int64 */
-  limit: number;
-  /** @format int64 */
-  offset: number;
-  success: boolean;
-  /** @format int64 */
-  totalCount: number;
-}
-
 /** Response for listing all connections' rate limit status */
 export interface ListRateLimitsResponse {
   /** @min 0 */
   count: number;
   data: RateLimitStatusDto[];
   success: boolean;
-}
-
-export interface ListSchemasResponse {
-  /** @format int64 */
-  limit: number;
-  /** @format int64 */
-  offset: number;
-  schemas: Schema[];
-  success: boolean;
-  /** @format int64 */
-  totalCount: number;
 }
 
 /** Reference to data at a path (e.g., "data.user.name", "variables.count") */
@@ -3737,22 +3311,6 @@ export interface OperationViewRoles {
 export interface OperationsQueuesQuery {
   for?: string | null;
 }
-
-export interface OrderByEntry {
-  /** Sort direction. JSON encoding is UPPERCASE (`"ASC"` / `"DESC"`). */
-  direction?: SortDirection;
-  expression: OrderByTarget;
-}
-
-export type OrderByTarget =
-  | {
-      kind: "column";
-      name: string;
-    }
-  | {
-      kind: "alias";
-      name: string;
-    };
 
 export interface OrganisationSuggestion {
   dimensions: SuggestedDimension[];
@@ -4480,18 +4038,6 @@ export interface SavedOperationView {
   updatedAt: string;
 }
 
-export interface Schema {
-  columns: ColumnDefinition[];
-  createdAt: string;
-  description?: string | null;
-  id: string;
-  indexes?: IndexDefinition[] | null;
-  name: string;
-  tableName: string;
-  tenantId: string;
-  updatedAt: string;
-}
-
 /**
  * A field definition for input/output schemas.
  *
@@ -4592,17 +4138,6 @@ export interface SchemaField {
 export interface Scope {
   cut?: string | null;
   spaceId: string;
-}
-
-export interface ScoreExpression {
-  /** Output alias. Must be `[a-zA-Z_][a-zA-Z0-9_]*`. */
-  alias: string;
-  /**
-   * Expression tree. Same shape as aggregate `EXPR`, plus the
-   * whitelisted function-call form `{fn: "SIMILARITY"|"GREATEST"|"LEAST",
-   * arguments: [...]}`.
-   */
-  expression: any;
 }
 
 /** Global search response for `GET /api/runtime/search?q=`. */
@@ -4732,69 +4267,6 @@ export interface SpacesResponse {
   dimensions: Dimension[];
   spaces: Space[];
 }
-
-export interface SqlExecuteRequest {
-  params?: SqlParam[];
-  /**
-   * SQL command using native Postgres / SQLx positional placeholders.
-   * Example: `UPDATE customers SET status = $1 WHERE id = $2`.
-   */
-  sql: string;
-}
-
-export interface SqlExecuteResponse {
-  /**
-   * @format int64
-   * @min 0
-   */
-  rowsAffected: number;
-  success: boolean;
-}
-
-/**
- * Typed positional SQL parameter. Parameters are bound in array order:
- * first item = `$1`, second item = `$2`, etc.
- */
-export type SqlParam = ColumnType & {
-  value: any;
-};
-
-export interface SqlQueryOneResponse {
-  row: any;
-  success: boolean;
-}
-
-export interface SqlQueryRequest {
-  params?: SqlParam[];
-  resultSchema: SqlResultColumn[];
-  /**
-   * SQL string using native Postgres / SQLx positional placeholders.
-   * Example: `SELECT * FROM customers WHERE email = $1`.
-   */
-  sql: string;
-}
-
-export interface SqlQueryResponse {
-  /** @min 0 */
-  rowCount: number;
-  rows: any[];
-  success: boolean;
-}
-
-export interface SqlRawQueryRequest {
-  params?: SqlParam[];
-  /**
-   * SQL string using native Postgres / SQLx positional placeholders.
-   * Example: `SELECT * FROM customers WHERE email = $1`.
-   */
-  sql: string;
-}
-
-/** Expected column for typed SQL query responses. */
-export type SqlResultColumn = ColumnType & {
-  name: string;
-  nullable?: boolean;
-};
 
 export interface Start {
   address?: string | null;
@@ -5164,15 +4636,6 @@ export interface UpdateConnectionRequest {
   version: string;
 }
 
-export interface UpdateInstanceRequest {
-  properties: any;
-}
-
-export interface UpdateInstanceResponse {
-  message: string;
-  success: boolean;
-}
-
 /** Request payload for updating an invocation trigger */
 export interface UpdateInvocationTriggerRequest {
   /**
@@ -5200,29 +4663,6 @@ export interface UpdateInvocationTriggerRequest {
    * @example "workflow-456"
    */
   workflow_id?: string | null;
-}
-
-export interface UpdateSchemaRequest {
-  /**
-   * Acknowledge that this update may drop columns and lose their data.
-   * Defaults to `false`: an update that would drop a column is rejected
-   * unless the drop is declared as a rename or this is set to `true`.
-   */
-  allow_destructive?: boolean | null;
-  /**
-   * Explicit column renames; preserves data across a name change instead of
-   * dropping the old column and adding an empty new one.
-   */
-  column_renames?: ColumnRename[] | null;
-  columns?: ColumnDefinition[] | null;
-  description?: string | null;
-  indexes?: IndexDefinition[] | null;
-  name?: string | null;
-}
-
-export interface UpdateSchemaResponse {
-  message: string;
-  success: boolean;
 }
 
 export interface UpdateSpaceRequest {
@@ -5340,20 +4780,6 @@ export interface ValidationErrorDto {
    */
   workflowId?: string | null;
 }
-
-/** Mirror of `runtara_object_store::VectorIndexMethod` for the HTTP DTO. */
-export type VectorIndexMethod =
-  | {
-      type: "hnsw";
-    }
-  | {
-      /**
-       * @format int32
-       * @min 0
-       */
-      lists: number;
-      type: "ivfflat";
-    };
 
 /** Response containing schemas from a specific workflow version's execution graph */
 export interface VersionSchemasResponse {
@@ -7640,607 +7066,6 @@ export class Api<
         path: `/api/runtime/metrics/workflows/${workflowId}/stats`,
         method: "GET",
         query: query,
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * @description Creates a new instance of an object with type-validated properties. All values are validated against the schema definition including type checking, nullable constraints, and enum values. **Type Requirements:** - `string` - Provide string value - `integer` - Provide integer value (JavaScript number without decimals) - `decimal` - Provide number value (JavaScript number with decimals) - `boolean` - Provide boolean value (true/false) - `timestamp` - Provide ISO 8601 string (e.g., "2025-01-15T10:00:00Z") - `json` - Provide any JSON value (object, array, string, number, boolean, null) - `enum` - Provide string matching one of the allowed values
-     *
-     * @tags object-model
-     * @name CreateInstance
-     * @summary Create a new instance
-     * @request POST:/api/runtime/object-model/instances
-     * @secure
-     */
-    createInstance: (
-      data: CreateInstanceRequest,
-      query?: {
-        /** Optional connection ID for database selection */
-        connectionId?: string;
-      },
-      params: RequestParams = {},
-    ) =>
-      this.request<CreateInstanceResponse, any>({
-        path: `/api/runtime/object-model/instances`,
-        method: "POST",
-        query: query,
-        body: data,
-        secure: true,
-        type: "application/json",
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * No description
-     *
-     * @tags object-model
-     * @name GetInstancesBySchemaName
-     * @summary Get instances by schema name
-     * @request GET:/api/runtime/object-model/instances/schema/name/{schema_name}
-     */
-    getInstancesBySchemaName: (
-      schemaName: string,
-      query?: {
-        /**
-         * Pagination offset (default: 0)
-         * @format int64
-         */
-        offset?: number;
-        /**
-         * Pagination limit (default: 100)
-         * @format int64
-         */
-        limit?: number;
-        /** Optional connection ID for database selection */
-        connectionId?: string;
-      },
-      params: RequestParams = {},
-    ) =>
-      this.request<ListInstancesResponse, any>({
-        path: `/api/runtime/object-model/instances/schema/name/${schemaName}`,
-        method: "GET",
-        query: query,
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * No description
-     *
-     * @tags object-model
-     * @name AggregateInstances
-     * @summary Aggregate instances with GROUP BY for a specific schema.
-     * @request POST:/api/runtime/object-model/instances/schema/{name}/aggregate
-     */
-    aggregateInstances: (
-      name: string,
-      data: AggregateRequest,
-      query?: {
-        /** Optional connection ID for database selection */
-        connectionId?: string;
-      },
-      params: RequestParams = {},
-    ) =>
-      this.request<AggregateResponse, any>({
-        path: `/api/runtime/object-model/instances/schema/${name}/aggregate`,
-        method: "POST",
-        query: query,
-        body: data,
-        type: "application/json",
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * No description
-     *
-     * @tags object-model
-     * @name FilterInstances
-     * @summary Filter instances with condition-based queries for a specific schema
-     * @request POST:/api/runtime/object-model/instances/schema/{name}/filter
-     */
-    filterInstances: (
-      name: string,
-      data: FilterRequest,
-      query?: {
-        /** Optional connection ID for database selection */
-        connectionId?: string;
-      },
-      params: RequestParams = {},
-    ) =>
-      this.request<FilterInstancesResponse, any>({
-        path: `/api/runtime/object-model/instances/schema/${name}/filter`,
-        method: "POST",
-        query: query,
-        body: data,
-        type: "application/json",
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * No description
-     *
-     * @tags object-model
-     * @name GetInstancesBySchema
-     * @summary Get instances by schema ID
-     * @request GET:/api/runtime/object-model/instances/schema/{schema_id}
-     */
-    getInstancesBySchema: (
-      schemaId: string,
-      query?: {
-        /**
-         * Pagination offset (default: 0)
-         * @format int64
-         */
-        offset?: number;
-        /**
-         * Pagination limit (default: 100)
-         * @format int64
-         */
-        limit?: number;
-        /** Optional connection ID for database selection */
-        connectionId?: string;
-      },
-      params: RequestParams = {},
-    ) =>
-      this.request<ListInstancesResponse, any>({
-        path: `/api/runtime/object-model/instances/schema/${schemaId}`,
-        method: "GET",
-        query: query,
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * @description Creates multiple instances in a single transaction. If any validation fails, no rows are inserted.
-     *
-     * @tags object-model
-     * @name BulkCreateInstances
-     * @summary Bulk create instances
-     * @request POST:/api/runtime/object-model/instances/{schema_id}/bulk
-     * @secure
-     */
-    bulkCreateInstances: (
-      schemaId: string,
-      data: BulkCreateRequest,
-      query?: {
-        /** Optional connection ID for database selection */
-        connectionId?: string;
-      },
-      params: RequestParams = {},
-    ) =>
-      this.request<BulkCreateResponse, any>({
-        path: `/api/runtime/object-model/instances/${schemaId}/bulk`,
-        method: "POST",
-        query: query,
-        body: data,
-        secure: true,
-        type: "application/json",
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * @description Soft deletes multiple instances in a single operation.
-     *
-     * @tags object-model
-     * @name BulkDeleteInstances
-     * @summary Bulk delete instances
-     * @request DELETE:/api/runtime/object-model/instances/{schema_id}/bulk
-     * @secure
-     */
-    bulkDeleteInstances: (
-      schemaId: string,
-      data: BulkDeleteRequest,
-      query?: {
-        /** Optional connection ID for database selection */
-        connectionId?: string;
-      },
-      params: RequestParams = {},
-    ) =>
-      this.request<BulkDeleteResponse, any>({
-        path: `/api/runtime/object-model/instances/${schemaId}/bulk`,
-        method: "DELETE",
-        query: query,
-        body: data,
-        secure: true,
-        type: "application/json",
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * @description Updates multiple instances in a single transaction. Supports two modes: `byCondition` applies the same properties to every row matching the condition; `byIds` applies per-row properties to each listed id.
-     *
-     * @tags object-model
-     * @name BulkUpdateInstances
-     * @summary Bulk update instances
-     * @request PATCH:/api/runtime/object-model/instances/{schema_id}/bulk
-     * @secure
-     */
-    bulkUpdateInstances: (
-      schemaId: string,
-      data: BulkUpdateRequest,
-      query?: {
-        /** Optional connection ID for database selection */
-        connectionId?: string;
-      },
-      params: RequestParams = {},
-    ) =>
-      this.request<BulkUpdateResponse, any>({
-        path: `/api/runtime/object-model/instances/${schemaId}/bulk`,
-        method: "PATCH",
-        query: query,
-        body: data,
-        secure: true,
-        type: "application/json",
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * @description Retrieves a specific instance by its ID. Requires the schema ID to locate the correct table.
-     *
-     * @tags object-model
-     * @name GetInstanceById
-     * @summary Get a single instance by ID
-     * @request GET:/api/runtime/object-model/instances/{schema_id}/{instance_id}
-     * @secure
-     */
-    getInstanceById: (
-      schemaId: string,
-      instanceId: string,
-      query?: {
-        /** Optional connection ID for database selection */
-        connectionId?: string;
-      },
-      params: RequestParams = {},
-    ) =>
-      this.request<GetInstanceResponse, any>({
-        path: `/api/runtime/object-model/instances/${schemaId}/${instanceId}`,
-        method: "GET",
-        query: query,
-        secure: true,
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * @description Updates an existing instance with type-validated properties. Only provided fields are updated.
-     *
-     * @tags object-model
-     * @name UpdateInstance
-     * @summary Update an instance
-     * @request PUT:/api/runtime/object-model/instances/{schema_id}/{instance_id}
-     * @secure
-     */
-    updateInstance: (
-      schemaId: string,
-      instanceId: string,
-      data: UpdateInstanceRequest,
-      query?: {
-        /** Optional connection ID for database selection */
-        connectionId?: string;
-      },
-      params: RequestParams = {},
-    ) =>
-      this.request<UpdateInstanceResponse, any>({
-        path: `/api/runtime/object-model/instances/${schemaId}/${instanceId}`,
-        method: "PUT",
-        query: query,
-        body: data,
-        secure: true,
-        type: "application/json",
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * @description Soft deletes an instance (sets deleted flag to true). The instance can be recovered.
-     *
-     * @tags object-model
-     * @name DeleteInstance
-     * @summary Delete an instance
-     * @request DELETE:/api/runtime/object-model/instances/{schema_id}/{instance_id}
-     * @secure
-     */
-    deleteInstance: (
-      schemaId: string,
-      instanceId: string,
-      query?: {
-        /** Optional connection ID for database selection */
-        connectionId?: string;
-      },
-      params: RequestParams = {},
-    ) =>
-      this.request<any, any>({
-        path: `/api/runtime/object-model/instances/${schemaId}/${instanceId}`,
-        method: "DELETE",
-        query: query,
-        secure: true,
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * No description
-     *
-     * @tags object-model
-     * @name ListSchemas
-     * @summary List all schemas with pagination
-     * @request GET:/api/runtime/object-model/schemas
-     */
-    listSchemas: (
-      query?: {
-        /**
-         * Pagination offset (default: 0)
-         * @format int64
-         */
-        offset?: number;
-        /**
-         * Pagination limit (default: 100)
-         * @format int64
-         */
-        limit?: number;
-        /** Optional connection ID for database selection */
-        connectionId?: string;
-      },
-      params: RequestParams = {},
-    ) =>
-      this.request<ListSchemasResponse, any>({
-        path: `/api/runtime/object-model/schemas`,
-        method: "GET",
-        query: query,
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * @description Creates a new object schema with typed columns and indexes. Each schema generates a dedicated PostgreSQL table in the object model database with automatic tenant isolation. **Supported Column Types:** - `string` - Unlimited text (TEXT) - `integer` - 64-bit integer (BIGINT) - `decimal` - Fixed-point decimal with precision/scale (NUMERIC) - `boolean` - True/false (BOOLEAN) - `timestamp` - UTC timestamp (TIMESTAMP WITH TIME ZONE) - `json` - Binary JSON (JSONB) - `enum` - String with allowed values (TEXT with CHECK constraint) **Auto-managed Columns:** Every table automatically includes: id, created_at, updated_at, deleted
-     *
-     * @tags object-model
-     * @name CreateSchema
-     * @summary Create a new schema
-     * @request POST:/api/runtime/object-model/schemas
-     * @secure
-     */
-    createSchema: (
-      data: CreateSchemaRequest,
-      query?: {
-        /** Optional connection ID for database selection */
-        connectionId?: string;
-      },
-      params: RequestParams = {},
-    ) =>
-      this.request<CreateSchemaResponse, any>({
-        path: `/api/runtime/object-model/schemas`,
-        method: "POST",
-        query: query,
-        body: data,
-        secure: true,
-        type: "application/json",
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * No description
-     *
-     * @tags object-model
-     * @name GetSchemaByName
-     * @summary Get a schema by name
-     * @request GET:/api/runtime/object-model/schemas/name/{name}
-     */
-    getSchemaByName: (
-      name: string,
-      query?: {
-        /** Optional connection ID for database selection */
-        connectionId?: string;
-      },
-      params: RequestParams = {},
-    ) =>
-      this.request<GetSchemaResponse, any>({
-        path: `/api/runtime/object-model/schemas/name/${name}`,
-        method: "GET",
-        query: query,
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * No description
-     *
-     * @tags object-model
-     * @name GetSchemaById
-     * @summary Get a schema by ID
-     * @request GET:/api/runtime/object-model/schemas/{id}
-     */
-    getSchemaById: (
-      id: string,
-      query?: {
-        /** Optional connection ID for database selection */
-        connectionId?: string;
-      },
-      params: RequestParams = {},
-    ) =>
-      this.request<GetSchemaResponse, any>({
-        path: `/api/runtime/object-model/schemas/${id}`,
-        method: "GET",
-        query: query,
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * No description
-     *
-     * @tags object-model
-     * @name UpdateSchema
-     * @summary Update a schema
-     * @request PUT:/api/runtime/object-model/schemas/{id}
-     */
-    updateSchema: (
-      id: string,
-      data: UpdateSchemaRequest,
-      query?: {
-        /** Optional connection ID for database selection */
-        connectionId?: string;
-      },
-      params: RequestParams = {},
-    ) =>
-      this.request<UpdateSchemaResponse, any>({
-        path: `/api/runtime/object-model/schemas/${id}`,
-        method: "PUT",
-        query: query,
-        body: data,
-        type: "application/json",
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * No description
-     *
-     * @tags object-model
-     * @name DeleteSchema
-     * @summary Delete a schema
-     * @request DELETE:/api/runtime/object-model/schemas/{id}
-     */
-    deleteSchema: (
-      id: string,
-      query?: {
-        /** Optional connection ID for database selection */
-        connectionId?: string;
-      },
-      params: RequestParams = {},
-    ) =>
-      this.request<any, any>({
-        path: `/api/runtime/object-model/schemas/${id}`,
-        method: "DELETE",
-        query: query,
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * No description
-     *
-     * @tags object-model
-     * @name GetSchemaOverview
-     * @summary Get table overview (`GET /api/runtime/object-model/schemas/{id}/overview`, R4 compat).
-     * @request GET:/api/runtime/object-model/schemas/{id}/overview
-     */
-    getSchemaOverview: (id: string, params: RequestParams = {}) =>
-      this.request<ApiResponseTableOverviewData, any>({
-        path: `/api/runtime/object-model/schemas/${id}/overview`,
-        method: "GET",
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * No description
-     *
-     * @tags object-model
-     * @name ExecuteSql
-     * @summary Execute a positional SQL command and return rows affected.
-     * @request POST:/api/runtime/object-model/sql/execute
-     */
-    executeSql: (
-      data: SqlExecuteRequest,
-      query?: {
-        /** Optional connection ID for database selection */
-        connectionId?: string;
-      },
-      params: RequestParams = {},
-    ) =>
-      this.request<SqlExecuteResponse, any>({
-        path: `/api/runtime/object-model/sql/execute`,
-        method: "POST",
-        query: query,
-        body: data,
-        type: "application/json",
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * @description SQL uses native Postgres / SQLx placeholders (`$1`, `$2`, ...). Parameters are bound in array order and result rows are validated against `resultSchema`.
-     *
-     * @tags object-model
-     * @name QuerySql
-     * @summary Execute a typed positional SQL query.
-     * @request POST:/api/runtime/object-model/sql/query
-     */
-    querySql: (
-      data: SqlQueryRequest,
-      query?: {
-        /** Optional connection ID for database selection */
-        connectionId?: string;
-      },
-      params: RequestParams = {},
-    ) =>
-      this.request<SqlQueryResponse, any>({
-        path: `/api/runtime/object-model/sql/query`,
-        method: "POST",
-        query: query,
-        body: data,
-        type: "application/json",
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * No description
-     *
-     * @tags object-model
-     * @name QuerySqlOne
-     * @summary Execute a typed positional SQL query that must return exactly one row.
-     * @request POST:/api/runtime/object-model/sql/query-one
-     */
-    querySqlOne: (
-      data: SqlQueryRequest,
-      query?: {
-        /** Optional connection ID for database selection */
-        connectionId?: string;
-      },
-      params: RequestParams = {},
-    ) =>
-      this.request<SqlQueryOneResponse, any>({
-        path: `/api/runtime/object-model/sql/query-one`,
-        method: "POST",
-        query: query,
-        body: data,
-        type: "application/json",
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * No description
-     *
-     * @tags object-model
-     * @name QuerySqlRaw
-     * @summary Execute a positional SQL query and return raw rows without result-schema validation.
-     * @request POST:/api/runtime/object-model/sql/query-raw
-     */
-    querySqlRaw: (
-      data: SqlRawQueryRequest,
-      query?: {
-        /** Optional connection ID for database selection */
-        connectionId?: string;
-      },
-      params: RequestParams = {},
-    ) =>
-      this.request<SqlQueryResponse, any>({
-        path: `/api/runtime/object-model/sql/query-raw`,
-        method: "POST",
-        query: query,
-        body: data,
-        type: "application/json",
         format: "json",
         ...params,
       }),

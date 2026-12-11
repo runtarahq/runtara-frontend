@@ -104,9 +104,7 @@ export interface Health {
 /** Which of a workspace's limits a `LIMIT_EXCEEDED` refusal names. */
 export type LimitName =
 	| 'maxWorkflows'
-	| 'maxObjectSchemas'
 	| 'maxApiKeys'
-	| 'objectModelBulkRequestLimit'
 	| 'apiRequestsPerMinute'
 	| 'compilationsPerHour'
 	| 'workflowCallsPerMinute'
