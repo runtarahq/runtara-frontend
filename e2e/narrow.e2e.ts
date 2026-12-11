@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { open, openNewSpace, waitForRouteReady } from './helpers';
+import { apiFetch, loadManifest, open, openNewSpace, waitForRouteReady } from './helpers';
 
 async function expectNoHorizontalOverflow(page: Page, ready: Locator) {
 	await waitForRouteReady(page, ready);
@@ -9,41 +9,95 @@ async function expectNoHorizontalOverflow(page: Page, ready: Locator) {
 	expect(overflow).toBeLessThanOrEqual(0);
 }
 
-const baselineRoutes: Array<{ path: string; ready: (p: Page) => Locator }> = [
-	{ path: '/', ready: (p) => p.getByTestId('space-cards') },
-	{ path: '/s/marketing', ready: (p) => p.getByTestId('subspace-row').first() },
-	{ path: '/s/marketing?view=grouped', ready: (p) => p.getByTestId('group-table') },
-	{ path: '/s/marketing?region=dach', ready: (p) => p.getByTestId('cut-table') },
-	{ path: '/s/marketing/activity', ready: (p) => p.getByTestId('activity-table') },
-	{ path: '/s/marketing/library/workflows', ready: (p) => p.getByTestId('library-table') },
-	{ path: '/runs/run_8f2c41', ready: (p) => p.getByTestId('run-detail') },
-	{ path: '/waiting', ready: (p) => p.getByTestId('decision-question') },
-	{ path: '/new?space=sp_finance', ready: (p) => p.getByTestId('suggestion').first() },
-	{ path: '/workflows/wf_reorder', ready: (p) => p.getByTestId('workflow-page') },
-	{ path: '/settings', ready: (p) => p.getByTestId('api-key').first() },
-	{ path: '/settings/members', ready: (p) => p.getByTestId('members') },
-	{ path: '/connect', ready: (p) => p.getByTestId('app-picker') },
-	{ path: '/connect?app=shopify_access_token', ready: (p) => p.getByTestId('new-connection') },
-	{ path: '/connections/c_supplier', ready: (p) => p.getByTestId('used-by') },
-	{ path: '/s/sales/library/records', ready: (p) => p.getByTestId('library-table') },
-	{ path: '/activity', ready: (p) => p.getByTestId('activity-table') }
+const baselineRoutes: Array<{
+	label: string;
+	path: (m: ReturnType<typeof loadManifest>) => string;
+	ready: (p: Page) => Locator;
+}> = [
+	{ label: '/', path: () => '/', ready: (p) => p.getByTestId('space-cards') },
+	{
+		label: '/s/marketing',
+		path: () => '/s/marketing',
+		ready: (p) => p.getByTestId('subspace-row').first()
+	},
+	{
+		label: '/s/marketing?view=grouped',
+		path: () => '/s/marketing?view=grouped',
+		ready: (p) => p.getByTestId('group-table')
+	},
+	{
+		label: '/s/marketing?region=dach',
+		path: () => '/s/marketing?region=dach',
+		ready: (p) => p.getByTestId('cut-table')
+	},
+	{
+		label: '/s/marketing/activity',
+		path: () => '/s/marketing/activity',
+		ready: (p) => p.getByTestId('activity-table')
+	},
+	{
+		label: '/s/marketing/library/workflows',
+		path: () => '/s/marketing/library/workflows',
+		ready: (p) => p.getByTestId('library-table')
+	},
+	{
+		label: '/runs/:failed',
+		path: (m) => `/runs/${m.runs.failedId}`,
+		ready: (p) => p.getByTestId('run-detail')
+	},
+	{
+		label: '/waiting?everyone=1',
+		path: () => '/waiting?everyone=1',
+		ready: (p) => p.getByTestId('decision-question')
+	},
+	{
+		label: '/new?space=finance',
+		path: (m) => `/new?space=${m.spaces.finance}`,
+		ready: (p) => p.getByTestId('suggestion').first()
+	},
+	{
+		label: '/workflows/:fail',
+		path: (m) => `/workflows/${m.workflows.fail}`,
+		ready: (p) => p.getByTestId('workflow-page')
+	},
+	{
+		label: '/settings',
+		path: () => '/settings',
+		ready: (p) => p.getByTestId('api-key').first()
+	},
+	{
+		label: '/settings/members',
+		path: () => '/settings/members',
+		ready: (p) => p.getByTestId('members')
+	},
+	{ label: '/connect', path: () => '/connect', ready: (p) => p.getByTestId('app-picker') },
+	{
+		label: '/connect?app=shopify_access_token',
+		path: () => '/connect?app=shopify_access_token',
+		ready: (p) => p.getByTestId('new-connection')
+	},
+	{
+		label: '/connections/:shopify',
+		path: (m) => `/connections/${m.connections.shopify}`,
+		ready: (p) => p.getByTestId('connection-page')
+	},
+	{
+		label: '/activity',
+		path: () => '/activity',
+		ready: (p) => p.getByTestId('activity-table')
+	}
 ];
 
 test.describe('Baseline', () => {
 	test.use({ viewport: { width: 390, height: 844 } });
 
 	for (const route of baselineRoutes) {
-		test(`no sideways scrolling at 390 px: ${route.path}`, async ({ page }) => {
-			await open(page, route.path);
+		test(`no sideways scrolling at 390 px: ${route.label}`, async ({ page }) => {
+			const m = loadManifest();
+			await open(page, route.path(m));
 			await expectNoHorizontalOverflow(page, route.ready(page));
 		});
 	}
-
-	test('setup fits a phone too', async ({ page }) => {
-		await open(page, '/welcome', 'fresh');
-		await expectNoHorizontalOverflow(page, page.getByTestId('setup-primary'));
-		await expect(page.getByTestId('setup-primary')).toBeInViewport();
-	});
 });
 
 test.describe('M1–M4 targets', () => {
@@ -59,6 +113,7 @@ test.describe('M1–M4 targets', () => {
 			for (let i = 0; i < count; i++) {
 				const card = cards.nth(i);
 				const chart = card.locator('svg');
+				if ((await chart.count()) === 0) continue;
 				const cardBox = await card.boundingBox();
 				const chartBox = await chart.boundingBox();
 				expect(cardBox).not.toBeNull();
@@ -71,18 +126,32 @@ test.describe('M1–M4 targets', () => {
 		});
 
 		test('SpaceCard draws no run chart when there were no runs', async ({ page }) => {
+			const name = `Zero Runs ${Date.now().toString(36)}`;
 			await open(page, '/');
 			await waitForRouteReady(page, page.getByTestId('space-cards'));
 			const dialog = await openNewSpace(page);
-			await dialog.getByTestId('space-name').fill('Zero Runs');
+			await dialog.getByTestId('space-name').fill(name);
 			await dialog.getByTestId('create-space').click();
-			await expect(page.getByTestId('space-heading')).toHaveText('Zero Runs');
+			await expect(page.getByTestId('space-heading')).toHaveText(name);
 
-			await page.goto('/');
-			await waitForRouteReady(page, page.getByTestId('space-cards'));
-			const card = page.locator('[data-testid="space-card"][data-space="Zero Runs"]');
-			await expect(card).toBeVisible();
-			await expect(card.locator('svg rect')).toHaveCount(0);
+			try {
+				await page.goto('/');
+				await waitForRouteReady(page, page.getByTestId('space-cards'));
+				const card = page.locator(`[data-testid="space-card"][data-space="${name}"]`);
+				await expect(card).toBeVisible();
+				await expect(card.locator('svg rect')).toHaveCount(0);
+			} finally {
+				const spacesRes = await apiFetch<{ spaces: Array<{ id: string; name: string }> }>(
+					'GET',
+					'/api/runtime/spaces'
+				);
+				const created = spacesRes.spaces.find((s) => s.name === name);
+				if (created) {
+					await apiFetch('DELETE', `/api/runtime/spaces/${encodeURIComponent(created.id)}`).catch(
+						() => undefined
+					);
+				}
+			}
 		});
 	});
 
@@ -90,7 +159,7 @@ test.describe('M1–M4 targets', () => {
 		test.use({ viewport: { width: 390, height: 844 } });
 
 		test('WaitingView choice cards stack in 1 column on 390x844', async ({ page }) => {
-			await open(page, '/waiting');
+			await open(page, '/waiting?everyone=1');
 			await waitForRouteReady(page, page.getByTestId('decision-question'));
 			const options = page.getByTestId('option');
 			expect(await options.count()).toBeGreaterThanOrEqual(2);
@@ -105,12 +174,10 @@ test.describe('M1–M4 targets', () => {
 		test('ActivityView runLabel is visible inside cell and clickable at 390x844', async ({
 			page
 		}) => {
+			const m = loadManifest();
 			await open(page, '/activity');
 			await waitForRouteReady(page, page.getByTestId('activity-table'));
-			const row = page
-				.getByTestId('run-row')
-				.filter({ hasText: 'Split shipments when stock is short' })
-				.first();
+			const row = page.getByTestId('run-row').filter({ hasText: m.runs.labeledRunLabel }).first();
 			const runLabel = row.getByTestId('run-label');
 			await expect(runLabel).toBeVisible();
 			const tdBox = await runLabel.locator('..').boundingBox();
@@ -132,14 +199,15 @@ test.describe('M1–M4 targets', () => {
 				.getByTestId('workflow-row')
 				.first()
 				.locator('a + div')
-				.filter({ hasText: /Operations|Inventory|Fulfilment|Returns/ });
+				.filter({ hasText: /Operations|Inventory/ });
 			await expect(workflowWhere).toBeVisible();
 		});
 
 		test('WaitingView and RunDetailView scroll detail into view on mobile selection', async ({
 			page
 		}) => {
-			await open(page, '/waiting');
+			const m = loadManifest();
+			await open(page, '/waiting?everyone=1');
 			await waitForRouteReady(page, page.getByTestId('decision-question'));
 			await page.getByTestId('inbox-row').nth(1).click();
 			const question = page.getByTestId('decision-question');
@@ -148,7 +216,7 @@ test.describe('M1–M4 targets', () => {
 			expect(qBox).not.toBeNull();
 			expect(qBox!.y).toBeLessThan(400);
 
-			await open(page, '/runs/run_8f2c41');
+			await open(page, `/runs/${m.runs.failedId}`);
 			await waitForRouteReady(page, page.getByTestId('run-detail'));
 			await page.getByTestId('step').first().click();
 			const stepHeading = page.getByTestId('step-detail').getByRole('heading', { level: 2 });
@@ -159,14 +227,15 @@ test.describe('M1–M4 targets', () => {
 		});
 
 		test('390x844: /waiting/questions and /waiting/questions/:key', async ({ page }) => {
-			await open(page, '/waiting/questions');
+			await open(page, '/waiting/questions?everyone=1');
 			await expectNoHorizontalOverflow(page, page.getByText(/QUESTIONS · \d+/));
 			await page.locator('a[href^="/waiting/questions/"]').first().click();
 			await expectNoHorizontalOverflow(page, page.locator('table'));
 		});
 
-		test('390x844: /workflows/wf_reorder/edit (non-placeholder)', async ({ page }) => {
-			await open(page, '/workflows/wf_reorder/edit');
+		test('390x844: /workflows/:id/edit (non-placeholder)', async ({ page }) => {
+			const m = loadManifest();
+			await open(page, `/workflows/${m.workflows.studio}/edit`);
 			await expect(page.getByTestId('placeholder')).toHaveCount(0);
 			// A phone reads the workflow (steps and runs) instead of the editor.
 			await expectNoHorizontalOverflow(page, page.getByTestId('studio-phone'));
@@ -175,38 +244,6 @@ test.describe('M1–M4 targets', () => {
 			);
 			await expect(page.getByTestId('studio-phone-step').first()).toBeVisible();
 			await expect(page.getByTestId('studio-workspace')).toHaveCount(0);
-		});
-
-		test('390x844: /welcome P3, P6, and P7 fit without overflow', async ({ page }) => {
-			await open(page, '/welcome', 'fresh');
-			await expect(page.getByRole('progressbar', { name: 'Setup' })).toHaveAttribute(
-				'aria-valuemax',
-				'5'
-			);
-			await page.getByTestId('setup-primary').click();
-			await expectNoHorizontalOverflow(
-				page,
-				page.getByRole('heading', { name: 'Tell us about your company.' })
-			);
-			await expect(page.getByTestId('setup-primary')).toBeInViewport();
-
-			await page.getByLabel('Company name').fill('Acme');
-			await page.getByTestId('setup-primary').click();
-			await page.getByTestId('structure-team_region').click();
-			await page.getByTestId('setup-primary').click();
-			await page.getByRole('button', { name: 'Looks right' }).click();
-			await expectNoHorizontalOverflow(
-				page,
-				page.getByRole('heading', { name: 'Invite your team.' })
-			);
-			await expect(page.getByTestId('setup-later')).toBeInViewport();
-
-			await page.getByTestId('setup-later').click();
-			await expectNoHorizontalOverflow(
-				page,
-				page.getByRole('heading', { name: 'Connect your AI tools.' })
-			);
-			await expect(page.getByTestId('setup-primary')).toBeInViewport();
 		});
 	});
 });

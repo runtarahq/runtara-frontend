@@ -120,18 +120,11 @@ describe('configuration (13, 0.1)', () => {
 	it('prefers the deployment over the build, and defaults to sign-in through the IdP', () => {
 		const c = resolveConfig(
 			{ oidcClientId: 'deployed' },
-			{ VITE_OIDC_CLIENT_ID: 'built', VITE_RUNTARA_VERSION: '12.0.0' },
-			false
+			{ VITE_OIDC_CLIENT_ID: 'built', VITE_RUNTARA_VERSION: '12.0.0' }
 		);
 		expect(c.oidc.clientId).toBe('deployed');
 		expect(c.authMode).toBe('oidc');
 		expect(c.version).toBe('12.0.0');
-	});
-	it('never signs in against the mock server', () => {
-		expect(resolveConfig({ authMode: 'oidc' }, {}, true)).toMatchObject({
-			authMode: 'local',
-			stripOrgId: true
-		});
 	});
 
 	it('reads the invitation an address carries, and nothing else', () => {

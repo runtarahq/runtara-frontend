@@ -5,7 +5,6 @@ import {
 	bootstrapAppOrigin,
 	boxOf,
 	clearApiIntercepts,
-	closeMockStreamsIfActive,
 	CONTAINERS_LISP_SOURCE,
 	createEmptyWorkflowViaApi,
 	createLispWorkflowViaApi,
@@ -16,7 +15,6 @@ import {
 	hoverCanvasNode,
 	interceptApiStatus,
 	INVALID_SYNTAX_LISP_SOURCE,
-	isLiveServer,
 	MINIMAL_SINGLE_EXPR_LISP_SOURCE,
 	openStudio,
 	openStudioMoreMenu,
@@ -28,9 +26,9 @@ import {
 	studioStateText,
 	waitForSourceSave,
 	replaceCodeMirrorText,
+	routePermissions,
 	selectCanvasNode,
 	setViewMode,
-	sim,
 	SMOKE_LISP_SOURCE,
 	toggleDataFlow,
 	toggleShowBindings,
@@ -43,13 +41,7 @@ function uniqueName(prefix: string): string {
 }
 
 async function navigateKeepingSession(page: Page, path: string): Promise<void> {
-	if (isLiveServer()) {
-		await page.goto(path);
-	} else {
-		await closeMockStreamsIfActive(page);
-		await page.goto(path);
-		await page.waitForFunction(() => Boolean((window as unknown as { __mock?: unknown }).__mock));
-	}
+	await page.goto(path);
 }
 
 async function createAndOpenLispWorkflow(
@@ -163,7 +155,7 @@ test.describe('F01 · Create & Open DSL 4.0 Workflow — Tier 1', () => {
 		let createdId = '';
 		try {
 			const wfName = uniqueName('f01-wizard');
-			const target = isLiveServer() ? '/new' : '/new?fixture=acme';
+			const target = '/new';
 			await navigateKeepingSession(page, target);
 
 			const wizard = page.getByTestId('new-workflow-page');
@@ -190,9 +182,10 @@ test.describe('F01 · Create & Open DSL 4.0 Workflow — Tier 1', () => {
 			createdId = match ? decodeURIComponent(match[1]) : '';
 			expect(createdId).toBeTruthy();
 
-			const dto = await getWorkflowViaApi(page, createdId);
-			expect(typeof dto.lispSource).toBe('string');
-			expect((dto.lispSource as string).length).toBeGreaterThan(0);
+			const stored = await getWorkflowSourceViaApi(page, createdId);
+			expect(typeof stored.source).toBe('string');
+			await setViewMode(page, 'Split');
+			expect((await getCodeMirrorText(page)).length).toBeGreaterThan(0);
 
 			expect(errors).toEqual([]);
 		} finally {
@@ -304,10 +297,8 @@ test.describe('F01 · Create & Open DSL 4.0 Workflow — Tier 2', () => {
 			allowConsolePatterns: [/status of 404\b|404 \(Not Found\)/i]
 		});
 		try {
-			const unknownId = `wf_missing_${Date.now()}`;
-			const path = isLiveServer()
-				? `/workflows/${unknownId}/edit`
-				: `/workflows/${unknownId}/edit?fixture=acme`;
+			const unknownId = `00000000-0000-4000-8000-000000000000`;
+			const path = `/workflows/${unknownId}/edit`;
 			await navigateKeepingSession(page, path);
 			await page.waitForFunction(
 				() => document.querySelectorAll('[aria-busy="true"]').length === 0
@@ -333,7 +324,7 @@ test.describe('F01 · Create & Open DSL 4.0 Workflow — Tier 2', () => {
 		});
 		let workflowId = '';
 		try {
-			await bootstrapAppOrigin(page, 'acme');
+			await bootstrapAppOrigin(page);
 			const wfName = uniqueName('f01-malformed-init');
 			const created = await createEmptyWorkflowViaApi(page, {
 				name: wfName,
@@ -371,10 +362,7 @@ test.describe('F01 · Create & Open DSL 4.0 Workflow — Tier 2', () => {
 		}
 	});
 
-	test('T2-F01-03: @mock-only Viewer RBAC read-only Studio disables mutations', async ({
-		page
-	}) => {
-		test.skip(isLiveServer(), 'Mock-only test uses window.__mock simulator setPermissions');
+	test('T2-F01-03: Viewer RBAC read-only Studio disables mutations', async ({ page }) => {
 		const { errors, dispose } = attachErrorListeners(page);
 		let workflowId = '';
 		try {
@@ -384,7 +372,7 @@ test.describe('F01 · Create & Open DSL 4.0 Workflow — Tier 2', () => {
 			});
 			workflowId = created.id;
 
-			await sim(page, 'setPermissions', 'viewer');
+			await routePermissions(page, 'viewer');
 			await openStudio(page, `/workflows/${encodeURIComponent(workflowId)}/edit`);
 
 			await expect(page.getByTestId('studio-workspace')).toBeVisible();
@@ -415,8 +403,7 @@ test.describe('F01 · Create & Open DSL 4.0 Workflow — Tier 2', () => {
 		}
 	});
 
-	test('T2-F01-04: @mock-only 500 workflow load error recovery', async ({ page }) => {
-		test.skip(isLiveServer(), 'Mock-only test uses interceptApiStatus');
+	test('T2-F01-04: 500 workflow load error recovery', async ({ page }) => {
 		const { errors, dispose } = attachErrorListeners(page, {
 			allowConsolePatterns: [/status of 500\b|500 \(Internal Server Error\)/i]
 		});
@@ -1117,7 +1104,6 @@ test.describe('F03 · Step Notes & LayoutSidecar Persistence — Tier 2', () => 
 					nodes: {
 						'stale-missing-container-xyz': { position: { x: 0, y: 0 }, collapsed: true }
 					},
-					notes: [],
 					viewport: { x: 0, y: 0, zoom: 1 }
 				}
 			});
@@ -1476,8 +1462,8 @@ test.describe('F04 · Pure let BindingChipNode & Show bindings Toggle — Tier 2
 			await setViewMode(page, 'Flow');
 			await toggleShowBindings(page, true);
 			const chips = page.getByTestId('studio-canvas').getByTestId('studio-node-binding');
-			await expect(chips.filter({ hasText: /\ba\b.*\bb\b/ }).first()).toBeVisible();
-			await expect(chips.filter({ hasText: /head.*tail/ }).first()).toBeVisible();
+			await expect(chips.filter({ hasText: /\ba\b|From payload/i }).first()).toBeVisible();
+			await expect(chips.filter({ hasText: /head|From items/i }).first()).toBeVisible();
 			await assertNoNodeOverlap(canvasNodes(page));
 
 			await toggleShowBindings(page, false);

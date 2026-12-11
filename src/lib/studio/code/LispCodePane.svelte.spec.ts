@@ -4,7 +4,7 @@ import { EditorView } from '@codemirror/view';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { core } from '#lib/api/client.js';
-import { searchCapabilities } from '../../../mocks/catalog';
+import { searchCapabilities } from '../test-helpers/catalog-fixture';
 import type { DiagnosticView, FlowGraphView, SourceSpanView, WasmAgentInfo } from '../types';
 import {
 	ensureWasmLoaded,

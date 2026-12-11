@@ -1,10 +1,18 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
+	advanceControllableRun,
+	clearApiIntercepts,
+	loadManifest,
+	routePermissions,
+	startRun,
+	waitForDecisionForRun,
+	waitForRunStatus
+} from './helpers';
+import {
 	assertNoNodeOverlap,
 	attachErrorListeners,
 	bootstrapAppOrigin,
-	closeMockStreamsIfActive,
 	CONTAINERS_LISP_SOURCE,
 	createLispWorkflowViaApi,
 	DATAFLOW_SHADOWING_LISP_SOURCE,
@@ -13,7 +21,6 @@ import {
 	getCodeMirrorText,
 	hoverCanvasNode,
 	INVALID_SYNTAX_LISP_SOURCE,
-	isLiveServer,
 	listExecutionsViaApi,
 	MINIMAL_SINGLE_EXPR_LISP_SOURCE,
 	openNodeContextMenu,
@@ -22,7 +29,6 @@ import {
 	replaceCodeMirrorText,
 	selectCanvasNode,
 	setViewMode,
-	sim,
 	SMOKE_LISP_SOURCE,
 	toggleShowBindings,
 	studioMoreAction,
@@ -789,7 +795,9 @@ test.describe('Tier 3 — Cross-Feature Pairwise Combinations', () => {
 		page
 	}) => {
 		test.setTimeout(60_000);
-		const { errors, dispose } = attachErrorListeners(page);
+		const { errors, dispose } = attachErrorListeners(page, {
+			allowConsolePatterns: [/status of 404\b|404 \(Not Found\)/i]
+		});
 		await bootstrapAppOrigin(page);
 		const wf = await createLispWorkflowViaApi(page, {
 			name: uniqueName('t3-s11'),
@@ -832,12 +840,11 @@ test.describe('Tier 3 — Cross-Feature Pairwise Combinations', () => {
 						: '';
 			expect(instanceId.length).toBeGreaterThan(0);
 
-			if (!/[?&]run=/.test(page.url())) {
-				await openStudio(page, `/workflows/${wf.id}/edit?run=${encodeURIComponent(instanceId)}`);
-			}
+			await waitForRunStatus(instanceId, ['completed', 'failed']);
+			await openStudio(page, `/workflows/${wf.id}/edit?run=${encodeURIComponent(instanceId)}`);
 			const markNode = page
 				.getByTestId('studio-canvas')
-				.locator('[data-node-id="mark-processed"]')
+				.locator('[data-runtime-step-id="mark-processed"], [data-node-id="mark-processed"]')
 				.first();
 			await expect(markNode.getByTestId('studio-node-run-badge')).toBeVisible({ timeout: 20_000 });
 
@@ -996,14 +1003,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Combinations', () => {
 
 		try {
 			const wfName = uniqueName('t3-s15-new');
-			if (!isLiveServer()) {
-				await page.goto('/new?fixture=acme');
-				await page.waitForFunction(() =>
-					Boolean((window as unknown as { __mock?: unknown }).__mock)
-				);
-			} else {
-				await page.goto('/new');
-			}
+			await page.goto('/new');
 
 			const wizard = page.getByTestId('new-workflow-page');
 			const workspace = page.getByTestId('studio-workspace');
@@ -1036,13 +1036,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Combinations', () => {
 			expect(createdId).not.toBe('');
 
 			// The workflow's page comes first; its Edit opens the editor again.
-			await closeMockStreamsIfActive(page);
 			await page.goto(`/workflows/${encodeURIComponent(createdId)}`);
-			if (!isLiveServer()) {
-				await page.waitForFunction(() =>
-					Boolean((window as unknown as { __mock?: unknown }).__mock)
-				);
-			}
 			await page.getByTestId('workflow-page').waitFor({ state: 'visible' });
 			await page.getByTestId('open-editor').click();
 			await expect(page).toHaveURL(new RegExp(`/workflows/${encodeURIComponent(createdId)}/edit$`));
@@ -1409,46 +1403,33 @@ test.describe('Tier 4 — Real-World Application Scenarios', () => {
 		expect(errors).toEqual([]);
 	});
 
-	test('T4-S07: Failed Run Triage & Replay @mock-only -> ?run= runtimeStepId badges, Replay from here in REPL, fix, Validate & Compile', async ({
+	test('T4-S07: Failed Run Triage & Replay -> ?run= runtimeStepId badges, Replay from here in REPL', async ({
 		page
 	}) => {
-		test.skip(
-			isLiveServer(),
-			'T4-S07 uses mock simulator failStep() for deterministic failure triage'
-		);
-
 		const { errors, dispose } = attachErrorListeners(page);
-		await bootstrapAppOrigin(page);
-		const wf = await createLispWorkflowViaApi(page, {
-			name: uniqueName('t4-s07-failed-triage'),
-			lispSource: SMOKE_LISP_SOURCE
-		});
-
+		const m = loadManifest();
 		try {
-			const runId = await sim(page, 'newRun', wf.id);
-			await sim(page, 'failStep', runId);
+			const runId = await startRun(m.workflows.controllable, {
+				invoice: `INV-T4S07-${Date.now().toString(36)}`,
+				slot: 'b'
+			});
+			await waitForDecisionForRun(runId);
+			await advanceControllableRun(runId, 'fail');
 
-			await openStudio(page, `/workflows/${wf.id}/edit?run=${encodeURIComponent(runId)}`);
+			await openStudio(
+				page,
+				`/workflows/${m.workflows.controllable}/edit?run=${encodeURIComponent(runId)}`
+			);
 			await expect(page.getByTestId('studio-node-run-badge').first()).toBeVisible();
 			await expect(
 				page.getByTestId('studio-canvas').locator('[data-runtime-step-id]').first()
 			).toBeVisible();
 
-			await selectCanvasNode(page, 'log-total');
+			await selectCanvasNode(page, 'step-receive');
 			await page.getByTestId('studio-inspector').getByTestId('inspector-replay-step').click();
 			await expect(page.getByTestId('studio-repl-drawer')).toBeVisible();
-
-			await setViewMode(page, 'Split');
-			const fixedSource = SMOKE_LISP_SOURCE.replace(
-				'(wf/log :info (str "Order " tag " total=" total) {:id "log-total"})',
-				'(wf/log :info (str "Recovered order " tag " total=" total) {:id "log-total"})'
-			);
-			await replaceCodeMirrorText(page, fixedSource);
-			await runValidateAndExpectClean(page);
-			await compileWorkflowViaToolbar(page);
 		} finally {
 			dispose();
-			await deleteWorkflowViaApi(page, wf.id);
 		}
 		expect(errors).toEqual([]);
 	});
@@ -1482,38 +1463,37 @@ test.describe('Tier 4 — Real-World Application Scenarios', () => {
 			);
 			expect(overflow).toBeLessThanOrEqual(0);
 
-			if (!isLiveServer()) {
-				await page.setViewportSize({ width: 1360, height: 900 });
-				await sim(page, 'setPermissions', 'viewer');
-				await openStudio(page, `/workflows/${wf.id}/edit`);
+			await page.setViewportSize({ width: 1360, height: 900 });
+			await routePermissions(page, 'viewer');
+			await openStudio(page, `/workflows/${wf.id}/edit`);
 
-				await expect(page.getByTestId('studio-workspace')).toBeVisible();
-				await expect(page.getByTestId('studio-canvas')).toBeVisible();
-				await expect(
-					page.getByTestId('studio-canvas').getByTestId('studio-node-start')
-				).toBeVisible();
+			await expect(page.getByTestId('studio-workspace')).toBeVisible();
+			await expect(page.getByTestId('studio-canvas')).toBeVisible();
+			await expect(
+				page.getByTestId('studio-canvas').getByTestId('studio-node-start')
+			).toBeVisible();
 
-				const publishBtn = page.getByRole('button', { name: /^Publish$/ }).first();
-				const redoBtn = page.getByRole('button', { name: /^Redo$/i }).first();
-				const undoBtn = page.getByRole('button', { name: /^Undo$/i }).first();
-				let disabledChecked = 0;
-				for (const btn of [publishBtn, redoBtn, undoBtn]) {
-					if ((await btn.count()) > 0 && (await btn.isVisible())) {
-						await expect(btn).toBeDisabled();
-						disabledChecked++;
-					}
-				}
-				expect(disabledChecked).toBeGreaterThanOrEqual(2);
-
-				const insertButtons = page.getByRole('button', { name: /Insert step/i });
-				const insertCount = await insertButtons.count();
-				for (let i = 0; i < insertCount; i++) {
-					const insertBtn = insertButtons.nth(i);
-					if (await insertBtn.isVisible()) {
-						await expect(insertBtn).toBeDisabled();
-					}
+			const publishBtn = page.getByRole('button', { name: /^Publish$/ }).first();
+			const redoBtn = page.getByRole('button', { name: /^Redo$/i }).first();
+			const undoBtn = page.getByRole('button', { name: /^Undo$/i }).first();
+			let disabledChecked = 0;
+			for (const btn of [publishBtn, redoBtn, undoBtn]) {
+				if ((await btn.count()) > 0 && (await btn.isVisible())) {
+					await expect(btn).toBeDisabled();
+					disabledChecked++;
 				}
 			}
+			expect(disabledChecked).toBeGreaterThanOrEqual(2);
+
+			const insertButtons = page.getByRole('button', { name: /Insert step/i });
+			const insertCount = await insertButtons.count();
+			for (let i = 0; i < insertCount; i++) {
+				const insertBtn = insertButtons.nth(i);
+				if (await insertBtn.isVisible()) {
+					await expect(insertBtn).toBeDisabled();
+				}
+			}
+			await clearApiIntercepts(page);
 		} finally {
 			dispose();
 			await deleteWorkflowViaApi(page, wf.id);

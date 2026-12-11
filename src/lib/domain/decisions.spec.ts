@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { SchemaField } from '#lib/api/types.js';
-import { createEngine } from '../../mocks/runtime';
+import type { Decision, SchemaField } from '#lib/api/types.js';
 import {
 	actionKeyFromQuestionKey,
 	answerFromSchema,
@@ -114,41 +113,6 @@ describe('decisions from wait steps', () => {
 		);
 	});
 
-	it('the server validates answers against the step’s schema and keeps the note', () => {
-		const e = createEngine('acme');
-		const d = e.decisions('me', 'open').items.find((x) => x.question.startsWith('Ship order'))!;
-		expect(() => e.answerDecision(d.workflowId, d.runId, d.id, { decision: 'nope' })).toThrow(
-			'Pick one of the answers.'
-		);
-		expect(() => e.answerDecision(d.workflowId, d.runId, d.id, {})).toThrow('is required');
-		const done = e.answerDecision(
-			d.workflowId,
-			d.runId,
-			d.id,
-			{ decision: 'split' },
-			' Customer is in a hurry. '
-		);
-		expect(done.answered).toMatchObject({
-			value: 'split',
-			label: 'Split it',
-			note: 'Customer is in a hurry.'
-		});
-		expect(() => e.answerDecision(d.workflowId, d.runId, d.id, { decision: 'wait' })).toThrow(
-			'Someone answered this already.'
-		);
-	});
-
-	it('unassigned questions wait on anyone and show under My teams', () => {
-		const e = createEngine('acme');
-		const team = e.decisions('team', 'open').items;
-		const bare = team.find((x) => x.question.startsWith('Accept the return'))!;
-		expect(bare.assignee).toBeNull();
-		expect(bare.why).toBeNull();
-		expect(bare.facts[1]).toEqual({ label: 'Refund amount', value: '€89.00' });
-		expect(bare.deadline?.onTimeout).toBe('fail');
-		expect(e.decisions('me', 'open').items.some((x) => x.id === bare.id)).toBe(false);
-	});
-
 	it('initializes form defaults, validates required/numeric fields, and builds payloads', () => {
 		const schema: Record<string, SchemaField> = {
 			category: { type: 'string', required: true, enum: ['a', 'b'], default: 'b' },
@@ -213,8 +177,28 @@ describe('decisions from wait steps', () => {
 	});
 
 	it('builds Show-only filter chips for money/number ranges and repeated text values while skipping unique IDs', () => {
-		const e = createEngine('acme');
-		const base = e.decisions('me', 'open').items[0];
+		const base: Decision = {
+			id: 'd0',
+			requestId: 'req_0',
+			workflowId: 'wf_1',
+			workflowName: 'Split shipments',
+			runId: 'run_1',
+			spaceId: 'sp_ops',
+			spacePath: 'Operations',
+			question: 'Ship order in two parts?',
+			why: null,
+			facts: [],
+			questionKey: 'wf_1/split',
+			factValues: {},
+			warning: null,
+			answer: { kind: 'choice', field: 'decision', options: [], default: null },
+			bulk: true,
+			assignee: null,
+			deadline: null,
+			askedAt: '2026-11-27T10:00:00Z',
+			status: 'open',
+			answered: null
+		};
 		const d1 = {
 			...base,
 			id: 'd1',

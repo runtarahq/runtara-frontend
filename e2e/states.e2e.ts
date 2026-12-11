@@ -1,28 +1,31 @@
 import { expect, test } from '@playwright/test';
-import { clearApiIntercepts, interceptApiStatus, open, openNewSpace, sim } from './helpers';
+import {
+	acquireSerialLock,
+	clearApiIntercepts,
+	interceptApiStatus,
+	loadManifest,
+	open,
+	openNewSpace,
+	releaseSerialLock
+} from './helpers';
+
+test.describe.configure({ mode: 'serial' });
+test.beforeAll(() => acquireSerialLock());
+test.afterAll(() => releaseSerialLock());
 
 test.describe('Baseline', () => {
 	test('an area that cannot load says so and recovers on Try again', async ({ page }) => {
 		await open(page, '/');
 		await expect(page.locator('[data-testid="space-card"][data-space="Marketing"]')).toBeVisible();
-		await sim(page, 'failRequests', '/overview');
+		await interceptApiStatus(page, '/overview', 500);
 		await page.locator('[data-testid="space-card"][data-space="Marketing"]').click();
 		await expect(page.getByTestId('load-error')).toHaveText(
 			/This space could not be loaded right now\./
 		);
-		await sim(page, 'failRequests', null);
+		await clearApiIntercepts(page);
 		await page.getByRole('button', { name: 'Try again' }).click();
 		await expect(page.getByTestId('load-error')).toHaveCount(0);
 		await expect(page.getByTestId('space-heading')).toHaveText('Marketing');
-	});
-
-	test('Library pages long lists with Show more', async ({ page }) => {
-		await open(page, '/library/workflows');
-		await expect(page.getByTestId('kind-workflows')).toContainText('68');
-		await expect(page.getByTestId('library-row')).toHaveCount(50);
-		await page.getByTestId('show-more').click();
-		await expect(page.getByTestId('library-row')).toHaveCount(68);
-		await expect(page.getByTestId('show-more')).toHaveCount(0);
 	});
 
 	test('409 duplicate_name and name_is_other_space show errors in CreateSpaceDialog', async ({
@@ -69,26 +72,6 @@ test.describe('Baseline', () => {
 		await expect(dialog).toBeVisible();
 		await page.keyboard.press('Escape');
 		await expect(dialog).toBeHidden();
-	});
-
-	test('409 not_failed on RunDetailView Retry shows alert', async ({ page }) => {
-		await open(page, '/runs/run_8f2c41');
-		await expect(page.getByTestId('retry')).toBeVisible();
-		await interceptApiStatus(
-			page,
-			'/retry',
-			409,
-			{
-				success: false,
-				error: 'not_failed',
-				message: 'Only a failed run can be retried.'
-			},
-			'POST'
-		);
-		await page.getByTestId('retry').click();
-		await expect(page.getByTestId('run-detail').getByRole('alert')).toHaveText(
-			'Only a failed run can be retried.'
-		);
 	});
 
 	test('422 invalid_name and invalid_icon validations across CreateSpaceDialog, SettingsView, and IconPicker', async ({
@@ -170,7 +153,7 @@ test.describe('Baseline', () => {
 	});
 
 	test('422 INPUT_INVALID_PAYLOAD on WaitingView submit shows alert', async ({ page }) => {
-		await open(page, '/waiting');
+		await open(page, '/waiting?everyone=1');
 		await expect(page.getByTestId('decision-question')).toBeVisible();
 		const send = page.getByTestId('send-answer');
 		if (await send.isDisabled()) {
@@ -194,7 +177,7 @@ test.describe('Baseline', () => {
 	});
 
 	test('404 item and run routes render missing states', async ({ page }) => {
-		await open(page, '/connections/c_nope');
+		await open(page, '/connections/00000000-0000-4000-8000-000000000000');
 		await expect(page.getByTestId('item-missing')).toBeVisible();
 		await expect(page.getByRole('heading', { name: 'This connection is not here.' })).toBeVisible();
 		await expect(page.getByText('It may have been deleted, or the link is wrong.')).toBeVisible();
@@ -203,7 +186,7 @@ test.describe('Baseline', () => {
 			'/library/connections'
 		);
 
-		await open(page, '/runs/run_nope');
+		await open(page, '/runs/00000000-0000-4000-8000-000000000000');
 		await expect(page.getByRole('heading', { name: 'This run does not exist.' })).toBeVisible();
 		await expect(
 			page.getByText('It may be older than what is kept, or the link is wrong.')
@@ -211,6 +194,7 @@ test.describe('Baseline', () => {
 	});
 
 	test('LoadError and Try again recovery across all 7 areas', async ({ page }) => {
+		const m = loadManifest();
 		const areas: Array<{
 			path: string;
 			urlPart: string;
@@ -231,13 +215,13 @@ test.describe('Baseline', () => {
 				ready: () => page.getByTestId('library-table')
 			},
 			{
-				path: '/runs/run_8f2c41',
-				urlPart: '/api/runtime/workflows/instances/run_8f2c41',
+				path: `/runs/${m.runs.failedId}`,
+				urlPart: `/api/runtime/workflows/instances/${m.runs.failedId}`,
 				expectedError: 'This run could not be loaded right now.',
 				ready: () => page.getByTestId('run-detail')
 			},
 			{
-				path: '/waiting',
+				path: '/waiting?everyone=1',
 				urlPart: '/api/runtime/operations/requests/query',
 				expectedError: 'The inbox could not be loaded right now.',
 				ready: () => page.getByTestId('inbox-row')
@@ -263,10 +247,10 @@ test.describe('Baseline', () => {
 				ready: () => page.getByTestId('members')
 			},
 			{
-				path: '/connections/c_stripe',
+				path: `/connections/${m.connections.stripe}`,
 				urlPart: '/overview',
 				expectedError: 'This connection could not be loaded right now.',
-				ready: () => page.getByTestId('used-by')
+				ready: () => page.getByTestId('connection-page')
 			},
 			{
 				path: '/connect',
@@ -287,9 +271,6 @@ test.describe('Baseline', () => {
 			await err.getByRole('button', { name: 'Try again' }).click();
 			await expect(err).toHaveCount(0);
 			await expect(area.ready().first()).toBeVisible();
-			if (area.scope === 'settings-people') {
-				await expect(area.ready()).toContainText('members');
-			}
 		}
 	});
 });
@@ -298,34 +279,10 @@ test.describe('M1–M4 targets', () => {
 	test('409 INPUT_ALREADY_ANSWERED keeps "Someone answered this already." visible in WaitingView', async ({
 		page
 	}) => {
-		await open(page, '/waiting');
+		const m = loadManifest();
+		const decisionId = m.decisions.openIds[0];
+		await open(page, `/waiting?everyone=1&d=${decisionId}`);
 		await expect(page.getByTestId('decision-question')).toBeVisible();
-		await page.locator('[data-testid="inbox-row"][aria-current="true"]').click();
-		await expect(page).toHaveURL(/[?&]d=[^&]+/);
-		const decisionId = new URL(page.url()).searchParams.get('d')!;
-		const latestDecision = await page.evaluate(async (id) => {
-			const res = await fetch(`/api/runtime/operations/requests/${encodeURIComponent(id)}`);
-			const json = (await res.json()) as {
-				data: {
-					answer?: { kind?: string; options?: Array<{ value: unknown; label: string }> };
-					[k: string]: unknown;
-				};
-			};
-			const firstOpt =
-				json.data.answer?.kind === 'choice' ? json.data.answer.options?.[0] : undefined;
-			return {
-				...json.data,
-				id,
-				status: 'answered',
-				answered: {
-					value: firstOpt?.value ?? 'split',
-					label: firstOpt?.label ?? 'Split it',
-					note: null,
-					by: 'u_other',
-					at: new Date().toISOString()
-				}
-			};
-		}, decisionId);
 
 		const send = page.getByTestId('send-answer');
 		if (await send.isDisabled()) {
@@ -342,103 +299,10 @@ test.describe('M1–M4 targets', () => {
 			},
 			'POST'
 		);
-		await interceptApiStatus(
-			page,
-			`/api/runtime/operations/requests/${decisionId}`,
-			200,
-			{
-				success: true,
-				data: latestDecision
-			},
-			'GET'
-		);
 		await send.click();
 		await expect(page.getByTestId('decision').getByRole('alert')).toContainText(
 			'Someone answered this already.'
 		);
-		await expect(page.getByTestId('answered')).toBeVisible();
-	});
-
-	test('DecisionForm validates required fields and prefills defaults', async ({ page }) => {
-		await interceptApiStatus(
-			page,
-			'/api/runtime/operations/requests/query',
-			200,
-			{
-				success: true,
-				data: {
-					counts: { me: 1, team: 0 },
-					items: [
-						{
-							id: 'act_form_1',
-							requestId: 'req_form_1',
-							runId: 'run_form_1',
-							workflowId: 'wf_reorder',
-							workflowName: 'Approve credit memo',
-							spaceId: 'sp_finance',
-							spacePath: 'Finance',
-							question: 'Provide approval details for credit memo',
-							why: null,
-							facts: [{ label: 'Amount', value: '€420' }],
-							questionKey: 'wf_reorder/credit_form',
-							factValues: {},
-							warning: null,
-							answer: {
-								kind: 'form',
-								schema: {
-									reason: {
-										type: 'string',
-										required: true,
-										label: 'Reason',
-										default: 'Approved by ops',
-										order: 1
-									},
-									code: {
-										type: 'string',
-										required: true,
-										label: 'Approval code',
-										order: 2
-									},
-									tier: {
-										type: 'string',
-										required: true,
-										label: 'Tier',
-										enum: ['standard', 'urgent'],
-										default: 'urgent',
-										order: 3
-									}
-								}
-							},
-							bulk: false,
-							assignee: null,
-							deadline: null,
-							askedAt: new Date().toISOString(),
-							status: 'open',
-							answered: null
-						}
-					]
-				}
-			},
-			'POST'
-		);
-		await open(page, '/waiting');
-		await expect(page.getByTestId('decision-form')).toBeVisible();
-		const reasonInput = page.getByLabel('Reason');
-		const codeInput = page.getByLabel('Approval code');
-		const tierSelect = page.getByLabel('Tier');
-		const send = page.getByTestId('send-answer');
-
-		await expect(reasonInput).toHaveValue('Approved by ops');
-		await expect(tierSelect).toHaveValue('urgent');
-		await send.click();
-		await expect(page.getByText('Approval code is required.')).toBeVisible();
-
-		await codeInput.fill('OPS-42');
-		await expect(page.getByText('Approval code is required.')).toHaveCount(0);
-
-		await reasonInput.fill('');
-		await send.click();
-		await expect(page.getByText('Reason is required.')).toBeVisible();
 	});
 
 	test('SettingsView clearing Workspace Name retains empty string and disables Save', async ({

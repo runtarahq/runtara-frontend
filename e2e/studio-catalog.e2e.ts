@@ -1,9 +1,9 @@
 import { expect, test, type Page, type Request } from '@playwright/test';
+import { loadManifest } from './helpers';
 import {
 	bootstrapAppOrigin,
 	createLispWorkflowViaApi,
 	deleteWorkflowViaApi,
-	isLiveServer,
 	openStepPicker,
 	openStudio
 } from './studio-helpers';
@@ -12,7 +12,8 @@ import {
 // F-A2): opening a workflow asks for the schemas of the capabilities it uses, in one request,
 // and for nothing else of the catalog; adding a step searches and loads that one schema.
 
-const SOURCE = `(ns e2e.catalog
+function makeCatalogSource(slackConnectionId: string): string {
+	return `(ns e2e.catalog
   (:require [runtara.core :as wf]
             [http :as http]
             [slack :as slack]))
@@ -21,9 +22,10 @@ const SOURCE = `(ns e2e.catalog
 
 (defn run [data]
   (let [resp (http/http-request {:url "https://example.com"} {:id "fetch"})
-        _ (slack/post-message {:channel "#ops" :text "done"} {:id "notify"})]
+        _ (slack/send-message {:channel "#ops" :text "done"} {:id "notify" :connection "${slackConnectionId}"})]
     {:ok true}))
 `;
+}
 
 interface CatalogRequest {
 	method: string;
@@ -50,15 +52,14 @@ function recordCatalogRequests(page: Page): CatalogRequest[] {
 }
 
 test.describe('Agent catalog in the Studio', () => {
-	test.skip(isLiveServer(), 'asserts the mock server’s requests');
-
 	test('opening a workflow loads only the schemas of the capabilities it uses, in one request', async ({
 		page
 	}) => {
-		await bootstrapAppOrigin(page, 'acme');
+		const m = loadManifest();
+		await bootstrapAppOrigin(page);
 		const created = await createLispWorkflowViaApi(page, {
 			name: `catalog-${Date.now()}`,
-			lispSource: SOURCE
+			lispSource: makeCatalogSource(m.connections.slack)
 		});
 		try {
 			const requests = recordCatalogRequests(page);
@@ -72,7 +73,7 @@ test.describe('Agent catalog in the Studio', () => {
 			expect(requests[0].body).toEqual({
 				capabilities: [
 					{ agentId: 'http', capabilityId: 'http-request' },
-					{ agentId: 'slack', capabilityId: 'post-message' }
+					{ agentId: 'slack', capabilityId: 'send-message' }
 				]
 			});
 			// The loaded schema is checked: nothing is reported for these two steps.
@@ -84,11 +85,11 @@ test.describe('Agent catalog in the Studio', () => {
 			// The search goes out after the picker's debounce; until it answers the
 			// options already shown are only narrowed locally.
 			const searched = page.waitForRequest(
-				(r) => r.url().includes('/capabilities/search') && r.url().includes('q=email')
+				(r) => r.url().includes('/capabilities/search') && /q=send(%20|\+)email/.test(r.url())
 			);
-			await picker.getByRole('combobox', { name: /Search steps/i }).fill('email');
+			await picker.getByRole('combobox', { name: /Search steps/i }).fill('send email');
 			await searched;
-			await picker.getByRole('option', { name: /Send Email/ }).click();
+			await picker.getByRole('option', { name: /^Send Email\s+SendGrid$/i }).click();
 			await expect(picker).toBeHidden();
 			await expect(
 				page.getByTestId('studio-canvas').locator('[data-node-kind="Agent"]')
@@ -96,10 +97,10 @@ test.describe('Agent catalog in the Studio', () => {
 
 			const searches = requests.filter((r) => r.path.startsWith('/capabilities/search'));
 			expect(searches.length).toBeGreaterThan(0);
-			expect(searches.some((r) => r.path.includes('q=email'))).toBe(true);
+			expect(searches.some((r) => r.path.includes('q=send'))).toBe(true);
 			const schemas = requests.filter((r) => r.path === '/capabilities/schemas');
 			expect(schemas.map((r) => r.body)).toEqual([
-				{ capabilities: [{ agentId: 'email', capabilityId: 'send-email' }] }
+				{ capabilities: [{ agentId: 'sendgrid', capabilityId: 'send-email' }] }
 			]);
 			expect(requests.filter((r) => /^\/agents(\/|$|\?)/.test(r.path))).toEqual([]);
 		} finally {

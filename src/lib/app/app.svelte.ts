@@ -11,7 +11,6 @@ import type {
 } from '#lib/api/types.js';
 import { SpaceTree } from '#lib/domain/tree.js';
 import { replayPendingBulkAnswers } from './pending-bulk.js';
-import { isMockMode } from './config.js';
 import { sessionConfig } from './session.svelte.js';
 
 export const app = $state<{
@@ -75,8 +74,7 @@ export function hasTree(): boolean {
 }
 
 export async function loadApp(opts?: { allowHeadlessFallback?: boolean }) {
-	const isMock = isMockMode();
-	const allowHeadlessFallback = opts?.allowHeadlessFallback ?? !isMock;
+	const allowHeadlessFallback = opts?.allowHeadlessFallback ?? true;
 
 	if (sessionConfig()?.headless) {
 		// Headless: no setup. Use the server's workspace and spaces when it has them, so

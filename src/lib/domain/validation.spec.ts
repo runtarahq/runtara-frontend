@@ -1,9 +1,99 @@
 import { describe, expect, it } from 'vitest';
-import { createEngine } from '../../mocks/runtime';
+import type { Dimension, Space } from '#lib/api/types.js';
+import { SpaceTree } from './tree';
 import { checkSpaceName } from './validation';
 
+const now = '2026-11-27T00:00:00Z';
+const dimensions: Dimension[] = [
+	{
+		id: 'dim_function',
+		key: 'function',
+		name: 'Function',
+		noun: 'team',
+		noneLabel: 'No function',
+		position: 0
+	},
+	{
+		id: 'dim_region',
+		key: 'region',
+		name: 'Region',
+		noun: 'region',
+		noneLabel: 'No region',
+		position: 1
+	}
+];
+
+const spaces: Space[] = [
+	{
+		id: 'sp_top',
+		name: 'Acme',
+		slug: '',
+		parentId: null,
+		dimensionId: null,
+		path: [],
+		icon: null,
+		createdAt: now
+	},
+	{
+		id: 'sp_marketing',
+		name: 'Marketing',
+		slug: 'marketing',
+		parentId: 'sp_top',
+		dimensionId: 'dim_function',
+		path: [{ id: 'sp_marketing', name: 'Marketing', slug: 'marketing' }],
+		icon: null,
+		createdAt: now
+	},
+	{
+		id: 'sp_content',
+		name: 'Content',
+		slug: 'content',
+		parentId: 'sp_marketing',
+		dimensionId: 'dim_function',
+		path: [
+			{ id: 'sp_marketing', name: 'Marketing', slug: 'marketing' },
+			{ id: 'sp_content', name: 'Content', slug: 'content' }
+		],
+		icon: null,
+		createdAt: now
+	},
+	{
+		id: 'sp_sales',
+		name: 'Sales',
+		slug: 'sales',
+		parentId: 'sp_top',
+		dimensionId: 'dim_function',
+		path: [{ id: 'sp_sales', name: 'Sales', slug: 'sales' }],
+		icon: null,
+		createdAt: now
+	},
+	{
+		id: 'sp_emea',
+		name: 'EMEA',
+		slug: 'emea',
+		parentId: 'sp_top',
+		dimensionId: 'dim_region',
+		path: [{ id: 'sp_emea', name: 'EMEA', slug: 'emea' }],
+		icon: null,
+		createdAt: now
+	},
+	{
+		id: 'sp_dach',
+		name: 'DACH',
+		slug: 'dach',
+		parentId: 'sp_emea',
+		dimensionId: 'dim_region',
+		path: [
+			{ id: 'sp_emea', name: 'EMEA', slug: 'emea' },
+			{ id: 'sp_dach', name: 'DACH', slug: 'dach' }
+		],
+		icon: null,
+		createdAt: now
+	}
+];
+
 describe('creating a space', () => {
-	const t = createEngine('acme').tree();
+	const t = new SpaceTree(spaces, dimensions);
 	const team = 'dim_function';
 	const region = 'dim_region';
 
@@ -35,32 +125,5 @@ describe('creating a space', () => {
 			ok: false,
 			error: 'Marketing is already a team space. Pick another name for the region.'
 		});
-	});
-	it('the server enforces the same rule', () => {
-		const e = createEngine('acme');
-		expect(() => e.createSpace({ name: 'Paid', parentId: 'sp_marketing' })).toThrow(
-			'There is already a space called Paid here.'
-		);
-		expect(
-			e.createSpace({ name: 'Partnerships', parentId: 'sp_marketing' }).path.map((p) => p.name)
-		).toEqual(['Acme', 'Marketing']);
-	});
-	it('onboarding rejects duplicate values in one dimension', () => {
-		const e = createEngine('fresh');
-		expect(() =>
-			e.createOrganisation({
-				structure: 'team',
-				dimensions: [
-					{
-						key: 'function',
-						name: 'Function',
-						noun: 'team',
-						noneLabel: 'No function',
-						values: ['Sales', 'sales']
-					}
-				]
-			})
-		).toThrow('Two spaces have the same name.');
-		expect(e.db.spaces).toHaveLength(1);
 	});
 });

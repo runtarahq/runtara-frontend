@@ -8,7 +8,7 @@ import {
 	findAgent,
 	listAgentsPage,
 	searchCapabilities
-} from '../../mocks/catalog';
+} from './test-helpers/catalog-fixture';
 import { ApiRequestError, core } from '#lib/api/client.js';
 import type { Page, ReplEvalRequest, RunDetail, RunStep, RunSummary } from '#lib/api/types.js';
 import HelpersDrawer from './inspector/HelpersDrawer.svelte';
@@ -251,7 +251,6 @@ describe('StudioWorkspace.svelte (Chromium browser)', () => {
 		);
 		// The run picker lists this workflow's runs; none unless a test says otherwise.
 		vi.spyOn(core, 'runs').mockResolvedValue({ data: runsPage([]), cursor: '1' });
-		// Previews and REPL locals are evaluated on the engine: answer as the mock engine does.
 	});
 
 	afterEach(async () => {

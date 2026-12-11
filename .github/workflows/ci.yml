@@ -45,12 +45,12 @@ jobs:
       - name: ${{ matrix.check.name }}
         run: ${{ matrix.check.cmd }}
 
-  e2e-mocked:
-    name: E2E (mocked)
-    # Playwright 1.59.1 supports Ubuntu 24.04; ubuntu-latest has moved to
-    # 26.04, where its browser dependency installer fails before tests run.
+  e2e:
+    name: E2E (containerized runtara-server)
+    # Playwright supports Ubuntu 24.04; ubuntu-latest has moved to 26.04,
+    # where its browser dependency installer can fail before tests run.
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -66,21 +66,30 @@ jobs:
       - name: Use runtara's dev validator
         run: npm run validator:dev
 
-      - name: Install Playwright browsers
+      - name: Build console
+        run: npm run build
+
+      - name: Install Playwright Chromium
         run: npx playwright install chromium --with-deps
 
-      # The suites build the console with the in-page mock server
-      # (npm run build:mock) and serve it themselves (playwright.config.ts).
-      - name: Run Playwright on Chromium
+      - name: Run Playwright against containerized runtara-server
         env:
           CI: 'true'
-        run: npx playwright test --project=chromium
+          RUNTARA_IMAGE_TAG: dev
+          RUNTARA_PULL_POLICY: always
+        run: npx playwright test
+
+      - name: Collect container logs on failure
+        if: failure()
+        run: |
+          mkdir -p test-results
+          node scripts/e2e-stack.mjs logs > test-results/compose.log 2>&1 || true
 
       - name: Upload Playwright artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-mocked-report
+          name: playwright-e2e-report
           path: |
             playwright-report/
             test-results/

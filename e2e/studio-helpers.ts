@@ -1,10 +1,7 @@
 import { expect, type Locator, type Page } from '@playwright/test';
-import type { Simulator } from '../src/mocks/simulator';
+import { clearApiIntercepts, interceptApiStatus, routePermissions } from './helpers';
 
-/** Returns `true` when running against an external live `runtara-server` (`E2E_BASE_URL`). */
-export function isLiveServer(): boolean {
-	return Boolean(process.env.E2E_BASE_URL);
-}
+export { clearApiIntercepts, interceptApiStatus, routePermissions };
 
 /**
  * Waits until the Studio workspace is rendered, all `[aria-busy="true"]` indicators settle,
@@ -18,89 +15,15 @@ export async function waitForStudioReady(page: Page): Promise<void> {
 	});
 }
 
-/**
- * Navigates to a Studio route in either MSW mock mode or live server mode:
- * - Mock mode (`!isLiveServer()`): preserves an already-initialized MSW session by default,
- *   appending `?fixture=${effectiveFixture}` only when `fixture` is explicitly passed or no
- *   session exists yet (and `path` does not already include `fixture=`), then waits for `window.__mock`.
- * - Live mode (`isLiveServer()`): navigates directly to `path` without `?fixture=`.
- */
-/**
- * Cleanly closes any open mock SSE streams (`LiveBus`) before a full-page navigation
- * so Firefox/WebKit ServiceWorker channels see EOF rather than `NS_BINDING_ABORTED`.
- */
-export async function closeMockStreamsIfActive(page: Page): Promise<void> {
-	if (isLiveServer()) return;
-	if (!page.url() || page.url() === 'about:blank') return;
-	await page
-		.evaluate(async () => {
-			const w = window as unknown as {
-				__mock?: {
-					closeStreams?: () => number;
-					stopWorker?: () => Promise<void>;
-					engine?: { bus?: { closeStreams?: () => number } };
-				};
-			};
-			if (w.__mock) {
-				if (typeof w.__mock.closeStreams === 'function') {
-					w.__mock.closeStreams();
-				} else {
-					w.__mock.engine?.bus?.closeStreams?.();
-				}
-				await new Promise((resolve) => setTimeout(resolve, 50));
-				if (typeof w.__mock.stopWorker === 'function') {
-					await w.__mock.stopWorker();
-				}
-			}
-		})
-		.catch(() => undefined);
-}
-
-export async function openStudio(
-	page: Page,
-	path: string,
-	fixture?: 'acme' | 'fresh'
-): Promise<void> {
-	if (!isLiveServer()) {
-		await closeMockStreamsIfActive(page);
-		let hasSession = false;
-		if (page.url() && page.url() !== 'about:blank') {
-			hasSession = await page
-				.evaluate(
-					() =>
-						Boolean((window as unknown as { __mock?: unknown }).__mock) ||
-						Boolean(sessionStorage.getItem('runtara.mock'))
-				)
-				.catch(() => false);
-		}
-		const effectiveFixture = fixture ?? (hasSession ? undefined : 'acme');
-		let target = path;
-		if (effectiveFixture && !/[?&]fixture=/.test(path)) {
-			const sep = path.includes('?') ? '&' : '?';
-			target = `${path}${sep}fixture=${effectiveFixture}`;
-		}
-		await page.goto(target);
-		await page.waitForFunction(() => Boolean((window as unknown as { __mock?: unknown }).__mock));
-	} else {
-		await page.goto(path);
-	}
+/** Navigates directly to a Studio route on the containerized server and waits for it to be ready. */
+export async function openStudio(page: Page, path: string): Promise<void> {
+	await page.goto(path);
 	await waitForStudioReady(page);
 }
 
-/**
- * Reloads the current Studio page while preserving MSW mock session state
- * (stripping any `?fixture=` query parameter before navigating in mock mode).
- */
+/** Reloads the current Studio page and waits for it to be ready. */
 export async function reloadStudio(page: Page): Promise<void> {
-	if (!isLiveServer()) {
-		await closeMockStreamsIfActive(page);
-		const u = new URL(page.url());
-		u.searchParams.delete('fixture');
-		await page.goto(u.pathname + u.search);
-		await page.waitForFunction(() => Boolean((window as unknown as { __mock?: unknown }).__mock));
-	} else {
-		await page.reload();
-	}
+	await page.reload();
 	await waitForStudioReady(page);
 }
 
@@ -230,71 +153,11 @@ export async function apiFetchInPage(
 	);
 }
 
-/**
- * Opens `/` once so the MSW service worker (mock mode) or live origin (live mode) is active
- * for subsequent in-page `fetch()` API helpers.
- */
-export async function bootstrapAppOrigin(
-	page: Page,
-	fixture: 'acme' | 'fresh' = 'acme'
-): Promise<void> {
-	if (!isLiveServer()) {
-		const inflight = new Set<unknown>();
-		let readyToSettle = false;
-		let settleTimer: ReturnType<typeof setTimeout> | null = null;
-		let resolveSettled!: () => void;
-		const settledPromise = new Promise<void>((resolve) => {
-			resolveSettled = resolve;
-		});
-		const bumpSettle = () => {
-			if (settleTimer) clearTimeout(settleTimer);
-			if (readyToSettle && inflight.size === 0) {
-				settleTimer = setTimeout(resolveSettled, 400);
-			}
-		};
-		const onReq = (req: { url: () => string }) => {
-			const u = req.url();
-			if (u.includes('/api/') && !u.includes('/api/live/stream')) {
-				if (settleTimer) {
-					clearTimeout(settleTimer);
-					settleTimer = null;
-				}
-				inflight.add(req);
-			}
-		};
-		const onDone = (req: unknown) => {
-			if (inflight.delete(req)) {
-				bumpSettle();
-			}
-		};
-		page.on('request', onReq);
-		page.on('requestfinished', onDone);
-		page.on('requestfailed', onDone);
-
-		try {
-			await closeMockStreamsIfActive(page);
-			await page.goto(`/?fixture=${fixture}`);
-			await page.waitForFunction(() => Boolean((window as unknown as { __mock?: unknown }).__mock));
-			await page.locator('main, [data-testid="setup-page"]').first().waitFor({ state: 'visible' });
-			await page.waitForFunction(
-				() => document.querySelectorAll('[aria-busy="true"]').length === 0
-			);
-			readyToSettle = true;
-			bumpSettle();
-			await Promise.race([
-				settledPromise,
-				new Promise<void>((resolve) => setTimeout(resolve, 4000))
-			]);
-		} finally {
-			if (settleTimer) clearTimeout(settleTimer);
-			page.off('request', onReq);
-			page.off('requestfinished', onDone);
-			page.off('requestfailed', onDone);
-		}
-	} else {
-		await page.goto('/');
-		await page.waitForFunction(() => document.querySelectorAll('[aria-busy="true"]').length === 0);
-	}
+/** Opens `/` once so the app origin and `/config.js` are loaded for subsequent in-page `fetch()` calls. */
+export async function bootstrapAppOrigin(page: Page): Promise<void> {
+	await page.goto('/');
+	await page.locator('main, [data-testid="setup-page"]').first().waitFor({ state: 'visible' });
+	await page.waitForFunction(() => document.querySelectorAll('[aria-busy="true"]').length === 0);
 }
 
 export interface CreateEmptyWorkflowOptions {
@@ -503,171 +366,6 @@ export async function deleteWorkflowViaApi(page: Page, workflowId: string): Prom
 		);
 	} catch {
 		/* best-effort cleanup */
-	}
-}
-
-// ---------------------------------------------------------------------------
-// Mock-Only Simulator & Fault-Injection Helpers
-// ---------------------------------------------------------------------------
-
-type SimFns = {
-	[K in keyof Simulator]: Simulator[K] extends (...a: infer A) => infer R ? (...a: A) => R : never;
-};
-
-/** Calls `window.__mock[name](...args)` in mock mode. Throws if `E2E_BASE_URL` is set. */
-export async function sim<K extends keyof SimFns>(
-	page: Page,
-	name: K,
-	...args: Parameters<SimFns[K]>
-): Promise<Awaited<ReturnType<SimFns[K]>>> {
-	if (isLiveServer()) {
-		throw new Error('sim() is mock-only and cannot be used when E2E_BASE_URL is set.');
-	}
-	return page.evaluate(
-		([n, a]) => {
-			const m = (window as unknown as { __mock: Record<string, (...x: unknown[]) => unknown> })
-				.__mock;
-			return m[n](...a);
-		},
-		[name as string, args as unknown[]] as const
-	) as Promise<Awaited<ReturnType<SimFns[K]>>>;
-}
-
-interface InterceptRule {
-	id: string;
-	urlPart: string;
-	status: number;
-	body: unknown;
-	method?: string;
-}
-
-const pageInterceptIds = new WeakMap<Page, string[]>();
-let nextInterceptSeq = 0;
-
-/**
- * Intercepts matching `window.fetch` calls in mock mode (bypassing MSW Service Worker shadowing).
- * Throws if `E2E_BASE_URL` is set.
- */
-export async function interceptApiStatus(
-	page: Page,
-	pattern: string,
-	status: number,
-	body?: unknown,
-	method?: string
-): Promise<void> {
-	if (isLiveServer()) {
-		throw new Error(
-			'interceptApiStatus() is mock-only and cannot be used when E2E_BASE_URL is set.'
-		);
-	}
-	const rule: InterceptRule = {
-		id: `studio_intercept_${++nextInterceptSeq}`,
-		urlPart: pattern,
-		status,
-		body:
-			body === undefined
-				? { success: false, error: 'simulated', message: 'Simulated error.' }
-				: body,
-		method: method?.toUpperCase()
-	};
-	const ids = pageInterceptIds.get(page) ?? [];
-	ids.push(rule.id);
-	pageInterceptIds.set(page, ids);
-
-	const installRule = (r: InterceptRule) => {
-		const CLEARED_KEY = '__runtara_cleared_intercepts';
-		const w = window as unknown as {
-			__runtaraIntercepts?: InterceptRule[];
-			__runtaraFetchPatched?: boolean;
-			__runtaraOrigFetch?: typeof window.fetch;
-		};
-		let cleared: string[];
-		try {
-			cleared = JSON.parse(sessionStorage.getItem(CLEARED_KEY) ?? '[]') as string[];
-		} catch {
-			cleared = [];
-		}
-		if (!w.__runtaraFetchPatched) {
-			const orig = window.fetch.bind(window);
-			w.__runtaraOrigFetch = orig;
-			w.__runtaraIntercepts = w.__runtaraIntercepts ?? [];
-			w.__runtaraFetchPatched = true;
-			window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-				const rules = w.__runtaraIntercepts ?? [];
-				const u = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-				const m = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
-				let pathname: string;
-				try {
-					pathname = new URL(u, window.location.origin).pathname;
-				} catch {
-					pathname = u;
-				}
-				for (let i = rules.length - 1; i >= 0; i--) {
-					const candidate = rules[i];
-					const urlMatches =
-						candidate.urlPart === '/api/runtime/me'
-							? pathname === '/api/runtime/me'
-							: u.includes(candidate.urlPart);
-					const methodMatches = !candidate.method || candidate.method === m;
-					if (urlMatches && methodMatches) {
-						if (candidate.status === 204) {
-							return new Response(null, { status: 204 });
-						}
-						return new Response(JSON.stringify(candidate.body), {
-							status: candidate.status,
-							headers: { 'Content-Type': 'application/json' }
-						});
-					}
-				}
-				return orig(input, init);
-			};
-		}
-		if (!cleared.includes(r.id)) {
-			const list = (w.__runtaraIntercepts = w.__runtaraIntercepts ?? []);
-			if (!list.some((existing) => existing.id === r.id)) {
-				list.push(r);
-			}
-		}
-	};
-
-	await page.addInitScript(installRule, rule);
-	if (page.url() && page.url() !== 'about:blank') {
-		await page.evaluate(installRule, rule);
-	}
-}
-
-/** Clears all active `interceptApiStatus` rules for the page in mock mode. */
-export async function clearApiIntercepts(page: Page): Promise<void> {
-	if (isLiveServer()) {
-		throw new Error(
-			'clearApiIntercepts() is mock-only and cannot be used when E2E_BASE_URL is set.'
-		);
-	}
-	const ids = pageInterceptIds.get(page) ?? [];
-	const clearRules = (toClear: string[]) => {
-		const CLEARED_KEY = '__runtara_cleared_intercepts';
-		const w = window as unknown as {
-			__runtaraIntercepts?: InterceptRule[];
-		};
-		let cleared: string[];
-		try {
-			cleared = JSON.parse(sessionStorage.getItem(CLEARED_KEY) ?? '[]') as string[];
-		} catch {
-			cleared = [];
-		}
-		const merged = Array.from(new Set([...cleared, ...toClear]));
-		try {
-			sessionStorage.setItem(CLEARED_KEY, JSON.stringify(merged));
-		} catch {
-			/* ignore storage errors */
-		}
-		if (w.__runtaraIntercepts) {
-			w.__runtaraIntercepts = [];
-		}
-	};
-	await page.addInitScript(clearRules, ids);
-	if (page.url() && page.url() !== 'about:blank') {
-		await page.evaluate(clearRules, ids);
 	}
 }
 

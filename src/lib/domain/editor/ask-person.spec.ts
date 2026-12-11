@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ExecutionPlan } from '#lib/api/types.js';
-import { createEngine } from '../../../mocks/runtime.js';
+import { ASK_PERSON_PLANS } from './ask-person.fixtures.js';
 import {
 	addFactFromScopeEntry,
 	applyDraftQuestionResponse,
@@ -34,12 +34,9 @@ import { analyzePlan, availableValuesAt, type AvailableValueScope } from './grap
 import { collectStepDiagnostics } from './values.js';
 
 function getAcmePlan(workflowName: string): { workflowId: string; plan: ExecutionPlan } {
-	const engine = createEngine('acme');
-	const wf = engine.db.workflows.find((w) => w.name === workflowName);
-	if (!wf) throw new Error(`Missing workflow: ${workflowName}`);
-	const plan = engine.db.plans?.[wf.id]?.live;
-	if (!plan) throw new Error(`Missing plan: ${workflowName}`);
-	return { workflowId: wf.id, plan };
+	const entry = ASK_PERSON_PLANS[workflowName];
+	if (!entry) throw new Error(`Missing plan: ${workflowName}`);
+	return { workflowId: entry.workflowId, plan: structuredClone(entry.plan) };
 }
 
 function makeDuplicateLabelScope(): AvailableValueScope {

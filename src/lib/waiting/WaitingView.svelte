@@ -48,7 +48,7 @@
 				}
 				if (e.type === 'decision.created') {
 					const created = tidyDecision(e.data.decision);
-					return d.items.some((x) => x.id === created.id)
+					return d.items.some((x) => x.id === created.id && x.runId === created.runId)
 						? d
 						: { ...d, items: [...d.items, created] };
 				}
@@ -57,7 +57,9 @@
 					const answered = tidyDecision(e.data.decision);
 					return {
 						...d,
-						items: d.items.map((x) => (x.id === answered.id ? answered : x))
+						items: d.items.map((x) =>
+							x.id === answered.id && (!answered.runId || x.runId === answered.runId) ? answered : x
+						)
 					};
 				}
 				return d;
@@ -246,7 +248,7 @@
 						</p>
 					{/if}
 					<ul class="mt-4 rounded-container border border-hairline">
-						{#each inbox.data.items as d (d.id)}
+						{#each inbox.data.items as d (`${d.runId}:${d.id}`)}
 							<li>
 								<button
 									type="button"
