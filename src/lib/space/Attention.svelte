@@ -19,7 +19,7 @@
 		Needs attention · {items.length}
 	</h2>
 	<ul>
-		{#each items as item (item.kind === 'failure' ? item.runId : item.decisionId)}
+		{#each items as item, i (item.kind === 'failure' ? item.runId : `${item.runId ?? i}:${item.decisionId}`)}
 			<li
 				class="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-waiting-border px-4 py-2.5 text-support"
 				data-testid="attention-item"

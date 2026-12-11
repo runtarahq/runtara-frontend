@@ -2,7 +2,11 @@ import { CompletionContext } from '@codemirror/autocomplete';
 import { EditorState } from '@codemirror/state';
 import { describe, expect, it, vi } from 'vitest';
 import type { AgentInfo } from '#lib/api/types.js';
-import { agentCapabilitiesPage, findAgent, searchCapabilities } from '../../../mocks/catalog';
+import {
+	agentCapabilitiesPage,
+	findAgent,
+	searchCapabilities
+} from '../test-helpers/catalog-fixture';
 import type { FlowGraphView } from '../types';
 import {
 	appCompletions,

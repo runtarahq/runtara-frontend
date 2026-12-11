@@ -105,7 +105,7 @@ describe('session lifecycle (13, Part 0)', () => {
 		});
 		vi.spyOn(access, 'me').mockResolvedValue(makeMe('org_acme'));
 
-		const cfg = resolveConfig({ tenantId: 'org_acme', version: '1.0.0' }, {}, false);
+		const cfg = resolveConfig({ tenantId: 'org_acme', version: '1.0.0' }, {});
 		await startSession(makeAuth({ mode: 'local' }), cfg);
 
 		expect(session.serverVersion).toBe('2.0.0');
@@ -125,7 +125,7 @@ describe('session lifecycle (13, Part 0)', () => {
 
 		// 'dev' console version skips compatibility warning
 		notices.length = 0;
-		const devCfg = resolveConfig({ tenantId: 'org_acme', version: 'dev' }, {}, false);
+		const devCfg = resolveConfig({ tenantId: 'org_acme', version: 'dev' }, {});
 		await startSession(makeAuth({ mode: 'local' }), devCfg);
 		expect(notices).toHaveLength(0);
 	});
@@ -136,7 +136,7 @@ describe('session lifecycle (13, Part 0)', () => {
 			body: { status: 'ok', version: '1.0.0' }
 		});
 		vi.spyOn(access, 'me').mockResolvedValue(makeMe('org_acme'));
-		const cfg = resolveConfig({ tenantId: 'org_acme', version: '1.0.0' }, {}, false);
+		const cfg = resolveConfig({ tenantId: 'org_acme', version: '1.0.0' }, {});
 		await startSession(makeAuth({ mode: 'local' }), cfg);
 		expect(notices).toHaveLength(0);
 
@@ -163,7 +163,7 @@ describe('session lifecycle (13, Part 0)', () => {
 		const tenantsSpy = vi.spyOn(access, 'myTenants');
 		const meSpy = vi.spyOn(access, 'me');
 
-		const cfg = resolveConfig({ tenantId: 'org_acme', version: '1.0.0' }, {}, false);
+		const cfg = resolveConfig({ tenantId: 'org_acme', version: '1.0.0' }, {});
 		await startSession(makeAuth(), cfg);
 
 		expect(session.phase).toBe('maintenance');
@@ -191,7 +191,7 @@ describe('session lifecycle (13, Part 0)', () => {
 		});
 		const meSpy = vi.spyOn(access, 'me').mockResolvedValueOnce(meAcme);
 
-		const cfgAcme = resolveConfig({ tenantId: 'org_acme', version: '1.0.0' }, {}, false);
+		const cfgAcme = resolveConfig({ tenantId: 'org_acme', version: '1.0.0' }, {});
 		await startSession(makeAuth({ mode: 'local' }), cfgAcme);
 		expect(session.tenant).toBe('org_acme');
 		expect(session.me).toEqual(meAcme);
@@ -204,7 +204,7 @@ describe('session lifecycle (13, Part 0)', () => {
 		expect(session.me).toEqual(meAcme);
 
 		// Switching to a different tenant resets session.me when access.me fails
-		const cfgBeta = resolveConfig({ tenantId: 'org_beta', version: '1.0.0' }, {}, false);
+		const cfgBeta = resolveConfig({ tenantId: 'org_beta', version: '1.0.0' }, {});
 		meSpy.mockRejectedValueOnce(new Error('network blip'));
 		await startSession(makeAuth({ mode: 'local' }), cfgBeta);
 		expect(session.tenant).toBe('org_beta');

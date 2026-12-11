@@ -9,7 +9,7 @@ import {
 	capabilitySchemas,
 	findAgent,
 	searchCapabilities
-} from '../../../mocks/catalog';
+} from '../test-helpers/catalog-fixture';
 import { resetStudioCatalog } from '../catalog';
 import type { FlowGraphView, InsertAnchor, UiEdit, WasmAgentInfo } from '../types';
 import { PICKER_ACTIONS_PER_APP, PICKER_APPS_PAGE } from './picker-catalog';

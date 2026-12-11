@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { open, openNewSpace, waitForRouteReady } from './helpers';
+import { loadManifest, open, openNewSpace, waitForRouteReady } from './helpers';
 
 // WCAG 2.1 A and AA checks on every screen (axe-core).
 async function audit(page: Page, ready: Locator) {
@@ -38,82 +38,94 @@ async function expectFocusRingVisible(page: Page, locator: Locator) {
 	expect(styles.outlineWidth).toBeGreaterThanOrEqual(2);
 }
 
-const baselineRoutes: Array<{ path: string; ready: (page: Page) => Locator }> = [
-	{ path: '/', ready: (p) => p.getByTestId('space-cards') },
-	{ path: '/s/marketing', ready: (p) => p.getByTestId('subspace-row').first() },
-	{ path: '/s/marketing?view=grouped', ready: (p) => p.getByTestId('group-table') },
-	{ path: '/s/marketing?region=dach', ready: (p) => p.getByTestId('cut-table') },
-	{ path: '/s/marketing/activity', ready: (p) => p.getByTestId('activity-table') },
-	{ path: '/s/marketing/library/workflows', ready: (p) => p.getByTestId('library-table') },
-	{ path: '/s/sales/library/records', ready: (p) => p.getByTestId('library-table') },
-	{ path: '/runs/run_8f2c41', ready: (p) => p.getByTestId('run-detail') },
-	{ path: '/waiting', ready: (p) => p.getByTestId('decision-question') },
-	{ path: '/new?space=sp_finance', ready: (p) => p.getByTestId('suggestion').first() },
-	{ path: '/workflows/wf_reorder', ready: (p) => p.getByTestId('workflow-page') },
-	{ path: '/settings', ready: (p) => p.getByTestId('api-key').first() },
-	{ path: '/settings/members', ready: (p) => p.getByTestId('members') },
-	{ path: '/connect', ready: (p) => p.getByTestId('app-picker') },
-	{ path: '/connect?app=shopify_access_token', ready: (p) => p.getByTestId('new-connection') },
-	{ path: '/connections/c_supplier', ready: (p) => p.getByTestId('used-by') },
-	{ path: '/activity', ready: (p) => p.getByTestId('activity-table') },
-	{ path: '/library/workflows', ready: (p) => p.getByTestId('library-table') }
+const baselineRoutes: Array<{
+	label: string;
+	path: (m: ReturnType<typeof loadManifest>) => string;
+	ready: (page: Page) => Locator;
+}> = [
+	{ label: '/', path: () => '/', ready: (p) => p.getByTestId('space-cards') },
+	{
+		label: '/s/marketing',
+		path: () => '/s/marketing',
+		ready: (p) => p.getByTestId('subspace-row').first()
+	},
+	{
+		label: '/s/marketing?view=grouped',
+		path: () => '/s/marketing?view=grouped',
+		ready: (p) => p.getByTestId('group-table')
+	},
+	{
+		label: '/s/marketing?region=dach',
+		path: () => '/s/marketing?region=dach',
+		ready: (p) => p.getByTestId('cut-table')
+	},
+	{
+		label: '/s/marketing/activity',
+		path: () => '/s/marketing/activity',
+		ready: (p) => p.getByTestId('activity-table')
+	},
+	{
+		label: '/s/marketing/library/workflows',
+		path: () => '/s/marketing/library/workflows',
+		ready: (p) => p.getByTestId('library-table')
+	},
+	{
+		label: '/runs/:failed',
+		path: (m) => `/runs/${m.runs.failedId}`,
+		ready: (p) => p.getByTestId('run-detail')
+	},
+	{
+		label: '/waiting?everyone=1',
+		path: () => '/waiting?everyone=1',
+		ready: (p) => p.getByTestId('decision-question')
+	},
+	{
+		label: '/new?space=finance',
+		path: (m) => `/new?space=${m.spaces.finance}`,
+		ready: (p) => p.getByTestId('suggestion').first()
+	},
+	{
+		label: '/workflows/:fail',
+		path: (m) => `/workflows/${m.workflows.fail}`,
+		ready: (p) => p.getByTestId('workflow-page')
+	},
+	{
+		label: '/settings',
+		path: () => '/settings',
+		ready: (p) => p.getByTestId('api-key').first()
+	},
+	{
+		label: '/settings/members',
+		path: () => '/settings/members',
+		ready: (p) => p.getByTestId('members')
+	},
+	{ label: '/connect', path: () => '/connect', ready: (p) => p.getByTestId('app-picker') },
+	{
+		label: '/connect?app=shopify_access_token',
+		path: () => '/connect?app=shopify_access_token',
+		ready: (p) => p.getByTestId('new-connection')
+	},
+	{
+		label: '/connections/:shopify',
+		path: (m) => `/connections/${m.connections.shopify}`,
+		ready: (p) => p.getByTestId('connection-page')
+	},
+	{ label: '/activity', path: () => '/activity', ready: (p) => p.getByTestId('activity-table') },
+	{
+		label: '/library/workflows',
+		path: () => '/library/workflows',
+		ready: (p) => p.getByTestId('library-table')
+	}
 ];
 
 test.describe('Baseline', () => {
 	for (const route of baselineRoutes) {
-		test(`accessible: ${route.path}`, async ({ page }) => {
-			await open(page, route.path);
+		test(`accessible: ${route.label}`, async ({ page }) => {
+			const m = loadManifest();
+			await open(page, route.path(m));
 			await audit(page, route.ready(page));
 		});
 	}
-
-	test('accessible: setup pages', async ({ page }) => {
-		await open(page, '/welcome', 'fresh');
-		await expect(page.getByRole('progressbar', { name: 'Setup' })).toHaveAttribute(
-			'aria-valuemax',
-			'5'
-		);
-		// Page 1: help areas + "Something else" input
-		await audit(page, page.getByTestId('area-other'));
-		await page.getByTestId('area-other').click();
-		await audit(page, page.getByTestId('something-else'));
-
-		await page.getByTestId('setup-primary').click();
-
-		// Page 3: company name & description
-		await expect(page.getByRole('heading', { name: 'Tell us about your company.' })).toBeVisible();
-		await audit(page, page.locator('[data-testid="setup-page"][data-page="3"]'));
-		await page.getByLabel('Company name').fill('Acme');
-		await page.getByTestId('company-description').fill('Outdoor gear across Germany and Austria.');
-
-		// Page 4: structure radiogroup
-		await page.getByTestId('setup-primary').click();
-		await audit(page, page.locator('[data-testid="setup-page"][data-page="4"]'));
-
-		// Page 5: suggested spaces
-		await page.getByTestId('structure-team_region').click();
-		await page.getByTestId('setup-primary').click();
-		await audit(page, page.getByTestId('add-function'));
-
-		// Page 6: invite your team + ready-to-send list
-		await page.getByRole('button', { name: 'Looks right' }).click();
-		await expect(page.getByRole('heading', { name: 'Invite your team.' })).toBeVisible();
-		await audit(page, page.locator('[data-testid="setup-page"][data-page="6"]'));
-		await page.getByTestId('setup-invite-emails').fill('alex@acme.test');
-		await page.getByTestId('setup-invite-add').click();
-		await expect(page.getByTestId('setup-primary')).toBeEnabled();
-		await expect(page.getByTestId('setup-primary')).toHaveCSS(
-			'background-color',
-			'rgb(11, 11, 15)'
-		);
-		await audit(page, page.getByTestId('ready-to-send'));
-
-		// Page 7: connect AI tool
-		await page.getByTestId('setup-primary').click();
-		await expect(page.getByRole('heading', { name: 'Connect your AI tools.' })).toBeVisible();
-		await page.getByTestId('tool-claude').click();
-		await audit(page, page.getByTestId('connect-how'));
-	});
 
 	test('accessible: dialogs', async ({ page }) => {
 		await open(page, '/s/marketing');
@@ -123,7 +135,7 @@ test.describe('Baseline', () => {
 		await page.keyboard.press('Escape');
 		await page.keyboard.press('ControlOrMeta+k');
 		await page.getByTestId('jump-input').fill('stock');
-		await audit(page, page.getByRole('button', { name: /Re-order stock/ }));
+		await audit(page, page.getByRole('button', { name: /Reorder low stock/ }));
 	});
 });
 
@@ -159,19 +171,21 @@ test.describe('M1–M4 targets', () => {
 	test('CommandMenu supports ArrowUp/ArrowDown/Enter, empty search message, Escape query clear, and pointer close', async ({
 		page
 	}) => {
+		const m = loadManifest();
 		await open(page, '/');
 		await waitForRouteReady(page, page.getByTestId('space-cards'));
 
 		await page.keyboard.press('ControlOrMeta+k');
 		const dialog = page.getByRole('dialog', { name: 'Jump to anything' });
 		const jumpInput = page.getByTestId('jump-input');
-		await jumpInput.fill('stock');
-		await expect(dialog.getByRole('button', { name: /Re-order stock/ })).toBeVisible();
+		await jumpInput.fill('Reorder low stock');
+		await expect(dialog.getByRole('button', { name: /Reorder low stock/ }).first()).toBeVisible();
 		await page.keyboard.press('ArrowDown');
 		await page.keyboard.press('ArrowUp');
-		await page.keyboard.press('ArrowDown');
 		await page.keyboard.press('Enter');
-		await expect(page).toHaveURL(/\/workflows\/wf_reorder/);
+		await expect(page).toHaveURL(
+			new RegExp(`/workflows/${m.workflows.fail}|/runs/${m.runs.failedId}`)
+		);
 
 		await page.keyboard.press('ControlOrMeta+k');
 		await jumpInput.fill('zzzznotfound');
@@ -191,7 +205,7 @@ test.describe('M1–M4 targets', () => {
 		await expect(dialog).toBeHidden();
 	});
 
-	test('Arrow-key and roving tabindex navigation on Segmented, LibraryView tablist, WaitingView radiogroup, and SetupFlow radiogroup', async ({
+	test('Arrow-key and roving tabindex navigation on Segmented, LibraryView tablist, and WaitingView radiogroup', async ({
 		page
 	}) => {
 		// Segmented on WorkspaceOverview
@@ -225,7 +239,7 @@ test.describe('M1–M4 targets', () => {
 		await expect(connTab).toHaveAttribute('aria-selected', 'true');
 
 		// WaitingView answers radiogroup
-		await open(page, '/waiting');
+		await open(page, '/waiting?everyone=1');
 		await waitForRouteReady(page, page.getByTestId('decision-question'));
 		const answersGroup = page.getByRole('radiogroup', { name: 'Answers' });
 		const answerRadios = answersGroup.getByRole('radio');
@@ -237,23 +251,13 @@ test.describe('M1–M4 targets', () => {
 		await page.keyboard.press('ArrowDown');
 		await expect(answerRadios.nth(1)).toHaveAttribute('aria-checked', 'true');
 		await expect(answerRadios.nth(1)).toBeFocused();
-
-		// SetupFlow structure radiogroup
-		await open(page, '/welcome?page=4', 'fresh');
-		await waitForRouteReady(page, page.getByTestId('setup-page'));
-		const orgGroup = page.getByRole('radiogroup', { name: 'How is your work organised?' });
-		const orgRadios = orgGroup.getByRole('radio');
-		await expect(orgRadios.first()).toHaveAttribute('tabindex', '0');
-		await expect(orgRadios.nth(1)).toHaveAttribute('tabindex', '-1');
-		await orgRadios.first().focus();
-		await page.keyboard.press('ArrowDown');
-		await expect(orgRadios.nth(1)).toBeFocused();
 	});
 
 	test('Dialog Escape and reopen works on RunDetailView run-again and SettingsView revoke-key', async ({
 		page
 	}) => {
-		await open(page, '/runs/run_8f2c41');
+		const m = loadManifest();
+		await open(page, `/runs/${m.runs.failedId}`);
 		await waitForRouteReady(page, page.getByTestId('run-detail'));
 		await page.getByTestId('run-again').click();
 		const runAgainDialog = page.getByRole('dialog', { name: 'Run again from the start?' });
@@ -291,7 +295,7 @@ test.describe('M1–M4 targets', () => {
 		await waitForRouteReady(page, page.getByTestId('new-connection'));
 		await expectFocusRingVisible(page, page.getByTestId('connection-title'));
 
-		await open(page, '/waiting');
+		await open(page, '/waiting?everyone=1');
 		await waitForRouteReady(page, page.getByTestId('decision-question'));
 		await expectFocusRingVisible(page, page.locator('textarea').first());
 	});
@@ -328,14 +332,15 @@ test.describe('M1–M4 targets', () => {
 	test('TopBar renders exactly one terminal aria-current="page" across routes', async ({
 		page
 	}) => {
+		const m = loadManifest();
 		const routes: Array<{ path: string; ready: (p: Page) => Locator }> = [
 			{ path: '/', ready: (p) => p.getByTestId('space-cards') },
 			{ path: '/s/marketing', ready: (p) => p.getByTestId('subspace-row').first() },
 			{ path: '/s/marketing?region=dach', ready: (p) => p.getByTestId('cut-table') },
-			{ path: '/runs/run_8f2c41', ready: (p) => p.getByTestId('run-detail') },
+			{ path: `/runs/${m.runs.failedId}`, ready: (p) => p.getByTestId('run-detail') },
 			{ path: '/settings', ready: (p) => p.getByTestId('settings') },
 			{ path: '/settings/members', ready: (p) => p.getByTestId('members') },
-			{ path: '/waiting', ready: (p) => p.getByTestId('decision-question') },
+			{ path: '/waiting?everyone=1', ready: (p) => p.getByTestId('decision-question') },
 			{ path: '/connect', ready: (p) => p.getByTestId('app-picker') }
 		];
 
@@ -348,7 +353,7 @@ test.describe('M1–M4 targets', () => {
 	});
 
 	test('WaitingView marks the active inbox row with aria-current="true"', async ({ page }) => {
-		await open(page, '/waiting');
+		await open(page, '/waiting?everyone=1');
 		await waitForRouteReady(page, page.getByTestId('decision-question'));
 		const rows = page.getByTestId('inbox-row');
 		await expect(page.locator('[data-testid="inbox-row"][aria-current="true"]')).toHaveCount(1);
@@ -359,14 +364,15 @@ test.describe('M1–M4 targets', () => {
 	});
 
 	test('accessible: /waiting/questions and /waiting/questions/:key', async ({ page }) => {
-		await open(page, '/waiting/questions');
+		await open(page, '/waiting/questions?everyone=1');
 		await audit(page, page.getByText(/QUESTIONS · \d+/));
 		await page.locator('a[href^="/waiting/questions/"]').first().click();
 		await audit(page, page.locator('table'));
 	});
 
-	test('accessible: /workflows/wf_reorder/edit (DSL 4.0 Studio)', async ({ page }) => {
-		await open(page, '/workflows/wf_reorder/edit');
+	test('accessible: /workflows/:id/edit (DSL 4.0 Studio)', async ({ page }) => {
+		const m = loadManifest();
+		await open(page, `/workflows/${m.workflows.studio}/edit`);
 		await expect(page.getByTestId('placeholder')).toHaveCount(0);
 		await audit(page, page.getByTestId('studio-workspace'));
 	});

@@ -1,8 +1,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { core } from '#lib/api/client.js';
 import type { CapabilityRef } from '#lib/api/types.js';
-import { capabilitySchemas } from '../../mocks/catalog';
-import { AGENT_CATALOG_MOCK } from '../../mocks/repl';
+import { capabilitySchemas, TEST_AGENT_CATALOG } from './test-helpers/catalog-fixture';
 import {
 	loadCapabilities,
 	missingCapabilities,
@@ -41,7 +40,7 @@ function answerFromMock() {
 	return vi
 		.spyOn(core, 'capabilitySchemas')
 		.mockImplementation((refs: CapabilityRef[]) =>
-			Promise.resolve(capabilitySchemas(AGENT_CATALOG_MOCK, refs))
+			Promise.resolve(capabilitySchemas(TEST_AGENT_CATALOG, refs))
 		);
 }
 
@@ -133,7 +132,7 @@ describe("the Studio's agent catalog, loaded as needed", () => {
 
 	it('asks nothing when the whole catalog is loaded', async () => {
 		resetStudioCatalog();
-		await setAgentCatalog(AGENT_CATALOG_MOCK);
+		await setAgentCatalog(TEST_AGENT_CATALOG);
 		const schemas = answerFromMock();
 		expect(await loadCapabilities([{ agentId: 'tables', capabilityId: 'anything' }])).toBe(false);
 		expect(schemas).not.toHaveBeenCalled();

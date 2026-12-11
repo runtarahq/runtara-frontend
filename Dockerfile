@@ -15,8 +15,6 @@ FROM --platform=$BUILDPLATFORM node:26-alpine AS build
 ARG VERSION=dev
 ARG COMMIT=
 ARG BUILD_NUMBER=
-# mock: a demo image that runs against the in-page mock server, no runtara-server needed.
-ARG VITE_API_MODE=
 # A runtara-validation-wasm tarball in the build context to build against instead of the one
 # package-lock.json pins: the rolling dev image takes runtara's dev validator this way.
 ARG VALIDATION_WASM=
@@ -28,7 +26,7 @@ RUN if [ -n "$VALIDATION_WASM" ]; then \
         npm install --no-save --no-audit --no-fund "./$VALIDATION_WASM" && npx svelte-kit sync; \
     fi
 RUN VITE_RUNTARA_VERSION="$VERSION" VITE_RUNTARA_COMMIT="$COMMIT" \
-        VITE_RUNTARA_BUILD_NUMBER="$BUILD_NUMBER" VITE_API_MODE="$VITE_API_MODE" npm run build \
+        VITE_RUNTARA_BUILD_NUMBER="$BUILD_NUMBER" npm run build \
     && node docker/inline-script-hashes.mjs dist/index.html > inline-script-hashes \
     && rm dist/config.js
 

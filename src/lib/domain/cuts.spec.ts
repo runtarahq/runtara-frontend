@@ -1,16 +1,96 @@
 import { describe, expect, it } from 'vitest';
-import { createEngine } from '../../mocks/runtime';
+import type { GroupRow, Rollup, Space } from '#lib/api/types.js';
 import { cutLine, flattenGroups, groupBySubSpace, groupFootnote } from './cuts';
 
-describe('cuts', () => {
-	const e = createEngine('acme');
+const emptyRollup = (spaceId: string, workflows = 0): Rollup => ({
+	scope: { spaceId },
+	runsToday: 0,
+	handoffsToday: 0,
+	waiting: 0,
+	failing: 0,
+	running: 0,
+	workflows,
+	connections: 0,
+	spaces: 0,
+	status: { tone: 'muted', text: 'Quiet' },
+	series24h: Array.from({ length: 24 }, () => 0),
+	handsWorkTo: []
+});
 
-	it('groups a space by the other dimension, nested, with the none row last', () => {
-		const { dimension, rows } = e.groups('sp_marketing', 'dim_region');
-		expect(dimension.name).toBe('Region');
-		expect(rows.map((r) => r.label)).toEqual(['EMEA', 'Americas', 'APAC', 'No region']);
-		expect(rows[0].note).toBe('DACH, CEE, Nordics, UK');
-		expect(flattenGroups(rows).map((x) => `${x.depth}:${x.row.label}`)).toEqual([
+const makeSpace = (id: string, name: string, parentId: string | null = null): Space => ({
+	id,
+	name,
+	slug: name.toLowerCase(),
+	parentId,
+	dimensionId: 'dim_region',
+	path: [{ id, name, slug: name.toLowerCase() }],
+	icon: null,
+	createdAt: '2026-11-27T00:00:00Z'
+});
+
+const sampleRows: GroupRow[] = [
+	{
+		value: makeSpace('sp_emea', 'EMEA'),
+		label: 'EMEA',
+		note: 'DACH, CEE, Nordics, UK',
+		rollup: emptyRollup('sp_emea', 6),
+		children: [
+			{
+				value: makeSpace('sp_dach', 'DACH', 'sp_emea'),
+				label: 'DACH',
+				note: null,
+				rollup: emptyRollup('sp_dach', 3),
+				children: []
+			},
+			{
+				value: makeSpace('sp_cee', 'CEE', 'sp_emea'),
+				label: 'CEE',
+				note: null,
+				rollup: emptyRollup('sp_cee', 1),
+				children: []
+			},
+			{
+				value: makeSpace('sp_nordics', 'Nordics', 'sp_emea'),
+				label: 'Nordics',
+				note: null,
+				rollup: emptyRollup('sp_nordics', 1),
+				children: []
+			},
+			{
+				value: makeSpace('sp_uk', 'UK', 'sp_emea'),
+				label: 'UK',
+				note: null,
+				rollup: emptyRollup('sp_uk', 1),
+				children: []
+			}
+		]
+	},
+	{
+		value: makeSpace('sp_americas', 'Americas'),
+		label: 'Americas',
+		note: null,
+		rollup: emptyRollup('sp_americas', 2),
+		children: []
+	},
+	{
+		value: makeSpace('sp_apac', 'APAC'),
+		label: 'APAC',
+		note: null,
+		rollup: emptyRollup('sp_apac', 1),
+		children: []
+	},
+	{
+		value: null,
+		label: 'No region',
+		note: 'Work for every region',
+		rollup: emptyRollup('sp_top', 1),
+		children: []
+	}
+];
+
+describe('cuts', () => {
+	it('flattens nested group rows with depth, keeping the none row last', () => {
+		expect(flattenGroups(sampleRows).map((x) => `${x.depth}:${x.row.label}`)).toEqual([
 			'0:EMEA',
 			'1:DACH',
 			'1:CEE',
@@ -20,37 +100,11 @@ describe('cuts', () => {
 			'0:APAC',
 			'0:No region'
 		]);
-		expect(rows.at(-1)!.note).toBe('Work for every region');
-	});
-
-	it('covers the whole subtree: a DACH workflow in Paid › Search counts in Marketing’s DACH row', () => {
-		const dach = flattenGroups(e.groups('sp_marketing', 'dim_region').rows).find(
-			(x) => x.row.label === 'DACH'
-		)!.row;
-		expect(dach.rollup.workflows).toBe(3);
-		const overview = e.overview({ spaceId: 'sp_marketing', cut: 'sp_dach' });
-		expect(overview.workflows.map((w) => w.spacePath).sort()).toEqual([
-			'',
-			'Content',
-			'Paid › Search'
-		]);
-	});
-
-	it('every workflow is in exactly one region row or the none row', () => {
-		const { rows } = e.groups('sp_marketing', 'dim_region');
-		const top = rows.reduce((n, r) => n + r.rollup.workflows, 0);
-		expect(top).toBe(e.rollup({ spaceId: 'sp_marketing' }).workflows);
-	});
-
-	it('groups a region by function from the other side', () => {
-		const labels = e.groups('sp_dach', 'dim_function').rows.map((r) => r.label);
-		expect(labels[0]).toBe('Marketing');
-		expect(labels.at(-1)).toBe('No function');
+		expect(sampleRows.at(-1)!.note).toBe('Work for every region');
 	});
 
 	it('says what the grouped and narrowed views mean', () => {
-		const { rows } = e.groups('sp_marketing', 'dim_region');
-		expect(groupFootnote(rows, 'region', 'No region')).toBe(
+		expect(groupFootnote(sampleRows, 'region', 'No region')).toBe(
 			'EMEA includes everything in DACH, CEE, Nordics and UK. No region is work that is not tagged with any region.'
 		);
 		expect(cutLine('Marketing', 'DACH', 3, 141)).toBe(

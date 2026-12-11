@@ -49,8 +49,7 @@ describe('auth and OIDC hardening', () => {
 	it('strips trailing slashes from oidc authority in resolveConfig', () => {
 		const c = resolveConfig(
 			{ oidcAuthority: 'https://auth.example.com///', oidcClientId: 'c', oidcAudience: 'a' },
-			{},
-			false
+			{}
 		);
 		expect(c.oidc.authority).toBe('https://auth.example.com');
 	});
@@ -97,8 +96,7 @@ describe('auth and OIDC hardening', () => {
 				oidcClientId: 'cid',
 				oidcAudience: 'aud'
 			},
-			{},
-			false
+			{}
 		);
 
 		const auth = await startAuth(config);
@@ -139,7 +137,7 @@ describe('auth and OIDC hardening', () => {
 
 	it('returns the none() stub for local and trust_proxy modes without constructing UserManager', async () => {
 		for (const mode of ['local', 'trust_proxy'] as const) {
-			const config = resolveConfig({ authMode: mode }, {}, false);
+			const config = resolveConfig({ authMode: mode }, {});
 			const auth = await startAuth(config);
 			expect(auth).not.toBeNull();
 			expect(auth!.mode).toBe(mode);
@@ -158,7 +156,7 @@ describe('auth and OIDC hardening', () => {
 			{ authMode: 'oidc', oidcAuthority: 'https://idp.example', oidcAudience: 'aud' }
 		];
 		for (const raw of missingCases) {
-			const config = resolveConfig(raw, {}, false);
+			const config = resolveConfig(raw, {});
 			await expect(startAuth(config)).rejects.toThrow(
 				'Sign-in is not configured: set oidcAuthority and oidcClientId.'
 			);
@@ -191,8 +189,7 @@ describe('auth and OIDC hardening', () => {
 				oidcClientId: 'cid',
 				oidcAudience: 'aud'
 			},
-			{},
-			false
+			{}
 		);
 		const auth = await startAuth(config);
 		expect(auth).not.toBeNull();
@@ -224,8 +221,7 @@ describe('auth and OIDC hardening', () => {
 				oidcClientId: 'cid',
 				oidcAudience: 'aud'
 			},
-			{},
-			false
+			{}
 		);
 
 		// Case A: silent sign-in succeeds
@@ -271,8 +267,7 @@ describe('auth and OIDC hardening', () => {
 				oidcAuthority: 'https://keycloak.example/realms/acme',
 				oidcClientId: 'cid'
 			},
-			{},
-			false
+			{}
 		);
 		expect(await startAuth(config)).not.toBeNull();
 		const settings = hoisted.instances[0].settings as {
@@ -305,8 +300,7 @@ describe('auth and OIDC hardening', () => {
 				oidcClientId: 'cid_1',
 				oidcAudience: 'aud'
 			},
-			{},
-			false
+			{}
 		);
 		const auth = await startAuth(config);
 		expect(auth).not.toBeNull();

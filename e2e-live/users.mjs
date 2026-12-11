@@ -268,7 +268,7 @@ async function main() {
 	execFileSync('npx', ['vite', 'build'], {
 		cwd: root,
 		stdio: 'ignore',
-		env: { ...process.env, VITE_API_MODE: 'live' }
+		env: process.env
 	});
 	writeFileSync(
 		path.join(root, 'dist/config.js'),

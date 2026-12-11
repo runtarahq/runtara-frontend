@@ -9,14 +9,15 @@ Node 26 and npm; see `.node-version`.
 ```sh
 npm install
 npm run dev            # http://localhost:5173, against a real runtara-server (RUNTARA_API_PROXY, default http://127.0.0.1:7001)
-npm run dev:mock       # http://localhost:5173, against the in-page mock server
-npm run build          # production build into dist/: talks to the real server, no mock inside
-npm run build:mock     # a build with the mock server (tests, demos)
+npm run build          # production build into dist/
 npm run check          # types
 npm run lint           # ESLint
 npm run format:check   # Prettier
-npm test               # Vitest: unit, and component tests in Chromium
-npm run test:e2e       # Playwright on Chromium, Firefox and WebKit, against a mock build
+npm test               # Vitest: unit, and component tests in Chromium (no containers needed)
+npm run test:e2e       # Playwright against containerized ghcr.io/runtarahq/runtara:dev + runtara-executor
+npm run e2e:stack:up   # start the local E2E Docker Compose stack (http://127.0.0.1:17001)
+npm run e2e:stack:down # stop and remove the local E2E Docker Compose stack + volumes
+npm run e2e:seed       # seed the running E2E stack with the Acme workspace fixture
 npm run generate:api   # regenerate src/lib/api/generated from ../runtara (cargo dump_openapi; RUNTARA_DIR to override)
 npm run generate:api:release  # the same from a runtara release's openapi.json (RUNTARA_VERSION to pick one)
 npm run wasm:local     # build runtara-validation-wasm from ../runtara (wasm-pack) into node_modules
@@ -28,54 +29,45 @@ npm run wasm:local     # build runtara-validation-wasm from ../runtara (wasm-pac
 `RUNTARA_API_PROXY` (default `http://127.0.0.1:7001`), signing in as a local
 user. `RUNTARA_DEV_CONFIG` (JSON) overrides keys of the server's `config.js`,
 e.g. `RUNTARA_DEV_CONFIG='{"headless":"false"}'`. A plain `npm run build`
-contains no mock and calls the server at the same origin or at `VITE_API_BASE`.
+calls the server at the same origin or at `VITE_API_BASE`.
 
 The API client in `src/lib/api/generated` is generated from the server's
 OpenAPI document (`npm run generate:api`); `src/lib/api/types.ts` and
 `client.ts` are the console's view of it.
 
-## Mock server
+## End-to-end tests (containerized server)
 
-The console can also run against an in-page mock server
-([MSW](https://mswjs.io)) that answers the same API, including the live event
-stream. It runs in `npm run dev:mock` and in builds made with
-`VITE_API_MODE=mock` (`npm run build:mock`), which the Playwright suites use.
+`npm run test:e2e` builds `dist/` and runs Playwright against a real
+containerized `runtara-server` (`ghcr.io/runtarahq/runtara:${RUNTARA_IMAGE_TAG:-dev}`),
+`runtara-executor`, Postgres, and Valkey defined in `e2e/docker-compose.yml`.
 
-- **Fixtures.** `?fixture=acme` (a busy company: spaces, workflows with real
-  workflow source, runs, failures, decisions, records) or `?fixture=fresh` (a
-  new tenant before setup) on any URL resets the mock to that data.
-  `VITE_MOCK_FIXTURE` sets the default. Otherwise changes survive reloads
-  within the tab.
-- **Simulator.** In the browser's dev tools, `window.__mock`:
-
-  | Call                                 | What happens                                             |
-  | ------------------------------------ | -------------------------------------------------------- |
-  | `__mock.newRun(workflowId?)`         | A run starts (default: deep in Finance › Payables)       |
-  | `__mock.runStep(runId)`              | The run moves one step on                                |
-  | `__mock.failStep(runId?)`            | The step it is on fails                                  |
-  | `__mock.newDecision({ team? })`      | A new question waits on you (or your team)               |
-  | `__mock.mcpRequest()`                | The AI tool's first MCP request arrives                  |
-  | `__mock.firstPayload(startId?)`      | The first payload arrives at the newest listening start  |
-  | `__mock.dropConnection({ forget? })` | The event stream drops (`forget`: no resume possible)    |
-  | `__mock.restoreConnection()`         | Streams are accepted again                               |
-  | `__mock.subscriptions()`             | The live topics this tab holds right now                 |
-  | `__mock.failRequests(part \| null)`  | API calls whose path contains `part` fail (error states) |
-
-  Playwright uses the same calls (`e2e/helpers.ts`), and Vitest uses the same
-  handlers in Node (`src/mocks/node.ts`).
+- **Requires** Docker or Podman with Compose (`docker compose`).
+- **Four projects** run in order: `fresh` (empty onboarding + MCP SSE),
+  `seed` (resets the stack and seeds the Acme workspace via real HTTP/API
+  calls + `seal-wasm` + compiled Lisp workflows), `seeded-parallel` (read-only
+  and isolated Studio specs), and `seeded-serial` (stateful, SSE, and fault
+  specs).
+- **Fast iteration loop:**
+  ```sh
+  npm run e2e:stack:up && npm run e2e:seed
+  E2E_REUSE_STACK=1 E2E_KEEP_STACK=1 npx playwright test --no-deps e2e/studio-canvas.e2e.ts
+  npm run e2e:stack:down
+  ```
+- **Image tag / validator:** override the server image tag with
+  `RUNTARA_IMAGE_TAG=v0.2.0` (or `dev`, default). Run `npm run validator:dev`
+  so the browser's `runtara-validation-wasm` matches `:dev`.
 
 ## Layout
 
 | Path             | What                                                                     |
 | ---------------- | ------------------------------------------------------------------------ |
-| `src/lib/api`    | The HTTP client, its types (shared by UI and mock), the generated client |
+| `src/lib/api`    | The HTTP client, its types, and the generated OpenAPI client             |
 | `src/lib/live`   | The live client: SSE connection, scoped subscriptions, `useLive`         |
 | `src/lib/domain` | Pure rules: roll-up words, sorting, cuts, validation, run explanation    |
 | `src/lib/studio` | The Studio: canvas, code view, inspector, REPL, the validator bridge     |
 | `src/lib/*`      | Screens: setup, space, activity, library, records, run, waiting, connect |
 | `src/lib/ui`     | Shared components (buttons, dialogs, menus)                              |
-| `src/mocks`      | The mock server: fixtures, engine, event bus, handlers, simulator        |
-| `e2e`            | Playwright flows                                                         |
+| `e2e`            | Playwright suites, Docker Compose stack, and live API seeder             |
 
 ## The Studio
 
@@ -93,7 +85,7 @@ it the version new runs use. The canvas uses
 The console signs people in through the identity provider's own pages (Auth0
 Universal Login) and reuses the server's access model: `/me`, `/me/tenants`,
 `/health`, and the workspace in the API path. Servers without an IdP (`local`,
-`trust_proxy`) need no sign-in. The mock server never signs in.
+`trust_proxy`) need no sign-in.
 
 Settings come from `window.__RUNTARA_CONFIG__` (`/config.js`), else build-time
 `VITE_*` values. With `oidc`, any OIDC provider signs people in: its endpoints
@@ -116,10 +108,6 @@ Content-Security-Policy: its `connect-src` names the API and the IdP. It
 refuses to start with `oidc` and no authority. On a static host, replace
 `config.js` in `dist/`.
 
-The simulator can also change access: `__mock.setPermissions('viewer')`,
-`__mock.setLimit('maxWorkflows', 5)`, `__mock.setMaintenance(true)`,
-`__mock.setServerVersion('15.0.0')`, `__mock.newChildRun(runId)`.
-
 ## Deploying and releasing
 
 `npm run build` writes a static SPA to `dist/` (fallback `index.html`).
@@ -127,7 +115,6 @@ The simulator can also change access: `__mock.setPermissions('viewer')`,
 - **Docker:** `docker build -t runtara-frontend --build-arg VERSION=X.Y.Z .`
   serves it with nginx on 8080 (`RUNTARA_UI_LISTEN` to change it); the server's
   `CORS_ALLOWED_ORIGINS` must list the console's origin.
-  `--build-arg VITE_API_MODE=mock` makes a demo image with the mock server.
 
   ```sh
   docker run -p 8080:8080 -e RUNTARA_UI_AUTH_MODE=local \
@@ -148,9 +135,8 @@ The simulator can also change access: `__mock.setPermissions('viewer')`,
   nothing. A build reports `build-<commit12>`; a deployment gives its
   release's version (`RUNTARA_UI_VERSION`).
 
-`E2E_BASE_URL=http://localhost:8080 npx playwright test` runs the end-to-end
-suites against a server that is already up (a mock Docker image, `wrangler
-dev`).
+`E2E_BASE_URL=http://localhost:8080 E2E_API_BASE_URL=http://localhost:7001 E2E_REUSE_STACK=1 E2E_KEEP_STACK=1 npx playwright test`
+runs the end-to-end suites against a console and server that are already up.
 
 ## The DSL validator (runtara-validation-wasm)
 

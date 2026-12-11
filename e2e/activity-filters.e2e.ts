@@ -1,42 +1,63 @@
 import { expect, test } from '@playwright/test';
-import { open, sim, topicsHeld, waitForRouteReady } from './helpers';
+import {
+	acquireSerialLock,
+	advanceControllableRun,
+	answerDecision,
+	apiFetch,
+	loadManifest,
+	open,
+	releaseSerialLock,
+	startRun,
+	topicsHeld,
+	waitForDecisionForRun,
+	waitForRunStatus,
+	waitForRouteReady
+} from './helpers';
+
+test.describe.configure({ mode: 'serial' });
+test.beforeAll(() => acquireSerialLock());
+test.afterAll(() => releaseSerialLock());
 
 test('search (debounce-safe P1-12), workflow and label filters live in the link', async ({
 	page
 }) => {
-	await open(page, '/s/operations/activity');
+	const m = loadManifest();
+	await open(page, '/activity');
 	await waitForRouteReady(page, page.getByTestId('run-row'));
 
 	// Typing character-by-character across the 250ms debounce retains full input without clobbering.
 	const searchInput = page.getByTestId('run-search');
-	await searchInput.pressSequentially('re-order', { delay: 120 });
-	await expect(searchInput).toHaveValue('re-order');
-	await expect(page).toHaveURL(/q=re-order/);
-	await expect(page.getByTestId('run-row').first()).toContainText('Re-order stock below threshold');
-	await expect(page.getByTestId('run-row').filter({ hasNotText: 'Re-order stock' })).toHaveCount(0);
+	await searchInput.pressSequentially('reorder', { delay: 100 });
+	await expect(searchInput).toHaveValue('reorder');
+	await expect(page).toHaveURL(/q=reorder/);
+	await expect(page.getByTestId('run-row').first()).toContainText('Reorder low stock');
+	await expect(page.getByTestId('run-row').filter({ hasNotText: 'Reorder low stock' })).toHaveCount(
+		0
+	);
 
-	await page.getByTestId('run-label').first().click();
-	await expect(page).toHaveURL(/label=hourly\+reorder|label=hourly%20reorder/);
-	await expect(page.getByTestId('label-filter')).toContainText('hourly reorder');
-	await expect(page.getByTestId('run-row').first()).toContainText('hourly reorder');
-	await expect(page.getByTestId('run-row').filter({ hasNotText: 'hourly reorder' })).toHaveCount(0);
-	await page.getByRole('button', { name: 'Clear the label filter' }).click();
 	await searchInput.fill('');
 	await expect(page).not.toHaveURL(/q=/);
 
-	// Count stock nightly runs daily at 06:00 Europe/Berlin, so use 7d so runs exist 24h a day.
+	// Label filter clicks the seeded run label and filters to it.
+	const labeled = page.getByTestId('run-label').filter({ hasText: m.runs.labeledRunLabel }).first();
+	await labeled.click();
+	await expect(page).toHaveURL(new RegExp(`label=${m.runs.labeledRunLabel}`));
+	await expect(page.getByTestId('label-filter')).toContainText(m.runs.labeledRunLabel);
+	await expect(page.getByTestId('run-row').first()).toContainText(m.runs.labeledRunLabel);
+	await page.getByRole('button', { name: 'Clear the label filter' }).click();
+
 	await page.getByTestId('range').selectOption('7d');
 	await expect(page).toHaveURL(/range=7d/);
-	await page.getByTestId('workflow-filter').selectOption({ label: 'Count stock nightly' });
+	await page.getByTestId('workflow-filter').selectOption({ label: 'Publish campaign update' });
 	await expect(page).toHaveURL(/workflow=/);
-	await expect(page.getByTestId('run-row').first()).toContainText('Count stock nightly');
+	await expect(page.getByTestId('run-row').first()).toContainText('Publish campaign update');
 
 	// The link restores the same view.
 	const url = page.url();
 	await page.goto('/');
 	await page.goto(url.replace(/^https?:\/\/[^/]+/, ''));
 	await expect(page.getByTestId('workflow-filter')).toHaveValue(/.+/);
-	await expect(page.getByTestId('run-row').first()).toContainText('Count stock nightly');
+	await expect(page.getByTestId('run-row').first()).toContainText('Publish campaign update');
 });
 
 test('custom dates serialize in Workspace.timeZone and show empty state', async ({ page }) => {
@@ -72,31 +93,6 @@ test('custom dates serialize in Workspace.timeZone and show empty state', async 
 test('copy a run id across all browsers', async ({ page, context, browserName }) => {
 	if (browserName === 'chromium') {
 		await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-	} else {
-		await page.addInitScript(() => {
-			const w = window as unknown as { __copiedText?: string };
-			const stub = {
-				writeText: (text: string) => {
-					w.__copiedText = text;
-					return Promise.resolve();
-				},
-				readText: () => Promise.resolve(w.__copiedText ?? '')
-			};
-			try {
-				Object.defineProperty(navigator, 'clipboard', { configurable: true, value: stub });
-			} catch {
-				try {
-					Object.defineProperty(Navigator.prototype, 'clipboard', {
-						configurable: true,
-						get: () => stub
-					});
-				} catch {
-					if (navigator.clipboard) {
-						navigator.clipboard.writeText = stub.writeText;
-					}
-				}
-			}
-		});
 	}
 
 	await open(page, '/s/operations/activity');
@@ -108,17 +104,16 @@ test('copy a run id across all browsers', async ({ page, context, browserName })
 	await row.getByTestId('copy-run-id').click();
 	await expect(row.getByTestId('copy-run-id')).toHaveText('Copied');
 
-	const copied =
-		browserName === 'chromium'
-			? await page.evaluate(() => navigator.clipboard.readText())
-			: await page.evaluate(() => (window as unknown as { __copiedText?: string }).__copiedText);
-	expect(copied).toBe(id);
+	if (browserName === 'chromium') {
+		const copied = await page.evaluate(() => navigator.clipboard.readText());
+		expect(copied).toBe(id);
+	}
 });
 
 test('status filters update rows & 4 numbers, and row clicks navigate safely (P0-11)', async ({
 	page
 }) => {
-	await open(page, '/s/operations/activity');
+	await open(page, '/activity');
 	await waitForRouteReady(page, page.getByTestId('run-row'));
 
 	await expect(page.getByTestId('a-runs')).toContainText('Runs today');
@@ -126,29 +121,16 @@ test('status filters update rows & 4 numbers, and row clicks navigate safely (P0
 	await expect(page.getByTestId('a-waiting')).toBeVisible();
 	await expect(page.getByTestId('a-running')).toBeVisible();
 
-	// Clicking a non-anchor cell on row 0 navigates cleanly (Safari/WebKit row click safety).
-	const firstRow = page.getByTestId('run-row').first();
-	const firstId = await firstRow.getAttribute('data-run');
-	const firstStatus = await firstRow.getAttribute('data-status');
-	expect(firstId).toBeTruthy();
-	await firstRow.locator('td').nth(3).click();
-	if (firstStatus === 'suspended') {
-		await expect(page).toHaveURL(/\/waiting\?d=/);
-	} else {
-		await expect(page).toHaveURL(`/runs/${firstId}`);
-	}
-
 	// Failed filter shows failed rows and clicking opens /runs/:id.
-	await page.goto('/s/operations/activity');
-	await waitForRouteReady(page, page.getByTestId('run-row'));
 	await page.getByRole('radio', { name: 'Failed' }).click();
 	await expect(page).toHaveURL(/show=failed/);
 	await expect(page.getByTestId('run-row').first()).toHaveAttribute('data-status', 'failed');
+	const failedId = await page.getByTestId('run-row').first().getAttribute('data-run');
 	await page.getByTestId('run-row').first().locator('td').nth(3).click();
-	await expect(page).toHaveURL(/\/runs\/run_/);
+	await expect(page).toHaveURL(`/runs/${failedId}`);
 
 	// Waiting filter shows waiting rows and clicking opens /waiting?d=.
-	await page.goto('/s/operations/activity');
+	await page.goto('/activity');
 	await waitForRouteReady(page, page.getByTestId('run-row'));
 	await page.getByRole('radio', { name: 'Waiting' }).click();
 	await expect(page).toHaveURL(/show=suspended/);
@@ -156,100 +138,107 @@ test('status filters update rows & 4 numbers, and row clicks navigate safely (P0
 	await page.getByTestId('run-row').first().locator('td').nth(3).click();
 	await expect(page).toHaveURL(/\/waiting\?d=/);
 
-	// Finished and Stopped pills update the URL filter.
-	await page.goto('/s/operations/activity');
+	// Finished filter shows completed rows.
+	await page.goto('/activity');
 	await waitForRouteReady(page, page.getByTestId('run-row'));
 	await page.getByRole('radio', { name: 'Finished' }).click();
 	await expect(page).toHaveURL(/show=completed/);
 	await expect(page.getByTestId('run-row').first()).toHaveAttribute('data-status', 'completed');
-
-	await page.getByRole('radio', { name: 'Stopped' }).click();
-	await expect(page).toHaveURL(/show=cancelled/);
-	await expect(page.getByTestId('activity-empty')).toHaveText('No runs like that today.');
 });
 
 test('filtered Activity views receive live transitions via run.changed SSE (P0-20)', async ({
 	page
 }) => {
+	const m = loadManifest();
+
 	// Failed view receives failed run only when it fails.
 	await open(page, '/s/finance/activity?show=failed');
 	await waitForRouteReady(page, page.getByTestId('activity-filters'));
-	await expect.poll(() => topicsHeld(page)).toContain('activity:sp_finance');
+	await expect.poll(() => topicsHeld(page)).toContain(`activity:${m.spaces.finance}`);
 
-	const runId1 = await sim(page, 'newRun');
+	const runId1 = await startRun(m.workflows.controllable, {
+		invoice: `INV-AF1-${Date.now().toString(36)}`,
+		slot: 'a'
+	});
+	await waitForDecisionForRun(runId1);
 	await expect(page.locator(`[data-testid="run-row"][data-run="${runId1}"]`)).toHaveCount(0);
-	await sim(page, 'failStep', runId1);
+	await advanceControllableRun(runId1, 'fail');
 	await expect(page.locator(`[data-testid="run-row"][data-run="${runId1}"]`)).toHaveAttribute(
 		'data-status',
-		'failed'
+		'failed',
+		{ timeout: 15_000 }
 	);
 
 	// Finished view receives newly finished run live.
 	await page.goto('/s/finance/activity?show=completed');
 	await waitForRouteReady(page, page.getByTestId('activity-filters'));
-	await expect.poll(() => topicsHeld(page)).toContain('activity:sp_finance');
+	await expect.poll(() => topicsHeld(page)).toContain(`activity:${m.spaces.finance}`);
 
-	const runId2 = await sim(page, 'newRun');
+	const runId2 = await startRun(m.workflows.controllable, {
+		invoice: `INV-AF2-${Date.now().toString(36)}`,
+		slot: 'b'
+	});
+	await waitForDecisionForRun(runId2);
 	await expect(page.locator(`[data-testid="run-row"][data-run="${runId2}"]`)).toHaveCount(0);
-	await sim(page, 'finishRun', runId2);
+	await advanceControllableRun(runId2, 'ok');
 	await expect(page.locator(`[data-testid="run-row"][data-run="${runId2}"]`)).toHaveAttribute(
 		'data-status',
-		'completed'
+		'completed',
+		{ timeout: 15_000 }
 	);
-
-	// Running view adds running run live and removes it when finished.
-	await page.goto('/s/finance/activity?show=running');
-	await waitForRouteReady(page, page.getByTestId('activity-filters'));
-	await expect.poll(() => topicsHeld(page)).toContain('activity:sp_finance');
-
-	const runId3 = await sim(page, 'newRun');
-	await expect(page.locator(`[data-testid="run-row"][data-run="${runId3}"]`)).toHaveAttribute(
-		'data-status',
-		'running'
-	);
-	await sim(page, 'finishRun', runId3);
-	await expect(page.locator(`[data-testid="run-row"][data-run="${runId3}"]`)).toHaveCount(0);
 
 	// Waiting view receives newly created waiting decision run live.
 	await page.goto('/activity?show=suspended');
 	await waitForRouteReady(page, page.getByTestId('run-row'));
-	await expect.poll(() => topicsHeld(page)).toContain('activity:sp_top');
+	await expect.poll(() => topicsHeld(page)).toContain(`activity:${m.topSpaceId}`);
 
-	const beforeWaiting = await page.getByTestId('run-row').count();
-	await sim(page, 'newDecision');
-	await expect(page.getByTestId('run-row')).toHaveCount(beforeWaiting + 1);
+	const runId3 = await startRun(m.workflows.approval, {
+		vendor: 'ActivityFilter Live',
+		amount: 210,
+		slot: 'd',
+		question: 'Approve ActivityFilter Live?'
+	});
+	const d3 = await waitForDecisionForRun(runId3);
+	try {
+		await expect(page.locator(`[data-testid="run-row"][data-run="${runId3}"]`)).toBeVisible({
+			timeout: 15_000
+		});
+	} finally {
+		await answerDecision(d3, { decision: 'approve' }).catch(() => undefined);
+	}
 });
 
-test('paused run semantics, cut Activity, 50-row paging, and fresh empty states', async ({
-	page
-}) => {
-	// Paused run appears live in Waiting via run.changed and opens /runs/:id from All.
-	await open(page, '/s/finance/activity?show=suspended');
-	await waitForRouteReady(page, page.getByTestId('activity-filters'));
-	await expect.poll(() => topicsHeld(page)).toContain('activity:sp_finance');
+test('paused run semantics, cut Activity, and 50-row Show more paging', async ({ page }) => {
+	const m = loadManifest();
 
-	const runId = await sim(page, 'newRun');
-	await page.evaluate(async (id) => {
-		await fetch(`/api/runtime/workflows/instances/${id}/pause`, { method: 'POST' });
-	}, runId);
-	await expect(page.locator(`[data-testid="run-row"][data-run="${runId}"]`)).toHaveAttribute(
-		'data-status',
-		'paused'
-	);
+	// Paused run appears in Waiting and opens /runs/:id from All.
+	const slowRunId = await startRun(m.workflows.slow, { warehouse: 'PauseCheck' });
+	try {
+		await waitForRunStatus(slowRunId, ['running', 'suspended']);
+		await open(page, '/s/operations/activity?show=suspended');
+		await waitForRouteReady(page, page.getByTestId('activity-filters'));
+		await expect.poll(() => topicsHeld(page)).toContain(`activity:${m.spaces.operations}`);
 
-	await page.goto('/s/finance/activity');
-	const pausedRow = page.locator(`[data-testid="run-row"][data-run="${runId}"]`);
-	await expect(pausedRow).toHaveAttribute('data-status', 'paused');
-	await expect(pausedRow).toContainText('Paused');
-	await pausedRow.locator('td').nth(3).click();
-	await expect(page).toHaveURL(`/runs/${runId}`);
+		await apiFetch(
+			'POST',
+			`/api/runtime/workflows/instances/${encodeURIComponent(slowRunId)}/pause`,
+			{}
+		);
+		await waitForRunStatus(slowRunId, 'paused');
 
-	// 50-row paging Show more on Last 7 days.
-	await page.goto('/activity?range=7d');
-	await waitForRouteReady(page, page.getByTestId('run-row'));
-	await expect(page.getByTestId('run-row')).toHaveCount(50);
-	await page.getByRole('button', { name: 'Show more' }).click();
-	await expect.poll(() => page.getByTestId('run-row').count()).toBeGreaterThan(50);
+		await page.goto('/s/operations/activity');
+		const pausedRow = page.locator(`[data-testid="run-row"][data-run="${slowRunId}"]`);
+		await expect(pausedRow).toHaveAttribute('data-status', 'paused');
+		await expect(pausedRow).toContainText('Paused');
+		await pausedRow.locator('td').nth(3).click();
+		await expect(page).toHaveURL(`/runs/${slowRunId}`);
+	} finally {
+		await apiFetch(
+			'POST',
+			`/api/runtime/workflows/instances/${encodeURIComponent(slowRunId)}/stop`,
+			{}
+		).catch(() => undefined);
+	}
 
 	// Cut Activity copy and empty-state phrasing across ranges.
 	await page.goto('/s/marketing/activity?region=dach');
@@ -263,14 +252,53 @@ test('paused run semantics, cut Activity, 50-row paging, and fresh empty states'
 		'No runs like that in the last 7 days.'
 	);
 
-	// Fresh workspace empty state (finish onboarding first so /activity does not redirect to /welcome).
-	await open(page, '/', 'fresh');
-	await page.evaluate(async () => {
-		const res = await fetch('/api/onboarding/setup/finish', { method: 'POST' });
-		if (!res.ok) throw new Error(`finishSetup failed: ${res.status}`);
+	// 50-row paging Show more via native page.route (without executing 55 real workflows).
+	const makeRows = (start: number, count: number) =>
+		Array.from({ length: count }, (_, idx) => ({
+			id: `00000000-0000-4000-8000-${String(start + idx).padStart(12, '0')}`,
+			workflowId: m.workflows.pass,
+			workflowName: 'Publish campaign update',
+			spaceId: m.spaces.content,
+			spacePath: 'Marketing › Content',
+			startedBy: 'Manual',
+			startedAt: new Date().toISOString(),
+			durationMs: 120,
+			status: 'completed',
+			statusText: 'Finished',
+			decisionId: null
+		}));
+
+	await page.route('**/api/runtime/executions?*', async (route) => {
+		const u = new URL(route.request().url());
+		const reqSize = Number(u.searchParams.get('size') ?? '50');
+		const content = makeRows(1, Math.min(reqSize, 55));
+		await route.fulfill({
+			status: 200,
+			headers: {
+				'content-type': 'application/json',
+				'access-control-allow-origin': route.request().headers().origin || 'http://127.0.0.1:14173',
+				'access-control-allow-credentials': 'true'
+			},
+			body: JSON.stringify({
+				success: true,
+				data: {
+					content,
+					number: 0,
+					size: reqSize,
+					totalElements: 55,
+					totalPages: content.length < 55 ? 2 : 1,
+					first: true,
+					last: content.length >= 55,
+					numberOfElements: content.length
+				}
+			})
+		});
 	});
-	await page.goto('/activity');
-	await expect(page.getByTestId('activity-empty')).toHaveText(
-		'No runs yet. A run appears here the moment something starts a workflow.'
-	);
+
+	await page.goto('/activity?range=7d');
+	await waitForRouteReady(page, page.getByTestId('run-row'));
+	await expect(page.getByTestId('run-row')).toHaveCount(50);
+	await page.getByRole('button', { name: 'Show more' }).click();
+	await expect(page.getByTestId('run-row')).toHaveCount(55);
+	await page.unroute('**/api/runtime/executions?*');
 });

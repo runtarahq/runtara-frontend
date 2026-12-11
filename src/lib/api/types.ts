@@ -437,7 +437,14 @@ export type AttentionItem =
 			spacePath: string;
 			text: string;
 	  }
-	| { kind: 'decision'; at: string; decisionId: Id; question: string; spacePath: string };
+	| {
+			kind: 'decision';
+			at: string;
+			decisionId: Id;
+			runId?: Id;
+			question: string;
+			spacePath: string;
+	  };
 
 /** A workflow's own page (08, "Item pages"). */
 export interface WorkflowOverview {

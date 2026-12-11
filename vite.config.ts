@@ -8,7 +8,6 @@ import { playwright } from '@vitest/browser-playwright';
 import adapter from '@sveltejs/adapter-static';
 import type { Adapter } from '@sveltejs/kit';
 import { sveltekit } from '@sveltejs/kit/vite';
-import { msw } from 'msw/vite';
 
 /**
  * Externalizes SvelteKit's inline bootstrap <script> in dist/index.html into
@@ -45,16 +44,13 @@ function externalizeBootScript(base: Adapter): Adapter {
 	};
 }
 
-// The mock server (src/mocks) runs in dev and in builds made with VITE_API_MODE=mock.
-const withMock = process.env.VITE_API_MODE === 'mock';
-// `npm run dev:live`: the dev server forwards the API to a real runtara-server.
-const liveTarget =
-	process.env.VITE_API_MODE === 'live'
-		? (process.env.RUNTARA_API_PROXY ?? 'http://127.0.0.1:7001')
-		: null;
+// `npm run dev`: the dev server forwards the API to a real runtara-server (disabled in Vitest).
+const liveTarget = process.env.VITEST
+	? null
+	: (process.env.RUNTARA_API_PROXY ?? 'http://127.0.0.1:7001');
 
 /**
- * In `dev:live`, serve the real server's config.js (auth mode, headless, ...) in place of
+ * In `vite dev`, serve the real server's config.js (auth mode, headless, ...) in place of
  * static/config.js, so the console behaves as it does when the server hosts it.
  */
 function liveServerConfig(target: string): Plugin {
@@ -95,8 +91,6 @@ export default defineConfig({
 	plugins: [
 		...(liveTarget ? [liveServerConfig(liveTarget)] : []),
 		tailwindcss(),
-		// Serves mockServiceWorker.js in dev, and emits it only into mock builds.
-		msw({ mode: withMock ? 'worker-only' : 'auto' }),
 		sveltekit({
 			compilerOptions: {
 				// Force runes mode for the project, except for libraries. Can be removed in svelte 6.

@@ -19,7 +19,6 @@ import {
 	studioStateText,
 	unwrapEnvelope,
 	waitForSourceSave,
-	isLiveServer,
 	MINIMAL_SINGLE_EXPR_LISP_SOURCE,
 	closeStudioMoreMenu,
 	openNodeContextMenu,
@@ -30,10 +29,10 @@ import {
 	studioMoreAction,
 	reloadStudio,
 	replaceCodeMirrorText,
+	routePermissions,
 	selectCanvasNode,
 	SEMANTIC_DIAGNOSTIC_LISP_SOURCE,
 	setViewMode,
-	sim,
 	SMOKE_LISP_SOURCE,
 	toggleShowBindings,
 	VALIDATION_DIAGNOSTIC_LISP_SOURCE
@@ -319,10 +318,7 @@ test.describe('F06 · Visual Step Insertion — Tier 2', () => {
 		});
 	});
 
-	test('T2-F06-05: @mock-only viewer mode hides or disables + insertion buttons', async ({
-		page
-	}) => {
-		test.skip(isLiveServer(), 'Viewer permission simulation is mock-only.');
+	test('T2-F06-05: viewer mode hides or disables + insertion buttons', async ({ page }) => {
 		const listener = attachErrorListeners(page);
 		await bootstrapAppOrigin(page);
 		const { id } = await createLispWorkflowViaApi(page, {
@@ -330,9 +326,8 @@ test.describe('F06 · Visual Step Insertion — Tier 2', () => {
 			lispSource: SMOKE_LISP_SOURCE
 		});
 		try {
+			await routePermissions(page, 'viewer');
 			await openStudio(page, `/workflows/${encodeURIComponent(id)}/edit`);
-			await sim(page, 'setPermissions', 'viewer');
-			await reloadStudio(page);
 			await expect(page.getByTestId('studio-workspace')).toBeVisible();
 			await expect(page.getByTestId('studio-canvas')).toBeVisible();
 			await expect(
@@ -354,7 +349,7 @@ test.describe('F06 · Visual Step Insertion — Tier 2', () => {
 			expect(listener.errors).toEqual([]);
 		} finally {
 			listener.dispose();
-			await sim(page, 'setPermissions', 'owner').catch(() => undefined);
+			await clearApiIntercepts(page).catch(() => undefined);
 			await deleteWorkflowViaApi(page, id);
 		}
 	});
@@ -1227,8 +1222,7 @@ test.describe('F10 · Undo / Redo Stack — Tier 2', () => {
 		});
 	});
 
-	test('T2-F10-04: @mock-only viewer mode disallows undo/redo mutations', async ({ page }) => {
-		test.skip(isLiveServer(), 'Viewer permission simulation is mock-only.');
+	test('T2-F10-04: viewer mode disallows undo/redo mutations', async ({ page }) => {
 		const listener = attachErrorListeners(page);
 		await bootstrapAppOrigin(page);
 		const { id } = await createLispWorkflowViaApi(page, {
@@ -1236,9 +1230,8 @@ test.describe('F10 · Undo / Redo Stack — Tier 2', () => {
 			lispSource: SMOKE_LISP_SOURCE
 		});
 		try {
+			await routePermissions(page, 'viewer');
 			await openStudio(page, `/workflows/${encodeURIComponent(id)}/edit`);
-			await sim(page, 'setPermissions', 'viewer');
-			await reloadStudio(page);
 			await expect(page.getByTestId('studio-workspace')).toBeVisible();
 			await expect(page.getByTestId('studio-canvas')).toBeVisible();
 			await expect(
@@ -1259,7 +1252,7 @@ test.describe('F10 · Undo / Redo Stack — Tier 2', () => {
 			expect(listener.errors).toEqual([]);
 		} finally {
 			listener.dispose();
-			await sim(page, 'setPermissions', 'owner').catch(() => undefined);
+			await clearApiIntercepts(page).catch(() => undefined);
 			await deleteWorkflowViaApi(page, id);
 		}
 	});
@@ -1455,10 +1448,9 @@ test.describe('F11 · Validation, Save, Compile & Execute — Tier 2', () => {
 		});
 	});
 
-	test('T2-F11-03: @mock-only save HTTP 500 shows error banner without losing unsaved edits', async ({
+	test('T2-F11-03: save HTTP 500 shows error banner without losing unsaved edits', async ({
 		page
 	}) => {
-		test.skip(isLiveServer(), 'Fault injection via interceptApiStatus is mock-only.');
 		await withLispWorkflow(
 			page,
 			'T2-F11-03',
@@ -1488,10 +1480,7 @@ test.describe('F11 · Validation, Save, Compile & Execute — Tier 2', () => {
 		);
 	});
 
-	test('T2-F11-04: @mock-only Publish with compile HTTP 422 displays the error cleanly', async ({
-		page
-	}) => {
-		test.skip(isLiveServer(), 'Fault injection via interceptApiStatus is mock-only.');
+	test('T2-F11-04: Publish with compile HTTP 422 displays the error cleanly', async ({ page }) => {
 		await withLispWorkflow(
 			page,
 			'T2-F11-04',

@@ -1,7 +1,4 @@
-// The agent catalog's summaries, paged and searched, as runtara-server answers them
-// (crates/runtara-server/src/api/services/agent_catalog.rs): ranked exact, prefix, word
-// prefix, within a name, within the description; ordered by rank then id; an opaque cursor
-// over (rank, id). Pure, so component tests answer the console's catalog calls with it too.
+// Static agent catalog fixture and pure catalog search/paging helpers for Studio Vitest specs.
 import type {
 	AgentCapabilitiesPage,
 	AgentInfo,
@@ -22,7 +19,248 @@ export const MAX_SCHEMA_BATCH = 100;
 
 export class CatalogQueryError extends Error {}
 
-/** Text as it is matched: words split at punctuation and camelCase, lowercase, no diacritics. */
+export const TEST_AGENT_CATALOG: AgentInfo[] = [
+	{
+		id: 'http',
+		name: 'HTTP',
+		description: 'Make outbound HTTP requests to REST and GraphQL APIs.',
+		hasSideEffects: true,
+		supportsConnections: true,
+		integrationIds: ['http_bearer'],
+		capabilities: [
+			{
+				id: 'http-request',
+				name: 'HTTP Request',
+				displayName: 'HTTP Request',
+				description: 'Execute an HTTP request and parse the response.',
+				inputType: 'HttpRequestInput',
+				inputs: [
+					{ name: 'method', type: 'string', required: false, default: 'GET' },
+					{ name: 'url', type: 'string', required: true },
+					{ name: 'headers', type: 'object', required: false },
+					{ name: 'body', type: 'object', required: false }
+				],
+				output: { type: 'object', displayName: 'HTTP Response' },
+				hasSideEffects: true,
+				isIdempotent: false,
+				rateLimited: true,
+				trusted: false
+			}
+		]
+	},
+	{
+		id: 'slack',
+		name: 'Slack',
+		description: 'Post notifications and interactive updates to Slack channels.',
+		hasSideEffects: true,
+		supportsConnections: true,
+		integrationIds: ['slack_bot'],
+		capabilities: [
+			{
+				id: 'post-message',
+				name: 'Post Message',
+				displayName: 'Post Message',
+				description: 'Post a message to a Slack channel.',
+				inputType: 'SlackPostMessageInput',
+				inputs: [
+					{ name: 'channel', type: 'string', required: true },
+					{ name: 'text', type: 'string', required: true }
+				],
+				output: { type: 'object', displayName: 'Slack Message' },
+				hasSideEffects: true,
+				isIdempotent: false,
+				rateLimited: true,
+				trusted: false
+			}
+		]
+	},
+	{
+		id: 'email',
+		name: 'Email',
+		description: 'Send transactional emails via configured mail provider.',
+		hasSideEffects: true,
+		supportsConnections: true,
+		integrationIds: ['smtp', 'sendgrid_api_key'],
+		capabilities: [
+			{
+				id: 'send-email',
+				name: 'Send Email',
+				displayName: 'Send Email',
+				description: 'Send an email message.',
+				inputType: 'SendEmailInput',
+				inputs: [
+					{ name: 'to', type: 'string', required: true },
+					{ name: 'subject', type: 'string', required: true },
+					{ name: 'body', type: 'string', required: true }
+				],
+				output: { type: 'object', displayName: 'Email Receipt' },
+				hasSideEffects: true,
+				isIdempotent: false,
+				rateLimited: true,
+				trusted: false
+			}
+		]
+	},
+	{
+		id: 'postgres',
+		name: 'PostgreSQL',
+		description: 'Execute parameterized SQL queries against PostgreSQL.',
+		hasSideEffects: true,
+		supportsConnections: true,
+		integrationIds: ['postgres_dsn'],
+		capabilities: [
+			{
+				id: 'query',
+				name: 'Run Query',
+				displayName: 'Run Query',
+				description: 'Run a SQL query and return rows.',
+				inputType: 'PostgresQueryInput',
+				inputs: [
+					{ name: 'sql', type: 'string', required: true },
+					{ name: 'params', type: 'array', required: false }
+				],
+				output: { type: 'object', displayName: 'Query Result' },
+				hasSideEffects: false,
+				isIdempotent: true,
+				rateLimited: false,
+				trusted: false
+			}
+		]
+	},
+	{
+		id: 'crm',
+		name: 'CRM',
+		description: 'Read and update customer records in CRM.',
+		hasSideEffects: true,
+		supportsConnections: true,
+		integrationIds: ['hubspot_private_app'],
+		capabilities: [
+			{
+				id: 'get-contact',
+				name: 'Get Contact',
+				displayName: 'Get Contact',
+				description: 'Look up a contact by ID or email.',
+				inputType: 'CrmGetContactInput',
+				inputs: [{ name: 'email', type: 'string', required: true }],
+				output: { type: 'object', displayName: 'Contact' },
+				hasSideEffects: false,
+				isIdempotent: true,
+				rateLimited: true,
+				trusted: false
+			}
+		]
+	},
+	{
+		id: 'utils',
+		name: 'Utils',
+		description: 'Deterministic and utility primitives for workflows.',
+		hasSideEffects: false,
+		supportsConnections: false,
+		integrationIds: [],
+		capabilities: [
+			{
+				id: 'uuid',
+				name: 'Generate UUID',
+				displayName: 'Generate UUID',
+				description: 'Generate a UUID v4 string.',
+				inputType: 'UuidInput',
+				inputs: [],
+				output: { type: 'string', displayName: 'UUID' },
+				hasSideEffects: false,
+				isIdempotent: false,
+				rateLimited: false,
+				trusted: false
+			}
+		]
+	},
+	{
+		id: 'transform',
+		name: 'Transform',
+		description: 'Structured data shaping and mapping capabilities.',
+		hasSideEffects: false,
+		supportsConnections: false,
+		integrationIds: [],
+		capabilities: [
+			{
+				id: 'pick-fields',
+				name: 'Pick Fields',
+				displayName: 'Pick Fields',
+				description: 'Select specific keys from an object.',
+				inputType: 'PickFieldsInput',
+				inputs: [
+					{ name: 'input', type: 'object', required: true },
+					{ name: 'keys', type: 'array', required: true }
+				],
+				output: { type: 'object', displayName: 'Transformed Object' },
+				hasSideEffects: false,
+				isIdempotent: true,
+				rateLimited: false,
+				trusted: false
+			}
+		]
+	},
+	{
+		id: 'tables',
+		name: 'Tables',
+		description: "Read and write rows in the workspace's tables.",
+		hasSideEffects: true,
+		supportsConnections: false,
+		integrationIds: [],
+		capabilities: [
+			{
+				id: 'query-rows',
+				name: 'Query Rows',
+				displayName: 'Query Rows',
+				description: 'Read the rows of a table that match a filter.',
+				inputType: 'TableQueryInput',
+				inputs: [
+					{ name: 'table', type: 'string', required: true },
+					{ name: 'where', type: 'object', required: false },
+					{ name: 'limit', type: 'integer', required: false }
+				],
+				output: { type: 'object', displayName: 'Rows' },
+				hasSideEffects: false,
+				isIdempotent: true,
+				rateLimited: false,
+				trusted: false
+			},
+			{
+				id: 'insert-row',
+				name: 'Insert Row',
+				displayName: 'Insert Row',
+				description: 'Add a row to a table.',
+				inputType: 'TableInsertInput',
+				inputs: [
+					{ name: 'table', type: 'string', required: true },
+					{ name: 'row', type: 'object', required: true }
+				],
+				output: { type: 'object', displayName: 'Inserted Row' },
+				hasSideEffects: true,
+				isIdempotent: false,
+				rateLimited: false,
+				trusted: false
+			},
+			{
+				id: 'update-row',
+				name: 'Update Row',
+				displayName: 'Update Row',
+				description: 'Update a row in a table.',
+				inputType: 'TableUpdateInput',
+				inputs: [
+					{ name: 'table', type: 'string', required: true },
+					{ name: 'id', type: 'string', required: true },
+					{ name: 'values', type: 'object', required: true }
+				],
+				output: { type: 'object', displayName: 'Updated Row' },
+				hasSideEffects: true,
+				isIdempotent: true,
+				rateLimited: false,
+				trusted: false
+			}
+		]
+	}
+];
+
 export function fold(text: string): string {
 	let out = '';
 	let previousLower = false;
@@ -50,12 +288,10 @@ function parseQuery(q: string | null | undefined): string | null {
 	return folded || null;
 }
 
-/** 0 exact name, 1 a name's prefix, 2 a word's prefix, 3 within a name, 4 the description. */
 export function rank(query: string, names: string[], description?: string | null): number | null {
 	const folded = names.map(fold);
 	if (folded.some((n) => n === query)) return 0;
 	if (folded.some((n) => n.startsWith(query))) return 1;
-	// A word's prefix: what follows any space in a name starts with the query.
 	const fromAWord = (n: string) =>
 		n.split(' ').some((_, i, words) => i > 0 && words.slice(i).join(' ').startsWith(query));
 	if (folded.some(fromAWord)) return 2;
@@ -229,7 +465,6 @@ export function searchCapabilities(
 	};
 }
 
-/** Each agent with only the capabilities asked for (full schemas); the rest as not found. */
 export function capabilitySchemas(
 	agents: AgentInfo[],
 	refs: CapabilityRef[]
