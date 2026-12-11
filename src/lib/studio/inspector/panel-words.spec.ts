@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FlowGraphView, FlowNode } from '../types';
 import {
+	connectionTypesWords,
 	createAutoApply,
 	durationParts,
 	durationToMs,
@@ -113,21 +114,25 @@ describe('panel-words: text without code quotes', () => {
 	});
 });
 
-describe('panel-words: outputs and next', () => {
-	it('names outputs from answer fields, response fields, or what later steps read', () => {
-		const ai = node({
-			id: 'ai',
-			kind: 'AiAgent',
-			detail: {
-				kind: 'aiAgent',
-				system: '"x"',
-				user: '"y"',
-				breakpoint: false,
-				outputSchema: { summary: { type: 'string' }, score: { type: 'number' } }
-			}
-		});
-		expect(stepOutputs(ai, graph([ai])).map((o) => o.name)).toEqual(['summary', 'score']);
+describe('panel-words: connection types', () => {
+	it('names the connections an action takes from its connection: tags, and nothing without', () => {
+		expect(connectionTypesWords(undefined)).toBeNull();
+		expect(connectionTypesWords(['ai', 'llm'])).toBeNull();
+		expect(connectionTypesWords(['llm', 'connection:anthropic_api_key'])).toBe(
+			'Takes a connection of type Anthropic api key.'
+		);
+		expect(
+			connectionTypesWords([
+				'connection:anthropic_api_key',
+				'connection:mistral_api_key',
+				'connection:openai_compatible'
+			])
+		).toBe('Takes a connection of type Anthropic api key, Mistral api key or Openai compatible.');
+	});
+});
 
+describe('panel-words: outputs and next', () => {
+	it('names outputs from response fields, or what later steps read', () => {
 		const wait = node({
 			id: 'wait',
 			kind: 'WaitForSignal',

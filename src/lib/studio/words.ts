@@ -8,7 +8,6 @@ export const KIND_WORDS: Record<FlowNodeKind, string> = {
 	Finish: 'Done',
 	Binding: 'Value',
 	Agent: 'App step',
-	AiAgent: 'AI step',
 	EmbedWorkflow: 'Run another workflow',
 	Delay: 'Wait for a while',
 	WaitForSignal: 'Wait for a signal',

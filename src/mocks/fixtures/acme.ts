@@ -1987,37 +1987,13 @@ function seedWorkflowPlans(db: Db) {
 					'step-ai-translate': {
 						id: 'step-ai-translate',
 						name: 'Translate to German',
-						stepType: 'AiAgent',
-						model: 'claude-sonnet-4-5',
-						instructions: 'Translate the article clearly for DACH readers.',
+						stepType: 'Agent',
 						message: { type: 'template', template: 'Translate {{__loop.item.title}}' },
-						tools: ['tool_glossary'],
-						memory: ['mem_style'],
-						mcpToolsets: ['mcp_deepl'],
 						outputSchema: {
 							title_de: { type: 'string', label: 'German title', required: true },
 							body_de: { type: 'string', label: 'German body', required: true }
 						},
 						next: 'finish-item'
-					},
-					tool_glossary: {
-						id: 'tool_glossary',
-						name: 'Look up glossary',
-						stepType: 'Table',
-						tableId: ordersTbl,
-						action: 'query'
-					},
-					mem_style: {
-						id: 'mem_style',
-						name: 'Brand style guide',
-						stepType: 'GetState'
-					},
-					mcp_deepl: {
-						id: 'mcp_deepl',
-						name: 'DeepL terminology',
-						stepType: 'Http',
-						connectionId: 'c_hubspot',
-						action: 'glossary'
 					},
 					'finish-item': {
 						id: 'finish-item',

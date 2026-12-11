@@ -1,7 +1,7 @@
 // The panel's own words and small mechanics (spec 15, "Selecting and the panel"): durations in
 // human units, fixed text shown without code quotes, the step's outputs with a run's values,
 // where the step goes next, and edits that apply as the person makes them.
-import { branchWords, stepName } from '../words';
+import { branchWords, sentenceCase, stepName } from '../words';
 import type { FlowGraphView, FlowNode, UiEdit } from '../types';
 
 // ---------------------------------------------------------------------------
@@ -163,9 +163,6 @@ export function stepOutputs(node: FlowNode, flowGraph: FlowGraphView | null): St
 	if (d.kind === 'start') {
 		return schemaKeys(flowGraph?.config.inputs).map((k) => ({ name: k, path: [k] }));
 	}
-	if (d.kind === 'aiAgent' && schemaKeys(d.outputSchema).length > 0) {
-		return schemaKeys(d.outputSchema).map((k) => ({ name: k, path: [k] }));
-	}
 	if (d.kind === 'waitForSignal' && schemaKeys(d.responseSchema).length > 0) {
 		return schemaKeys(d.responseSchema).map((k) => ({ name: k, path: [k] }));
 	}
@@ -250,6 +247,22 @@ export const DATA_TYPE_WORDS: Record<string, string> = {
 
 export function dataTypeWords(type: string | undefined): string {
 	return DATA_TYPE_WORDS[type ?? ''] ?? (type || 'Any');
+}
+
+/**
+ * The kinds of connection an action takes, from its `connection:<integration>` tags (the AI
+ * actions say so): "Takes a connection of type Anthropic api key or Mistral api key." Null when
+ * it names none.
+ */
+export function connectionTypesWords(tags: readonly string[] | undefined): string | null {
+	const types = (tags ?? [])
+		.filter((t) => t.startsWith('connection:'))
+		.map((t) => sentenceCase(t.slice('connection:'.length)))
+		.filter(Boolean);
+	if (types.length === 0) return null;
+	const list =
+		types.length === 1 ? types[0] : `${types.slice(0, -1).join(', ')} or ${types.at(-1)}`;
+	return `Takes a connection of type ${list}.`;
 }
 
 /** "3 tries · 5 seconds apart · up to 1 minute" — the If it fails summary. */

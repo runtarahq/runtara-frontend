@@ -1236,7 +1236,7 @@ export interface ApiResponseWorkflowInstanceDto {
      * absent when the runner keeps no capture, as for a durable embedded run.
      */
     guestOutput?: string | null;
-    /** Whether this execution has pending human input requests (AI Agent waiting for signal) */
+    /** Whether this execution has pending human input requests (a step waiting for a signal) */
     hasPendingInput?: boolean;
     id: string;
     inputs: InstanceInputs;
@@ -2607,7 +2607,7 @@ export interface ImmediateValue {
   /**
    * The literal value (string, number, boolean, object, or array).
    *
-   * In an Agent or AiAgent `inputMapping`, `{valueType: "reference", ...}`
+   * In an Agent `inputMapping`, `{valueType: "reference", ...}`
    * envelopes nested inside the value are resolved before the call: that
    * is how a condition held in an immediate (an Object Model query) reads
    * workflow data. Every other mapping passes the value on literally
@@ -3196,7 +3196,6 @@ export interface PendingInputPage {
 export interface PendingInputResponse {
   /** The queue a wait step's `action.key` names, when it gives one. */
   actionKey?: string | null;
-  aiAgentStepId?: string | null;
   /**
    * @format int64
    * @min 0
@@ -4476,7 +4475,7 @@ export interface WorkflowInstanceDto {
    * absent when the runner keeps no capture, as for a durable embedded run.
    */
   guestOutput?: string | null;
-  /** Whether this execution has pending human input requests (AI Agent waiting for signal) */
+  /** Whether this execution has pending human input requests (a step waiting for a signal) */
   hasPendingInput?: boolean;
   id: string;
   inputs: InstanceInputs;

@@ -28,11 +28,6 @@
 	/** In a run: false when the run did not reach this node (faded); null outside a run. */
 	const runReach = $derived(flowNode ? (actions?.getRunReach(flowNode.id) ?? null) : null);
 
-	const hasAiTools = $derived.by(() => {
-		if (!flowNode || flowNode.detail.kind !== 'aiAgent') return false;
-		return (flowNode.detail.tools?.length ?? 0) > 0 || (flowNode.detail.mcp?.length ?? 0) > 0;
-	});
-
 	const hasBreakpoint = $derived.by(() => {
 		if (!flowNode) return false;
 		const d = flowNode.detail;
@@ -110,25 +105,6 @@
 			<p class="truncate text-micro text-muted" data-testid="studio-node-settings">
 				{settingsText}
 			</p>
-		{/if}
-
-		{#if hasAiTools && flowNode.detail.kind === 'aiAgent'}
-			<div class="flex items-center gap-1 overflow-hidden">
-				{#each (flowNode.detail.tools ?? []).slice(0, 3) as tool (tool.name)}
-					<span
-						class="truncate rounded-full border border-hairline bg-row-2 px-1.5 py-0.5 text-2xs text-secondary"
-					>
-						{tool.name}
-					</span>
-				{/each}
-				{#each (flowNode.detail.mcp ?? []).slice(0, 2) as mcp (mcp.name)}
-					<span
-						class="truncate rounded-full border border-hairline bg-tint px-1.5 py-0.5 text-2xs text-secondary"
-					>
-						{mcp.name}
-					</span>
-				{/each}
-			</div>
 		{/if}
 
 		<Handle id="out" type="source" position={Position.Bottom} />

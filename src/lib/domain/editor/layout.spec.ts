@@ -149,7 +149,7 @@ describe('deterministic layout engine', () => {
 					loopBody: 'ai1',
 					next: 's-end'
 				},
-				ai1: { id: 'ai1', name: 'Translate', stepType: 'AiAgent' },
+				ai1: { id: 'ai1', name: 'Translate', stepType: 'Http' },
 				's-end': { id: 's-end', name: 'Post summary', stepType: 'Slack' },
 				orphan1: { id: 'orphan1', name: 'Detached step', stepType: 'Http' }
 			}

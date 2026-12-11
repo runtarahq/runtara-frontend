@@ -308,7 +308,7 @@ describe('mock engine Spec 14/15 editor foundations', () => {
 		expect(loopStep?.iterationStats?.total).toBe(5);
 	});
 
-	it('lays out every seeded acme plan with zero overlaps, fades wf_reorder run_8f2c41 untaken Done, and scopes wf_005 tool_glossary', () => {
+	it('lays out every seeded acme plan with zero overlaps, fades wf_reorder run_8f2c41 untaken Done, and scopes wf_005 step-ai-translate', () => {
 		const e = createEngine('acme');
 
 		// Every seeded acme plan has 0 bounding-box overlaps
@@ -343,10 +343,10 @@ describe('mock engine Spec 14/15 editor foundations', () => {
 		expect(noDone?.type === 'endPill' && noDone.data.faded).toBe(true);
 		expect(noDone?.type === 'endPill' && noDone.data.runStatus).toBeUndefined();
 
-		// wf_005 tool_glossary receives step-fetch-articles (guaranteed: true)
+		// wf_005 step-ai-translate receives step-fetch-articles (guaranteed: true)
 		const wf005 = e.db.workflows.find((w) => w.name === 'Translate articles for DACH')!;
 		const wf005Plan = e.db.plans![wf005.id].live!;
-		const toolScope = availableValuesAt(wf005Plan, 'tool_glossary');
+		const toolScope = availableValuesAt(wf005Plan, 'step-ai-translate');
 		expect(toolScope.entries.find((x) => x.stepId === 'step-fetch-articles')?.guaranteed).toBe(
 			true
 		);

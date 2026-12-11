@@ -14,7 +14,6 @@
 		| 'waitForSignal'
 		| 'waitForInstances'
 		| 'error'
-		| 'aiAgent'
 		| 'embedWorkflow'
 		| 'agentCap'
 		/** More of one app's actions (its list, with the same search). */
@@ -178,13 +177,6 @@
 			label: kindWords('Error'),
 			keywords: 'error fail stop abort',
 			kind: 'error'
-		},
-		{
-			id: 'other-ai',
-			group: 'Other',
-			label: kindWords('AiAgent'),
-			keywords: 'ai agent llm model gpt prompt',
-			kind: 'aiAgent'
 		}
 	];
 
@@ -555,8 +547,6 @@
 				return nextUniqueBindingName('state-val');
 			case 'waitForSignal':
 				return nextUniqueBindingName('sig');
-			case 'aiAgent':
-				return nextUniqueBindingName('ai-out');
 			case 'embedWorkflow':
 				return nextUniqueBindingName('child-res');
 			default:
@@ -650,12 +640,6 @@
 					ensureRequires: wfReq
 				};
 			}
-			case 'aiAgent':
-				return {
-					bindingName,
-					exprSource: `(wf/ai-agent {:model "gpt-4o-mini" :system "Assist" :user "Process"})`,
-					ensureRequires: wfReq
-				};
 			case 'error':
 				return {
 					exprSource: `(fail {:category :permanent :code "ERR" :message ${JSON.stringify(messageDraft.trim())}})`,

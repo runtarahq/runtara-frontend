@@ -218,7 +218,7 @@ describe('editor graph analyzer, scoping & mutations', () => {
 		expect(addedCase.steps.sw.cases).toHaveLength(1);
 	});
 
-	it('scopes availableValuesAt across Parallel join, onError/rejoin, and AiAgent tools/memory/MCP', () => {
+	it('scopes availableValuesAt across Parallel join, onError/rejoin, and a For each body', () => {
 		const parPlan: ExecutionPlan = {
 			entryPoint: 'par',
 			steps: {
@@ -332,7 +332,7 @@ describe('editor graph analyzer, scoping & mutations', () => {
 		expect(atRejoin.entries.find((e) => e.key === 'p0.user')?.guaranteed).toBe(true);
 		expect(atRejoin.entries.find((e) => e.key === 'p1.chargeId')?.guaranteed).toBe(false);
 
-		const aiPlan: ExecutionPlan = {
+		const loopPlan: ExecutionPlan = {
 			entryPoint: 'step-fetch-articles',
 			steps: {
 				'step-fetch-articles': {
@@ -346,33 +346,23 @@ describe('editor graph analyzer, scoping & mutations', () => {
 					id: 'step-for-each',
 					name: 'Each article',
 					stepType: 'Split',
-					loopBody: 'step-ai-translate',
+					loopBody: 'step-translate',
 					next: 'f_done'
 				},
-				'step-ai-translate': {
-					id: 'step-ai-translate',
+				'step-translate': {
+					id: 'step-translate',
 					name: 'Translate',
-					stepType: 'AiAgent',
-					tools: ['tool_glossary'],
-					memory: ['mem_style'],
-					mcpToolsets: ['mcp_deepl'],
+					stepType: 'Http',
 					next: 'f_item'
 				},
-				tool_glossary: { id: 'tool_glossary', name: 'Glossary', stepType: 'Table' },
-				mem_style: { id: 'mem_style', name: 'Style', stepType: 'Table' },
-				mcp_deepl: { id: 'mcp_deepl', name: 'DeepL', stepType: 'Http' },
 				f_item: { id: 'f_item', name: 'Item done', stepType: 'Finish' },
 				f_done: { id: 'f_done', name: 'Done', stepType: 'Finish' }
 			}
 		};
-		for (const sideId of ['tool_glossary', 'mem_style', 'mcp_deepl']) {
-			const scope = availableValuesAt(aiPlan, sideId);
-			expect(scope.entries.find((e) => e.key === 'step-fetch-articles.rows')?.guaranteed).toBe(
-				true
-			);
-			expect(scope.entries.some((e) => e.path === 'item')).toBe(true);
-			expect(scope.entries.some((e) => e.path === 'index')).toBe(true);
-		}
+		const scope = availableValuesAt(loopPlan, 'step-translate');
+		expect(scope.entries.find((e) => e.key === 'step-fetch-articles.rows')?.guaranteed).toBe(true);
+		expect(scope.entries.some((e) => e.path === 'item')).toBe(true);
+		expect(scope.entries.some((e) => e.path === 'index')).toBe(true);
 	});
 
 	it('handles Parallel.joinStepId insert/remove and shared Finish copy removal across all slot kinds', () => {

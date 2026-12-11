@@ -21,8 +21,6 @@
 		<path d="M5.5 8.2l1.7 1.7 3.3-3.5" />
 	{:else if kind === 'Binding'}
 		<path d="M4 4.5h3v7H4M12 4.5H9v7h3" />
-	{:else if kind === 'AiAgent'}
-		<path d="M8 2l1.4 3.6L13 7l-3.6 1.4L8 12l-1.4-3.6L3 7l3.6-1.4L8 2z" />
 	{:else if kind === 'EmbedWorkflow'}
 		<rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1" />
 		<rect x="9" y="9" width="4.5" height="4.5" rx="1" />

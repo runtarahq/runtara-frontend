@@ -9,7 +9,6 @@ import { duration } from '#lib/domain/format.js';
 import { humanise } from '#lib/domain/decisions.js';
 
 export type StepIconKey =
-	| 'ai'
 	| 'branch'
 	| 'switch'
 	| 'parallel'
@@ -27,7 +26,7 @@ export type StepIconKey =
 	| 'helper'
 	| 'step';
 
-export type StepCategory = 'control' | 'app' | 'ai' | 'wait' | 'data' | 'helper' | 'terminal';
+export type StepCategory = 'control' | 'app' | 'wait' | 'data' | 'helper' | 'terminal';
 
 export interface FailurePolicyDefaults {
 	canFail: boolean;
@@ -67,13 +66,6 @@ const APP_FAILURE: FailurePolicyDefaults = {
 	timeoutMs: 30_000
 };
 
-const AI_FAILURE: FailurePolicyDefaults = {
-	canFail: true,
-	maxRetries: 0,
-	retryDelayMs: 0,
-	timeoutMs: 60_000
-};
-
 const NO_RETRY_FAILURE: FailurePolicyDefaults = {
 	canFail: true,
 	maxRetries: 0,
@@ -95,7 +87,6 @@ export const DEFAULT_FAILURE_POLICY: Record<string, FailurePolicyDefaults> = {
 	Table: APP_FAILURE,
 	Query: APP_FAILURE,
 	Webhook: APP_FAILURE,
-	AiAgent: AI_FAILURE,
 	Split: NO_RETRY_FAILURE,
 	While: NO_RETRY_FAILURE,
 	Parallel: NO_RETRY_FAILURE,
@@ -115,30 +106,6 @@ export const DEFAULT_FAILURE_POLICY: Record<string, FailurePolicyDefaults> = {
 	Finish: NON_FAILING,
 	Error: NON_FAILING
 };
-
-export interface AiModelInfo {
-	id: string;
-	label: string;
-	provider: string;
-	shutdownDate: string | null;
-}
-
-export const AI_MODEL_CATALOG: AiModelInfo[] = [
-	{
-		id: 'claude-sonnet-4-5',
-		label: 'Claude Sonnet 4.5',
-		provider: 'Anthropic',
-		shutdownDate: null
-	},
-	{ id: 'claude-haiku-4-5', label: 'Claude Haiku 4.5', provider: 'Anthropic', shutdownDate: null },
-	{ id: 'gpt-4.1', label: 'GPT-4.1', provider: 'OpenAI', shutdownDate: null },
-	{
-		id: 'claude-3-5-sonnet-20241022',
-		label: 'Claude 3.5 Sonnet',
-		provider: 'Anthropic',
-		shutdownDate: '2026-10-22'
-	}
-];
 
 export interface ConnectionActionDef {
 	action: string;
@@ -235,16 +202,6 @@ export function getStepKindMeta(
 	}
 
 	switch (t) {
-		case 'AiAgent':
-			return {
-				stepType: t,
-				label: 'AI step',
-				icon: 'ai',
-				category: 'ai',
-				isHelper: false,
-				isTerminal: false,
-				defaultFailure
-			};
 		case 'Condition':
 		case 'Conditional':
 			return {
@@ -582,11 +539,6 @@ export function formatStepSummary(step: ExecutionStep, ctx: SummaryContext = {})
 			else parts.push(meta.label);
 			break;
 		}
-		case 'AiAgent': {
-			const model = AI_MODEL_CATALOG.find((m) => m.id === step.model);
-			parts.push(model ? model.label : (step.model ?? 'AI step'));
-			break;
-		}
 		case 'Split': {
 			const over = formatMappingValueWords(step.items, ctx.stepNames);
 			parts.push(over ? `each item of ${over}` : 'For each item');
@@ -752,15 +704,6 @@ const CORE_PALETTE_ITEMS: PaletteItem[] = [
 		subtitle: 'Pause before continuing',
 		icon: 'clock',
 		category: 'wait'
-	},
-	{
-		id: 'step:AiAgent',
-		kind: 'step',
-		stepType: 'AiAgent',
-		label: 'AI step',
-		subtitle: 'Run an AI model with tools',
-		icon: 'ai',
-		category: 'ai'
 	},
 	{
 		id: 'step:Http',

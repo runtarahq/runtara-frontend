@@ -25,7 +25,7 @@ function makePlan(): ExecutionPlan {
 			score_step: {
 				id: 'score_step',
 				name: 'Score job',
-				stepType: 'AiAgent',
+				stepType: 'Http',
 				outputSchema: {
 					fit_score: { type: 'number', label: 'Fit score' },
 					is_fit: { type: 'boolean', label: 'Is fit' },
@@ -55,8 +55,8 @@ function makeSteps(): RunStep[] {
 			stepId: 'score_step',
 			number: 1,
 			stepName: 'Score job',
-			stepType: 'AiAgent',
-			kindLabel: 'AI step',
+			stepType: 'Http',
+			kindLabel: 'App step',
 			named: true,
 			continuationOf: null,
 			status: 'completed',

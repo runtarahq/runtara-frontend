@@ -144,7 +144,6 @@ export const CARD_WIDTH = 280;
 const START_FINISH_SIZE = { width: CARD_WIDTH, height: 42 };
 const BINDING_CHIP_SIZE = { width: CARD_WIDTH, height: 36 };
 const STEP_CARD_SIZE = { width: CARD_WIDTH, height: 76 };
-const AI_AGENT_TOOLS_SIZE = { width: CARD_WIDTH, height: 96 };
 const BRANCH_HEADER_SIZE = { width: CARD_WIDTH, height: 54 };
 const MERGE_SIZE = { width: 14, height: 14 };
 const COLLAPSED_CONTAINER_SIZE = { width: 280, height: 72 };
@@ -201,14 +200,6 @@ function getLeafDimensions(node: FlowNode): { width: number; height: number } {
 			return BRANCH_HEADER_SIZE;
 		case 'Merge':
 			return MERGE_SIZE;
-		case 'AiAgent':
-			if (
-				node.detail.kind === 'aiAgent' &&
-				((node.detail.tools?.length ?? 0) > 0 || (node.detail.mcp?.length ?? 0) > 0)
-			) {
-				return AI_AGENT_TOOLS_SIZE;
-			}
-			return STEP_CARD_SIZE;
 		default:
 			return STEP_CARD_SIZE;
 	}

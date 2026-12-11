@@ -28,7 +28,7 @@ export function resetStudioCatalog(): void {
 	inflight.clear();
 }
 
-/** The `(agent, capability)` pairs a workflow's graph uses: its app steps and AI steps' tools. */
+/** The `(agent, capability)` pairs a workflow's graph uses: its app steps. */
 export function workflowCapabilities(graph: FlowGraphView | null | undefined): CapabilityRef[] {
 	const seen = new Set<string>();
 	const refs: CapabilityRef[] = [];
@@ -42,13 +42,6 @@ export function workflowCapabilities(graph: FlowGraphView | null | undefined): C
 	for (const node of graph?.nodes ?? []) {
 		const d = node.detail;
 		if (d.kind === 'agent') add(d.agentId, d.capabilityId);
-		else if (d.kind === 'aiAgent') {
-			for (const tool of d.tools ?? []) {
-				if (tool.toolType.toLowerCase() !== 'agent') continue;
-				const at = tool.target.indexOf('/');
-				if (at > 0) add(tool.target.slice(0, at), tool.target.slice(at + 1));
-			}
-		}
 	}
 	return refs;
 }

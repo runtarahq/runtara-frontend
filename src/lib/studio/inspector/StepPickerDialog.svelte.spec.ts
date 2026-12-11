@@ -184,8 +184,7 @@ describe('StepPickerDialog', () => {
 			'Read remembered values',
 			'Write to the log',
 			'Run another workflow',
-			'Stop with an error',
-			'AI step'
+			'Stop with an error'
 		]) {
 			expect(labels).toContain(words);
 		}
