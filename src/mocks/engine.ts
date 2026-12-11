@@ -2357,8 +2357,7 @@ export class Engine {
 			updated: now,
 			lispSource: req.lispSource ?? null,
 			layoutSidecar: req.layoutSidecar ? normalizeLayoutSidecar(req.layoutSidecar) : null,
-			memoryMb: req.memoryMb ?? 256,
-			trackEvents: req.trackEvents ?? true
+			memoryMb: req.memoryMb ?? 256
 		};
 		this.db.workflows.push(w);
 		this.changed();
@@ -2471,7 +2470,6 @@ export class Engine {
 			memoryMb: w.memoryMb ?? 256,
 			path: w.path ?? '/',
 			slug: null,
-			trackEvents: w.trackEvents ?? true,
 			notes: livePlan?.notes ?? [],
 			spaceId: w.spaceId,
 			version: w.version
@@ -2529,7 +2527,6 @@ export class Engine {
 			w.layoutSidecar = req.layoutSidecar ? normalizeLayoutSidecar(req.layoutSidecar) : null;
 		}
 		if (typeof req.memoryMb === 'number') w.memoryMb = req.memoryMb;
-		if (typeof req.trackEvents === 'boolean') w.trackEvents = req.trackEvents;
 	}
 
 	/** GET /workflows/{id}/source: a version's source and checksum (the latest by default). */
@@ -2992,7 +2989,6 @@ export class Engine {
 			isActive: n === live,
 			compiled: true,
 			compilationStatus: 'success',
-			trackEvents: false,
 			createdAt: n === w.version ? w.updated : w.created,
 			updatedAt: n === w.version ? w.updated : w.created
 		}));

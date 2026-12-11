@@ -55,7 +55,6 @@ export interface WorkflowRec {
 	updated: string;
 	lispSource?: string | null;
 	layoutSidecar?: LayoutSidecar | null;
-	trackEvents?: boolean;
 	memoryMb?: number;
 	path?: string;
 	/** The state its runs save (records, 16). */

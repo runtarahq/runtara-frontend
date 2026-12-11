@@ -276,9 +276,6 @@ export type BulkValidationMode = "stop" | "skip";
 /** Behavior on unique-key conflict for bulk-create. */
 export type BulkConflictMode = "error" | "skip" | "upsert";
 
-/** Kind of assignee targeted by a wait-for-signal action. */
-export type AssigneeKind = "person" | "team";
-
 export type AiToolStatus = "none" | "waiting" | "connected";
 
 export type AiTool =
@@ -323,30 +320,6 @@ export interface AcceptedInvitation {
   /** The space the invitation said they work in: where they start. */
   spaceId?: string | null;
   tenant: string;
-}
-
-/**
- * Assignee configuration on a wait-for-signal action.
- *
- * Accepts both dynamic runtime mappings (`{ kind: "person" | "team", id: MappingValue }`)
- * and static assignee objects (`{ kind: "person", personId, name? }` / `{ kind: "team", teamId, teamName? }`).
- */
-export type ActionAssigneeConfig = DynamicAssignee | StaticAssignee;
-
-/**
- * Optional warning banner configuration on a wait-for-signal action.
- *
- * Accepts either a runtime `MappingValue` (shown when it evaluates to non-empty
- * text) or a structured rule object (`{ fact, op, value?, text }`).
- */
-export type ActionWarningConfig = MappingValue | ActionWarningRule;
-
-/** Structured warning rule evaluated against action context facts. */
-export interface ActionWarningRule {
-  fact: string;
-  op: string;
-  text: string;
-  value?: any;
 }
 
 /** A page of one agent's capability summaries. */
@@ -1238,8 +1211,6 @@ export interface ApiResponseVecWorkflowVersionInfoDto {
      * @format int32
      */
     packageSize?: number | null;
-    /** Whether step-event tracking is enabled for this version */
-    trackEvents: boolean;
     updatedAt: string;
     versionId: string;
     /** @format int32 */
@@ -1328,8 +1299,6 @@ export interface ApiResponseWorkflowDto {
      */
     stateSchema?: any;
     tags?: string[];
-    /** Whether this version is compiled with step-event tracking instrumentation */
-    trackEvents?: boolean;
     updated: string;
     /** Default variable values (can be overridden at execution time) */
     variables?: any;
@@ -1737,8 +1706,6 @@ export interface CapabilityInfo {
    * Well-known tags: "memory:read", "memory:write".
    */
   tags?: string[];
-  /** Host-enforced execution mode; never a workflow-controlled permission. */
-  trusted?: boolean;
   /**
    * For a workflow-agent: the published workflow version it runs and
    * whether that version may park. A caller runs one that may park as a
@@ -1994,45 +1961,6 @@ export interface CompileWorkflowResponse {
   translatedPath: string;
   version: string;
   workflowId: string;
-}
-
-/** Inner value for CompositeValue - either an object or array of MappingValues. */
-export type CompositeInner =
-  | Partial<Record<string, MappingValue>>
-  | MappingValue[];
-
-/**
- * A composite value that builds structured objects or arrays from nested MappingValues.
- *
- * Two forms are supported:
- * - Object: `{ "valueType": "composite", "value": { "field": {...} } }`
- * - Array: `{ "valueType": "composite", "value": [{...}, {...}] }`
- *
- * Example object composite:
- * ```json
- * {
- *   "valueType": "composite",
- *   "value": {
- *     "name": {"valueType": "immediate", "value": "John"},
- *     "userId": {"valueType": "reference", "value": "data.user.id"}
- *   }
- * }
- * ```
- *
- * Example array composite:
- * ```json
- * {
- *   "valueType": "composite",
- *   "value": [
- *     {"valueType": "reference", "value": "data.firstItem"},
- *     {"valueType": "immediate", "value": "static-value"}
- *   ]
- * }
- * ```
- */
-export interface CompositeValue {
-  /** Either an object (HashMap) or array (Vec) of nested MappingValues. */
-  value: CompositeInner;
 }
 
 /**
@@ -2591,8 +2519,6 @@ export interface CreateWorkflowRequest {
   slug?: string | null;
   spaceId?: string | null;
   tags?: string[] | null;
-  /** Enable step-event tracking for this workflow version (default: true) */
-  trackEvents?: boolean | null;
 }
 
 export type DecisionAnswerDto =
@@ -2762,12 +2688,6 @@ export interface DryRunRequest {
    */
   mocks?: object;
   /**
-   * The seed of `wf/rand` and friends (default 0).
-   * @format int64
-   * @min 0
-   */
-  seed?: number | null;
-  /**
    * Workflow source given inline. The API fills it from the stored
    * version when `workflowId` is given.
    */
@@ -2807,12 +2727,6 @@ export interface DryRunResponse {
   /** @format double */
   execMs: number;
   output?: any;
-  /**
-   * The seed it used.
-   * @format int64
-   * @min 0
-   */
-  seed: number;
   /** `completed` or `failed`. */
   status: string;
   trace: DryRunTraceEntry[];
@@ -2836,28 +2750,6 @@ export interface DryRunTraceEntry {
   mocked: string;
   output?: any;
   outputCheck?: string[];
-}
-
-/** Dynamic assignee resolved from a mapping expression at runtime. */
-export interface DynamicAssignee {
-  /**
-   * A mapping value specifies how to obtain data for a field.
-   *
-   * Uses explicit `valueType` discriminator:
-   * - `reference`: Value is a path to data (e.g., "data.name", "steps.step1.outputs.result")
-   * - `immediate`: Value is a literal (string, number, boolean, object, array)
-   * - `composite`: Value is a structured object or array with nested MappingValues
-   * - `template`: Value is a minijinja template rendered against the execution
-   *   context (`data`, `variables`, `steps`, ...) into a string
-   *
-   * Example reference: `{ "valueType": "reference", "value": "data.user.name" }`
-   * Example immediate: `{ "valueType": "immediate", "value": "Hello World" }`
-   * Example composite: `{ "valueType": "composite", "value": { "name": {...}, "id": {...} } }`
-   * Example template: `{ "valueType": "template", "value": "Order {{ data.orderId }}" }`
-   */
-  id: MappingValue;
-  /** Kind of assignee targeted by a wait-for-signal action. */
-  kind: AssigneeKind;
 }
 
 /** Named option with optional effect description for an enum/boolean schema field. */
@@ -3003,19 +2895,6 @@ export interface FieldTypeInfo {
   typeRef?: string | null;
 }
 
-/**
- * Base64-encoded file data structure.
- * Used for file inputs/outputs in workflows and operators.
- */
-export interface FileData {
-  /** Base64-encoded file content */
-  content: string;
-  /** Original filename (optional) */
-  filename?: string | null;
-  /** MIME type, e.g., "text/csv", "application/pdf" (optional) */
-  mimeType?: string | null;
-}
-
 export interface FilterInstancesResponse {
   instances: Instance[];
   /** @format int64 */
@@ -3147,14 +3026,6 @@ export type GetSchemaResponse = (null | TableSummary) & {
   success: boolean;
   writtenBy?: WorkflowSummary[];
 };
-
-/** Response for get step events endpoint */
-export interface GetStepEventsResponse {
-  /** Step events data container */
-  data: StepEventsData;
-  message: string;
-  success: boolean;
-}
 
 export interface GettingStarted {
   dismissed: boolean;
@@ -3548,33 +3419,13 @@ export interface ListSchemasResponse {
   totalCount: number;
 }
 
-/**
- * A mapping value specifies how to obtain data for a field.
- *
- * Uses explicit `valueType` discriminator:
- * - `reference`: Value is a path to data (e.g., "data.name", "steps.step1.outputs.result")
- * - `immediate`: Value is a literal (string, number, boolean, object, array)
- * - `composite`: Value is a structured object or array with nested MappingValues
- * - `template`: Value is a minijinja template rendered against the execution
- *   context (`data`, `variables`, `steps`, ...) into a string
- *
- * Example reference: `{ "valueType": "reference", "value": "data.user.name" }`
- * Example immediate: `{ "valueType": "immediate", "value": "Hello World" }`
- * Example composite: `{ "valueType": "composite", "value": { "name": {...}, "id": {...} } }`
- * Example template: `{ "valueType": "template", "value": "Order {{ data.orderId }}" }`
- */
+/** Reference to data at a path (e.g., "data.user.name", "variables.count") */
 export type MappingValue =
   | (ReferenceValue & {
       valueType: "reference";
     })
   | (ImmediateValue & {
       valueType: "immediate";
-    })
-  | (CompositeValue & {
-      valueType: "composite";
-    })
-  | (TemplateValue & {
-      valueType: "template";
     });
 
 export interface Member {
@@ -3728,26 +3579,6 @@ export interface Note {
    * @format double
    */
   y: number;
-}
-
-/** Sizing and placement metadata for a note, managed by the workflow editor UI. */
-export interface NoteMetadata {
-  /**
-   * Step the note is attached to. When set, the note's `position` is an
-   * offset from that step's laid-out position, so the note follows the step
-   * as the editor re-lays out the graph. Unset means `position` is absolute.
-   */
-  anchorStepId?: string | null;
-  /**
-   * Note height in pixels.
-   * @format double
-   */
-  height?: number | null;
-  /**
-   * Note width in pixels.
-   * @format double
-   */
-  width?: number | null;
 }
 
 /** A platform app as a tenant's connection form shows it. No secrets. */
@@ -4105,25 +3936,11 @@ export interface PeriodStatsDto {
   totalRequests: number;
 }
 
-/** Static person assignee on a wait-for-signal action. */
-export interface PersonAssignee {
-  name?: string | null;
-  personId: string;
-}
-
 /** Plain JSON error body for `/api/runtime/people*` routes. */
 export interface PlainErrorResponse {
   code: string;
   error: string;
   message: string;
-}
-
-/** Position coordinates for UI elements. */
-export interface Position {
-  /** @format double */
-  x: number;
-  /** @format double */
-  y: number;
 }
 
 /**
@@ -4475,7 +4292,10 @@ export interface ReplEvalRequest {
    * @min 0
    */
   timeoutSecs?: number | null;
-  /** When true, captures `debug_start` / `debug_end` step events from compiled WASM. */
+  /**
+   * When true, returns the step events the eval reported
+   * (`step_debug_start` / `step_debug_end`) as `trace`.
+   */
   trace?: boolean;
   /** Current `:variables` map (JSON values). */
   variables?: Partial<Record<string, any>>;
@@ -4497,7 +4317,7 @@ export interface ReplEvalResponse {
   value?: any;
 }
 
-/** A captured step-level trace event emitted by the compiled WASM guest (`track_events: true`). */
+/** A step-level trace event the compiled WASM guest reported (returned when `trace` is set). */
 export interface ReplTraceEvent {
   kind: string;
   payload: any;
@@ -5002,58 +4822,9 @@ export interface StateSortDto {
   field: string;
 }
 
-/** Static person or team assignee shape (`{ kind: "person", personId, name? }` or `{ kind: "team", teamId, teamName? }`). */
-export type StaticAssignee =
-  | (PersonAssignee & {
-      kind: "person";
-    })
-  | (TeamAssignee & {
-      kind: "team";
-    });
-
 export interface StatusLabel {
   text: string;
   tone: Tone;
-}
-
-/** Individual step execution event */
-export interface StepEvent {
-  /**
-   * Execution duration in milliseconds
-   * @format int64
-   */
-  durationMs?: number | null;
-  /** Error message (only present if status is "failed") */
-  error?: string | null;
-  /** Step inputs (JSON string, truncated at 100KB) */
-  inputs: string;
-  /** Step outputs (JSON string, truncated at 100KB) */
-  outputs: string;
-  /**
-   * Execution sequence number (0-indexed)
-   * @format int64
-   */
-  sequence: number;
-  /** Step status: "running", "completed", "failed" */
-  status: string;
-  /** Step identifier from workflow definition */
-  stepId: string;
-  /** Step type (Agent, Conditional, Split, etc.) */
-  stepType: string;
-  /**
-   * Start time (Unix milliseconds)
-   * @format int64
-   */
-  timestampMs: number;
-}
-
-/** Execution event for step subinstances */
-export interface StepEventDto {
-  eventData: any;
-  /** @format int64 */
-  eventId: number;
-  eventType: string;
-  timestamp: string;
 }
 
 /** Individual step event in the response */
@@ -5076,15 +4847,6 @@ export interface StepEventResponse {
   payload?: any;
   /** Event subtype (e.g., "step_debug_start", "step_debug_end") */
   subtype?: string | null;
-}
-
-/** Step events data container */
-export interface StepEventsData {
-  /** @min 0 */
-  count: number;
-  events: StepEvent[];
-  instanceId: string;
-  workflowId: string;
 }
 
 /** Response wrapper for step events with total count */
@@ -5117,17 +4879,6 @@ export interface StepEventsResponseData {
    */
   totalCount: number;
   workflowId: string;
-}
-
-/** Response for step subinstances query */
-export interface StepSubinstancesResponse {
-  /** @min 0 */
-  count: number;
-  instanceId: string;
-  stepId: string;
-  subinstances: StepEventDto[];
-  success: boolean;
-  timestamp: string;
 }
 
 /** Response wrapper for step summaries (used for OpenAPI documentation) */
@@ -5301,31 +5052,6 @@ export interface TableSummary {
   /** @format int64 */
   usedBy: number;
   writtenByFailing: boolean;
-}
-
-/** Static team assignee on a wait-for-signal action. */
-export interface TeamAssignee {
-  teamId: string;
-  teamName?: string | null;
-}
-
-/**
- * A template value rendered with minijinja using the full execution context.
- *
- * Templates support full minijinja syntax: variable interpolation, filters, conditionals, loops.
- *
- * Available context variables (same as reference resolution):
- * - `data.*` — workflow input data
- * - `variables.*` — workflow variables
- * - `steps.<id>.outputs.*` — previous step outputs
- * - `workflow.inputs.*` — original workflow inputs
- *
- * Example: `{ "valueType": "template", "value": "Hello {{ data.user.name }}, order {{ steps.fetch.outputs.id }}" }`
- * With filter: `{ "valueType": "template", "value": "{{ data.name | upper }}" }`
- */
-export interface TemplateValue {
-  /** Minijinja template string */
-  value: string;
 }
 
 /**
@@ -5512,11 +5238,6 @@ export interface UpdateSpaceRequest {
   parentId?: string | null;
 }
 
-export interface UpdateTrackEventsRequest {
-  /** Enable or disable step-event tracking for this workflow version */
-  trackEvents: boolean;
-}
-
 /**
  * Request to change where a workflow sits: its space, and its tags (spaces of the other
  * dimensions). An absent field is left as it is; `tags` replaces the whole set.
@@ -5553,8 +5274,6 @@ export interface UpdateWorkflowRequest {
   memoryMb?: number | null;
   /** Deprecated: a memory preset (S 8, M 64, L 128, XL 256 MiB). Use `memoryMb`. */
   memoryTier?: null | MemoryTier;
-  /** Enable step-event tracking for this workflow version (optional, keeps existing if not provided) */
-  trackEvents?: boolean | null;
 }
 
 export interface UpdateWorkflowSlugRequest {
@@ -5672,24 +5391,6 @@ export interface VisibleWhen {
   notEquals?: any;
 }
 
-export interface WaitForSignalActionConfig {
-  /** Optional assignee (person or team; absent means anyone can answer). */
-  assignee?: null | ActionAssigneeConfig;
-  /** Optional non-authoritative display/query context. */
-  context?: Partial<Record<string, MappingValue>>;
-  /**
-   * Platform-level correlation fields carried with the open action,
-   * e.g. {"case_id": {"valueType": "reference", "value": "data.case_id"}}.
-   */
-  correlation?: Partial<Record<string, MappingValue>>;
-  /** Stable action key for filtering open actions, e.g. case_review_decision. */
-  key?: string | null;
-  /** Optional timeout behavior (`fail` | `remind`); defaults to `fail` when omitted. */
-  onTimeout?: null | ActionTimeoutBehavior;
-  /** Optional warning configuration (either a `MappingValue` or a structured rule). */
-  warning?: null | ActionWarningConfig;
-}
-
 /** Public acknowledgement deliberately omits the top-level accepted response payload. */
 export interface WorkflowActionReceipt {
   /** @format date-time */
@@ -5755,8 +5456,6 @@ export interface WorkflowDto {
    */
   stateSchema?: any;
   tags?: string[];
-  /** Whether this version is compiled with step-event tracking instrumentation */
-  trackEvents?: boolean;
   updated: string;
   /** Default variable values (can be overridden at execution time) */
   variables?: any;
@@ -6273,8 +5972,6 @@ export interface WorkflowVersionInfoDto {
    * @format int32
    */
   packageSize?: number | null;
-  /** Whether step-event tracking is enabled for this version */
-  trackEvents: boolean;
   updatedAt: string;
   versionId: string;
   /** @format int32 */
@@ -6962,7 +6659,7 @@ export class Api<
       }),
 
     /**
-     * @description This endpoint allows testing agents in isolation. Pass `?engine=components` to force the embedded wasmtime path or `?engine=legacy` to force the dispatcher image; the default `auto` routes to components when a WASM component is loaded for the agent.
+     * @description This endpoint allows testing agents in isolation. Pass `?engine=components` (or the default `auto`) runs through the component host; routes to components when a WASM component is loaded for the agent.
      *
      * @tags agents-controller
      * @name TestAgentHandler
@@ -9616,25 +9313,6 @@ export class Api<
       }),
 
     /**
-     * @description Note: This endpoint is currently not implemented as execution event data is stored in runtara-environment and requires querying the environment.
-     *
-     * @tags workflow-controller
-     * @name GetStepSubinstancesHandler
-     * @summary Get step subinstances (execution events) for a specific step
-     * @request GET:/api/runtime/workflows/instances/{instance_id}/steps/{step_id}/subinstances
-     */
-    getStepSubinstancesHandler: (
-      instanceId: string,
-      stepId: string,
-      params: RequestParams = {},
-    ) =>
-      this.request<any, ErrorResponse>({
-        path: `/api/runtime/workflows/instances/${instanceId}/steps/${stepId}/subinstances`,
-        method: "GET",
-        ...params,
-      }),
-
-    /**
      * @description `data.outcome` is `applied` when the run ended at once (a parked or queued run), `requested` when a running run stops cooperatively (forced after 5 s), and `already_terminal` when it had already finished.
      *
      * @tags workflow-controller
@@ -9866,27 +9544,6 @@ export class Api<
      * No description
      *
      * @tags workflow-controller
-     * @name ScheduleWorkflowHandler
-     * @summary Schedule a workflow execution (placeholder - not implemented)
-     * @request POST:/api/runtime/workflows/{id}/schedule
-     */
-    scheduleWorkflowHandler: (
-      id: string,
-      data: any,
-      params: RequestParams = {},
-    ) =>
-      this.request<any, any>({
-        path: `/api/runtime/workflows/${id}/schedule`,
-        method: "POST",
-        body: data,
-        type: "application/json",
-        ...params,
-      }),
-
-    /**
-     * No description
-     *
-     * @tags workflow-controller
      * @name UpdateWorkflowSlugHandler
      * @summary Update a workflow's slug — the stable capability id a workflow-as-agent exports. Identity-level write (never rides the graph-JSON path); always allowed — a parent that composed `agent-<oldslug>` keeps that pin until it recompiles.
      * @request PUT:/api/runtime/workflows/{id}/slug
@@ -10074,29 +9731,6 @@ export class Api<
     /**
      * No description
      *
-     * @tags workflow-controller
-     * @name ToggleTrackEventsHandler
-     * @summary Toggle step-event tracking for a specific workflow version
-     * @request PUT:/api/runtime/workflows/{id}/versions/{version}/track-events
-     */
-    toggleTrackEventsHandler: (
-      id: string,
-      version: number,
-      data: UpdateTrackEventsRequest,
-      params: RequestParams = {},
-    ) =>
-      this.request<ApiResponseWorkflowDto, any>({
-        path: `/api/runtime/workflows/${id}/versions/${version}/track-events`,
-        method: "PUT",
-        body: data,
-        type: "application/json",
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * No description
-     *
      * @tags actions
      * @name ListWorkflowOpenActions
      * @request GET:/api/runtime/workflows/{workflowId}/actions
@@ -10184,7 +9818,7 @@ export class Api<
       }),
 
     /**
-     * @description GET /api/runtime/workflows/{workflow_id}/instances/{instance_id}/step-events Retrieves debug step events from runtara-environment. The workflow must be compiled with track_events enabled for events to be recorded.
+     * @description GET /api/runtime/workflows/{workflow_id}/instances/{instance_id}/step-events Retrieves debug step events from runtara-environment. Every run reports its steps.
      *
      * @tags workflow-controller
      * @name GetStepEvents
