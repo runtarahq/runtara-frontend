@@ -5,7 +5,6 @@ import type { LimitRefusal } from '#lib/api/types.js';
 /** What a count limit counts. */
 const COUNTS: Record<string, string> = {
 	maxWorkflows: 'workflows',
-	maxObjectSchemas: 'tables',
 	maxApiKeys: 'API keys'
 };
 
@@ -44,12 +43,6 @@ export function limitNotice(r: Pick<LimitRefusal, 'limit' | 'maximum' | 'retryAf
 		return {
 			title: 'Too many runs at once',
 			text: `This workspace may run at most ${max} workflows at the same time.${tryAgain(r.retryAfterSeconds)}`
-		};
-	}
-	if (r.limit === 'objectModelBulkRequestLimit') {
-		return {
-			title: 'Too many records at once',
-			text: `One request may change at most ${max} records.`
 		};
 	}
 	return {
