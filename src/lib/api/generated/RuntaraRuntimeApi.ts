@@ -253,11 +253,7 @@ export type ConditionOperator =
   | "LENGTH"
   | "IS_DEFINED"
   | "IS_EMPTY"
-  | "IS_NOT_EMPTY"
-  | "SIMILARITY_GTE"
-  | "MATCH"
-  | "COSINE_DISTANCE_LTE"
-  | "L2_DISTANCE_LTE";
+  | "IS_NOT_EMPTY";
 
 export type AiToolStatus = "none" | "waiting" | "connected";
 
@@ -444,17 +440,6 @@ export interface ApiResponseAnswerManyResultDto {
     alreadyAnswered: DecisionDto[];
     answered: DecisionDto[];
     invalid: BatchInvalidItemDto[];
-  };
-  message: string;
-  success: boolean;
-}
-
-/** Generic API response wrapper */
-export interface ApiResponseApplyGroupingResponse {
-  data: {
-    /** @min 0 */
-    moved: number;
-    spaces: Space[];
   };
   message: string;
   success: boolean;
@@ -661,19 +646,6 @@ export interface ApiResponseOperationRequestPage {
 }
 
 /** Generic API response wrapper */
-export interface ApiResponseOptionGroupingSuggestion {
-  data: null | {
-    /** @min 0 */
-    directCount: number;
-    groups: GroupingGroup[];
-    kind: string;
-    spaceId: string;
-  };
-  message: string;
-  success: boolean;
-}
-
-/** Generic API response wrapper */
 export interface ApiResponseOrganisationSuggestion {
   data: {
     dimensions: SuggestedDimension[];
@@ -871,7 +843,6 @@ export interface ApiResponseSpaceOverview {
     connections: ConnectionSummary[];
     rollup: Rollup;
     scope: Scope;
-    tables: TableSummary[];
     workflows: WorkflowSummary[];
   };
   message: string;
@@ -893,8 +864,6 @@ export interface ApiResponseSpaceRemoval {
     members: number;
     movedTo: string;
     spaceId: string;
-    /** @format int64 */
-    tables: number;
     tagMovedTo?: string | null;
     /** @format int64 */
     triggers: number;
@@ -1352,13 +1321,11 @@ export interface ApiResponseWorkflowOverviewData {
     attention: AttentionItem[];
     connections: ConnectionSummary[];
     handsWorkTo?: null | WorkflowSummary;
-    reads: TableSummary[];
     startedFrom: WorkflowSummary[];
     steps: WorkflowStepSummary[];
     /** @format int32 */
     version: number;
     workflow: WorkflowSummary;
-    writes: TableSummary[];
   };
   message: string;
   success: boolean;
@@ -1388,21 +1355,6 @@ export interface ApiResponseWorkspace {
   };
   message: string;
   success: boolean;
-}
-
-export interface ApplyGroupingGroupRequest {
-  name: string;
-  tableIds?: string[];
-}
-
-export interface ApplyGroupingRequest {
-  groups?: ApplyGroupingGroupRequest[];
-}
-
-export interface ApplyGroupingResponse {
-  /** @min 0 */
-  moved: number;
-  spaces: Space[];
 }
 
 export type AttentionItem =
@@ -2668,26 +2620,6 @@ export interface GroupRow {
   value?: null | Space;
 }
 
-export interface GroupingGroup {
-  /** @min 0 */
-  count: number;
-  name: string;
-  tables: GroupingTableRef[];
-}
-
-export interface GroupingSuggestion {
-  /** @min 0 */
-  directCount: number;
-  groups: GroupingGroup[];
-  kind: string;
-  spaceId: string;
-}
-
-export interface GroupingTableRef {
-  id: string;
-  name: string;
-}
-
 export interface GroupsResponse {
   dimension: Dimension;
   rows: GroupRow[];
@@ -3916,8 +3848,6 @@ export interface Rollup {
   spaces: number;
   status: StatusLabel;
   /** @format int64 */
-  tables: number;
-  /** @format int64 */
   waiting: number;
   /** @format int64 */
   workflows: number;
@@ -4225,7 +4155,6 @@ export interface SpaceOverview {
   connections: ConnectionSummary[];
   rollup: Rollup;
   scope: Scope;
-  tables: TableSummary[];
   workflows: WorkflowSummary[];
 }
 
@@ -4248,8 +4177,6 @@ export interface SpaceRemoval {
   members: number;
   movedTo: string;
   spaceId: string;
-  /** @format int64 */
-  tables: number;
   tagMovedTo?: string | null;
   /** @format int64 */
   triggers: number;
@@ -4500,30 +4427,6 @@ export interface SystemAnalyticsResponse {
   data: SystemAnalyticsData;
   message: string;
   success: boolean;
-}
-
-export interface TableOverviewData {
-  readBy: WorkflowSummary[];
-  table: TableSummary;
-  writtenBy: WorkflowSummary[];
-}
-
-export interface TableSummary {
-  id: string;
-  lastWrittenAt?: string | null;
-  name: string;
-  owner?: null | OwnerRef;
-  /** @format int64 */
-  rows: number;
-  shares: string[];
-  size: string;
-  spaceId: string;
-  spacePath: string;
-  tags: string[];
-  unused: boolean;
-  /** @format int64 */
-  usedBy: number;
-  writtenByFailing: boolean;
 }
 
 /**
@@ -5151,13 +5054,11 @@ export interface WorkflowOverviewData {
   attention: AttentionItem[];
   connections: ConnectionSummary[];
   handsWorkTo?: null | WorkflowSummary;
-  reads: TableSummary[];
   startedFrom: WorkflowSummary[];
   steps: WorkflowStepSummary[];
   /** @format int32 */
   version: number;
   workflow: WorkflowSummary;
-  writes: TableSummary[];
 }
 
 /** The published workflow version a workflow-agent capability runs. */
@@ -7591,62 +7492,6 @@ export class Api<
         secure: true,
         type: "application/json",
         format: "json",
-        ...params,
-      }),
-
-    /**
-     * No description
-     *
-     * @tags spaces-controller
-     * @name GetGroupingSuggestion
-     * @request GET:/api/runtime/spaces/{spaceId}/grouping-suggestion
-     * @secure
-     */
-    getGroupingSuggestion: (spaceId: string, params: RequestParams = {}) =>
-      this.request<ApiResponseOptionGroupingSuggestion, ErrorResponse>({
-        path: `/api/runtime/spaces/${spaceId}/grouping-suggestion`,
-        method: "GET",
-        secure: true,
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * No description
-     *
-     * @tags spaces-controller
-     * @name ApplyGrouping
-     * @request POST:/api/runtime/spaces/{spaceId}/grouping:apply
-     * @secure
-     */
-    applyGrouping: (
-      spaceId: string,
-      data: ApplyGroupingRequest,
-      params: RequestParams = {},
-    ) =>
-      this.request<ApiResponseApplyGroupingResponse, ErrorResponse>({
-        path: `/api/runtime/spaces/${spaceId}/grouping:apply`,
-        method: "POST",
-        body: data,
-        secure: true,
-        type: "application/json",
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * No description
-     *
-     * @tags spaces-controller
-     * @name DismissGrouping
-     * @request POST:/api/runtime/spaces/{spaceId}/grouping:dismiss
-     * @secure
-     */
-    dismissGrouping: (spaceId: string, params: RequestParams = {}) =>
-      this.request<void, ErrorResponse>({
-        path: `/api/runtime/spaces/${spaceId}/grouping:dismiss`,
-        method: "POST",
-        secure: true,
         ...params,
       }),
 
