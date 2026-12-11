@@ -509,7 +509,6 @@ export interface CreateWorkflowRequest {
 	spaceId?: Id;
 	tags?: Id[];
 	memoryMb?: number | null;
-	trackEvents?: boolean | null;
 	slug?: string | null;
 	path?: string | null;
 	lispSource?: string | null;
@@ -1293,7 +1292,6 @@ export interface WorkflowDetail {
 	memoryMb?: number;
 	path?: string;
 	slug?: string | null;
-	trackEvents?: boolean;
 	notes?: WorkflowNote[];
 	spaceId?: Id;
 	version?: number;
@@ -1305,7 +1303,6 @@ export interface UpdateWorkflowPayload {
 	durable?: boolean | null;
 	memoryMb?: number | null;
 	memoryTier?: string | null;
-	trackEvents?: boolean | null;
 }
 
 /** The version and checksum a source edit was based on (13; PUT /workflows/{id}/source). */
