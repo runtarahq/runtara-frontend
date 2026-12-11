@@ -1969,22 +1969,6 @@ export interface ConnectionTypeResponse {
   success: boolean;
 }
 
-/** CPU information for the runtime system */
-export interface CpuInfo {
-  /** CPU architecture (e.g., "x86_64", "aarch64") */
-  architecture: string;
-  /**
-   * Number of logical CPU cores (including hyperthreading)
-   * @min 0
-   */
-  logicalCores: number;
-  /**
-   * Number of physical CPU cores
-   * @min 0
-   */
-  physicalCores: number;
-}
-
 export interface CreateApiKeyRequest {
   /** Optional expiration time */
   expires_at?: string | null;
@@ -2263,22 +2247,6 @@ export interface Dimension {
   noun: string;
   /** @format int32 */
   position: number;
-}
-
-/** Disk space information for the data directory */
-export interface DiskInfo {
-  /**
-   * Available disk space in bytes
-   * @format int64
-   * @min 0
-   */
-  availableBytes: number;
-  /**
-   * Total disk space in bytes
-   * @format int64
-   * @min 0
-   */
-  totalBytes: number;
 }
 
 /** Which workflow a dry run is of: a stored version, or source given inline. */
@@ -2591,13 +2559,6 @@ export interface FormSection {
   label: string;
   /** @format int32 */
   order?: number;
-}
-
-/** Response for single connection rate limit status */
-export interface GetRateLimitStatusResponse {
-  /** Complete rate limit status for a connection */
-  data: RateLimitStatusDto;
-  success: boolean;
 }
 
 export interface GettingStarted {
@@ -2917,14 +2878,6 @@ export interface ListConnectionsResponse {
   success: boolean;
 }
 
-/** Response for listing all connections' rate limit status */
-export interface ListRateLimitsResponse {
-  /** @min 0 */
-  count: number;
-  data: RateLimitStatusDto[];
-  success: boolean;
-}
-
 /** Reference to data at a path (e.g., "data.user.name", "variables.count") */
 export type MappingValue =
   | (ReferenceValue & {
@@ -2941,112 +2894,6 @@ export interface Member {
   name?: string | null;
   role: MemberRole;
   you: boolean;
-}
-
-/** Memory information for the runtime system */
-export interface MemoryInfo {
-  /**
-   * Currently available memory in bytes
-   * @format int64
-   * @min 0
-   */
-  availableBytes: number;
-  /**
-   * Memory available for workflows (80% of available, 20% reserved for runtime)
-   * @format int64
-   * @min 0
-   */
-  availableForWorkflowsBytes: number;
-  /**
-   * Total system memory in bytes
-   * @format int64
-   * @min 0
-   */
-  totalBytes: number;
-}
-
-/**
- * A single time bucket of aggregated metrics.
- *
- * This type *is* the wire contract for `GET /api/runtime/metrics/tenant`: the
- * handler serialises these buckets directly, so it carries `ToSchema` and is
- * registered in the OpenAPI components. A separate hand-written DTO used to
- * declare that shape and had drifted badly from it - different field names, a
- * different case convention, and three fields missing - which is why the
- * frontend carried fallbacks for a shape the server never sent.
- */
-export interface MetricsBucket {
-  /**
-   * Average execution duration in seconds.
-   * @format double
-   */
-  avg_duration_seconds?: number | null;
-  /**
-   * Average peak memory usage in bytes.
-   * @format int64
-   */
-  avg_memory_bytes?: number | null;
-  /**
-   * Start time of this bucket (UTC).
-   * @format date-time
-   */
-  bucket_time: string;
-  /**
-   * Number of cancellations.
-   * @format int64
-   */
-  cancelled_count: number;
-  /**
-   * Number of failures.
-   * @format int64
-   */
-  failure_count: number;
-  /**
-   * Total number of invocations in this bucket.
-   * @format int64
-   */
-  invocation_count: number;
-  /**
-   * Maximum execution duration in seconds.
-   * @format double
-   */
-  max_duration_seconds?: number | null;
-  /**
-   * Maximum peak memory usage in bytes.
-   * @format int64
-   */
-  max_memory_bytes?: number | null;
-  /**
-   * Minimum execution duration in seconds.
-   * @format double
-   */
-  min_duration_seconds?: number | null;
-  /**
-   * Number of successful completions.
-   * @format int64
-   */
-  success_count: number;
-  /**
-   * Success rate as percentage (0-100).
-   * @format double
-   */
-  success_rate_percent?: number | null;
-}
-
-export interface MetricsQuery {
-  /** @format date-time */
-  endTime?: string | null;
-  granularity?: string | null;
-  /** @format date-time */
-  startTime?: string | null;
-  /** @format int32 */
-  version?: number | null;
-}
-
-export interface MetricsResponse {
-  data: any;
-  message: string;
-  success: boolean;
 }
 
 /** Request to move a workflow to a different folder */
@@ -3512,161 +3359,6 @@ export interface RateLimitConfigDto {
   requestsPerSecond: number;
   /** Whether to automatically retry when rate limited */
   retryOnLimit: boolean;
-}
-
-/** A single rate limit event in the timeline */
-export interface RateLimitEventDto {
-  /** Connection ID */
-  connectionId: string;
-  /**
-   * When the event occurred
-   * @format date-time
-   */
-  createdAt: string;
-  /** Type of event */
-  eventType: string;
-  /**
-   * Event ID
-   * @format int64
-   */
-  id: number;
-  /** Additional event metadata */
-  metadata?: any;
-}
-
-/** Response for rate limit history endpoint */
-export interface RateLimitHistoryResponse {
-  data: RateLimitEventDto[];
-  /** @format int64 */
-  limit: number;
-  /** @format int64 */
-  offset: number;
-  success: boolean;
-  /** @format int64 */
-  totalCount: number;
-}
-
-/** Computed rate limit metrics */
-export interface RateLimitMetricsDto {
-  /**
-   * Current capacity as percentage (tokens / burst_size * 100)
-   * @format double
-   */
-  capacityPercent?: number | null;
-  /** Whether the connection is currently rate limited (tokens < 1) */
-  isRateLimited: boolean;
-  /**
-   * Milliseconds until next token is available (if rate limited)
-   * @format int64
-   * @min 0
-   */
-  retryAfterMs?: number | null;
-  /**
-   * Current utilization as percentage (100 - capacity_percent)
-   * @format double
-   */
-  utilizationPercent?: number | null;
-}
-
-/** Real-time rate limit state from Redis */
-export interface RateLimitStateDto {
-  /** Whether Redis state is available */
-  available: boolean;
-  /**
-   * Number of calls made in the current window (since last refill)
-   * @format int32
-   * @min 0
-   */
-  callsInWindow?: number | null;
-  /**
-   * Current token count in the bucket
-   * @format double
-   */
-  currentTokens?: number | null;
-  /**
-   * Last refill timestamp in milliseconds
-   * @format int64
-   */
-  lastRefillMs?: number | null;
-  /**
-   * Learned rate limit from API response headers
-   * @format int32
-   * @min 0
-   */
-  learnedLimit?: number | null;
-  /**
-   * Total lifetime calls made through this connection
-   * @format int64
-   * @min 0
-   */
-  totalCalls?: number | null;
-  /**
-   * Timestamp when the current window started (milliseconds)
-   * @format int64
-   */
-  windowStartMs?: number | null;
-}
-
-/** Complete rate limit status for a connection */
-export interface RateLimitStatusDto {
-  /** Rate limit configuration (from PostgreSQL) */
-  config?: null | RateLimitConfigDto;
-  /** Connection ID */
-  connectionId: string;
-  /** Connection title */
-  connectionTitle: string;
-  /** Integration ID (connection type) */
-  integrationId?: string | null;
-  /** Computed metrics */
-  metrics: RateLimitMetricsDto;
-  /** Aggregated stats for the requested time period */
-  periodStats?: null | PeriodStatsDto;
-  /** Real-time state (from Redis) */
-  state: RateLimitStateDto;
-}
-
-/** A single time bucket in the timeline */
-export interface RateLimitTimelineBucket {
-  /**
-   * Start of the time bucket
-   * @format date-time
-   */
-  bucket: string;
-  /**
-   * Number of rate_limited events in this bucket
-   * @format int64
-   */
-  rateLimitedCount: number;
-  /**
-   * Number of request events in this bucket
-   * @format int64
-   */
-  requestCount: number;
-  /**
-   * Number of retry events in this bucket
-   * @format int64
-   */
-  retryCount: number;
-}
-
-/** Response data for the timeline endpoint */
-export interface RateLimitTimelineData {
-  buckets: RateLimitTimelineBucket[];
-  connectionId: string;
-  /** @format date-time */
-  endTime: string;
-  granularity: string;
-  /** @format date-time */
-  startTime: string;
-}
-
-/** Response for the timeline endpoint */
-export interface RateLimitTimelineResponse {
-  /** @min 0 */
-  bucketCount: number;
-  /** Response data for the timeline endpoint */
-  data: RateLimitTimelineData;
-  success: boolean;
 }
 
 /**
@@ -4411,58 +4103,6 @@ export interface SuggestionsResponse {
   suggestions: Suggestion[];
 }
 
-/** System analytics data containing memory, disk, and CPU information */
-export interface SystemAnalyticsData {
-  /** CPU information */
-  cpu: CpuInfo;
-  /** Disk space information for the data directory */
-  disk: DiskInfo;
-  /** Memory information */
-  memory: MemoryInfo;
-}
-
-/** Response for system analytics endpoint */
-export interface SystemAnalyticsResponse {
-  /** System analytics data containing memory, disk, and CPU information */
-  data: SystemAnalyticsData;
-  message: string;
-  success: boolean;
-}
-
-/**
- * Tenant metrics response data
- *
- * The bucket type is [`MetricsBucket`] itself rather than a DTO mirroring it.
- * The handler serialises those buckets straight onto the wire, so anything
- * that restates their shape here can drift from it - and did, for long enough
- * that the frontend grew fallbacks for field names the server never emitted.
- */
-export interface TenantMetricsData {
-  /** @format date-time */
-  endTime: string;
-  /** Bucket width actually used: `hourly`, `daily`, or a width like `6m`. */
-  granularity: string;
-  metrics: MetricsBucket[];
-  /** @format date-time */
-  startTime: string;
-  tenantId: string;
-}
-
-/** Response for tenant metrics */
-export interface TenantMetricsResponse {
-  /**
-   * Tenant metrics response data
-   *
-   * The bucket type is [`MetricsBucket`] itself rather than a DTO mirroring it.
-   * The handler serialises those buckets straight onto the wire, so anything
-   * that restates their shape here can drift from it - and did, for long enough
-   * that the frontend grew fallbacks for field names the server never emitted.
-   */
-  data: TenantMetricsData;
-  message: string;
-  success: boolean;
-}
-
 /** Error response for agent testing */
 export interface TestAgentErrorResponse {
   error: string;
@@ -4493,10 +4133,7 @@ export interface TestAgentRequest {
 
 /** Response from testing an agent */
 export interface TestAgentResponse {
-  /**
-   * Which engine actually executed this call ("components" or "legacy").
-   * Omitted on legacy paths that don't surface it yet.
-   */
+  /** Which backend actually executed this call ("components" or "executor"). */
   engine?: null | ActiveEngine;
   error?: string | null;
   /** @format double */
@@ -4915,141 +4552,6 @@ export interface WorkflowInstanceDto {
   workflowName?: string | null;
 }
 
-/** Daily aggregated metrics */
-export interface WorkflowMetricsDaily {
-  /** @format double */
-  avgDurationSeconds?: number | null;
-  /** @format double */
-  avgMemoryMb?: number | null;
-  /** @format double */
-  avgProcessingOverheadSeconds?: number | null;
-  /** @format double */
-  avgQueueDurationSeconds?: number | null;
-  /** @format date-time */
-  dayBucket?: string | null;
-  /** @format int64 */
-  failureCount?: number | null;
-  /** @format int64 */
-  invocationCount?: number | null;
-  /** @format double */
-  maxDurationSeconds?: number | null;
-  /** @format double */
-  maxMemoryMb?: number | null;
-  /** @format double */
-  maxProcessingOverheadSeconds?: number | null;
-  /** @format double */
-  maxQueueDurationSeconds?: number | null;
-  /** @format double */
-  minDurationSeconds?: number | null;
-  /** @format double */
-  minMemoryMb?: number | null;
-  /** @format double */
-  minProcessingOverheadSeconds?: number | null;
-  /** @format double */
-  minQueueDurationSeconds?: number | null;
-  /** @format int64 */
-  successCount?: number | null;
-  /** @format double */
-  successRatePercent?: number | null;
-  tenantId: string;
-  /** @format int64 */
-  timeoutCount?: number | null;
-  /** @format int32 */
-  version: number;
-  workflowId: string;
-}
-
-/** Response for workflow metrics (daily) */
-export interface WorkflowMetricsDailyResponse {
-  /** Response data for workflow metrics endpoint */
-  data: WorkflowMetricsData;
-  message: string;
-  success: boolean;
-}
-
-/** Response data for workflow metrics endpoint */
-export interface WorkflowMetricsData {
-  /** @format date-time */
-  endTime: string;
-  granularity: string;
-  metrics: WorkflowMetricsDaily[];
-  /** @format date-time */
-  startTime: string;
-  /** @format int32 */
-  version?: number | null;
-  workflowId: string;
-}
-
-/** Hourly metrics for a workflow */
-export interface WorkflowMetricsHourly {
-  /** @format date-time */
-  created_at: string;
-  /** @format int32 */
-  failure_count: number;
-  /** @format date-time */
-  hour_bucket: string;
-  /** @format int64 */
-  id: number;
-  /** @format int32 */
-  invocation_count: number;
-  /** @format double */
-  max_duration_seconds?: number | null;
-  /** @format double */
-  max_memory_mb?: number | null;
-  /** @format double */
-  max_processing_overhead_seconds?: number | null;
-  /** @format double */
-  max_queue_duration_seconds?: number | null;
-  /** @format double */
-  min_duration_seconds?: number | null;
-  /** @format double */
-  min_memory_mb?: number | null;
-  /** @format double */
-  min_processing_overhead_seconds?: number | null;
-  /** @format double */
-  min_queue_duration_seconds?: number | null;
-  side_effect_counts: any;
-  /** @format int32 */
-  success_count: number;
-  tenant_id: string;
-  /** @format int32 */
-  timeout_count: number;
-  /** @format double */
-  total_duration_seconds?: number | null;
-  /** @format double */
-  total_memory_mb?: number | null;
-  /** @format double */
-  total_processing_overhead_seconds?: number | null;
-  /** @format double */
-  total_queue_duration_seconds?: number | null;
-  /** @format date-time */
-  updated_at: string;
-  /** @format int32 */
-  version: number;
-  workflow_id: string;
-}
-
-/** Response data for workflow metrics hourly endpoint */
-export interface WorkflowMetricsHourlyData {
-  /** @format date-time */
-  endTime: string;
-  granularity: string;
-  metrics: WorkflowMetricsHourly[];
-  /** @format date-time */
-  startTime: string;
-  /** @format int32 */
-  version?: number | null;
-  workflowId: string;
-}
-
-/** Response for workflow metrics (hourly) */
-export interface WorkflowMetricsHourlyResponse {
-  /** Response data for workflow metrics hourly endpoint */
-  data: WorkflowMetricsHourlyData;
-  message: string;
-  success: boolean;
-}
-
 export interface WorkflowOverviewData {
   attention: AttentionItem[];
   connections: ConnectionSummary[];
@@ -5134,69 +4636,6 @@ export interface WorkflowState {
    */
   updatedAt?: string | null;
   workflowId: string;
-}
-
-/** Overall workflow statistics */
-export interface WorkflowStats {
-  /** @format double */
-  avgDurationSeconds?: number | null;
-  /** @format double */
-  avgMemoryMb?: number | null;
-  /** @format double */
-  avgProcessingOverheadSeconds?: number | null;
-  /** @format double */
-  avgQueueDurationSeconds?: number | null;
-  /** @format double */
-  maxDurationSeconds?: number | null;
-  /** @format double */
-  maxMemoryMb?: number | null;
-  /** @format double */
-  maxProcessingOverheadSeconds?: number | null;
-  /** @format double */
-  maxQueueDurationSeconds?: number | null;
-  /** @format double */
-  minDurationSeconds?: number | null;
-  /** @format double */
-  minMemoryMb?: number | null;
-  /** @format double */
-  minProcessingOverheadSeconds?: number | null;
-  /** @format double */
-  minQueueDurationSeconds?: number | null;
-  /** @format double */
-  p95DurationSeconds?: number | null;
-  /** @format double */
-  p95QueueDurationSeconds?: number | null;
-  /** @format double */
-  p99DurationSeconds?: number | null;
-  /** @format double */
-  p99QueueDurationSeconds?: number | null;
-  /** @format double */
-  successRatePercent?: number | null;
-  /** @format int64 */
-  totalFailures?: number | null;
-  /** @format int64 */
-  totalInvocations?: number | null;
-  /** @format int64 */
-  totalSuccesses?: number | null;
-  /** @format int64 */
-  totalTimeouts?: number | null;
-}
-
-/** Statistics data */
-export interface WorkflowStatsData {
-  /** Overall workflow statistics */
-  stats: WorkflowStats;
-  /** @format int32 */
-  version?: number | null;
-  workflowId: string;
-}
-
-/** Response for workflow statistics */
-export interface WorkflowStatsResponse {
-  /** Statistics data */
-  data: WorkflowStatsData;
-  message: string;
-  success: boolean;
 }
 
 export interface WorkflowStepDto {
@@ -5986,7 +5425,7 @@ export class Api<
       }),
 
     /**
-     * @description This endpoint allows testing agents in isolation. Pass `?engine=components` (or the default `auto`) runs through the component host; routes to components when a WASM component is loaded for the agent.
+     * @description Runs a single agent capability in isolation against the loaded WASM component or executor.
      *
      * @tags agents-controller
      * @name TestAgentHandler
@@ -5997,52 +5436,13 @@ export class Api<
       name: string,
       capabilityId: string,
       data: TestAgentRequest,
-      query?: {
-        /** Engine: auto | components | legacy (default: auto) */
-        engine?: string;
-      },
       params: RequestParams = {},
     ) =>
       this.request<TestAgentResponse, TestAgentErrorResponse>({
         path: `/api/runtime/agents/${name}/capabilities/${capabilityId}/test`,
         method: "POST",
-        query: query,
         body: data,
         type: "application/json",
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * No description
-     *
-     * @tags agents-controller
-     * @name GetAgentConnectionSchemaHandler
-     * @summary Get connection schema for an agent (STUB)
-     * @request GET:/api/runtime/agents/{name}/connection-schema
-     */
-    getAgentConnectionSchemaHandler: (
-      name: string,
-      params: RequestParams = {},
-    ) =>
-      this.request<any, void>({
-        path: `/api/runtime/agents/${name}/connection-schema`,
-        method: "GET",
-        ...params,
-      }),
-
-    /**
-     * No description
-     *
-     * @tags analytics-controller
-     * @name GetSystemAnalyticsHandler
-     * @summary Get system analytics including memory, disk space, and CPU information
-     * @request GET:/api/runtime/analytics/system
-     */
-    getSystemAnalyticsHandler: (params: RequestParams = {}) =>
-      this.request<SystemAnalyticsResponse, any>({
-        path: `/api/runtime/analytics/system`,
-        method: "GET",
         format: "json",
         ...params,
       }),
@@ -6543,93 +5943,6 @@ export class Api<
       }),
 
     /**
-     * @description Returns historical rate limit events including requests, rate limited events, and retries for the specified connection. Data is retained for 30 days.
-     *
-     * @tags rate-limits-controller
-     * @name GetConnectionRateLimitHistoryHandler
-     * @summary Get rate limit history (timeline) for a connection
-     * @request GET:/api/runtime/connections/{id}/rate-limit-history
-     */
-    getConnectionRateLimitHistoryHandler: (
-      id: string,
-      query?: {
-        /**
-         * Maximum events to return (default: 100, max: 1000)
-         * @format int64
-         */
-        limit?: number;
-        /**
-         * Number of events to skip for pagination
-         * @format int64
-         */
-        offset?: number;
-        /** Filter by event type: request, rate_limited, retry */
-        event_type?: string;
-        /** Filter events after this ISO 8601 timestamp */
-        from?: string;
-        /** Filter events before this ISO 8601 timestamp */
-        to?: string;
-      },
-      params: RequestParams = {},
-    ) =>
-      this.request<RateLimitHistoryResponse, ConnectionErrorResponse>({
-        path: `/api/runtime/connections/${id}/rate-limit-history`,
-        method: "GET",
-        query: query,
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * @description Returns real-time rate limit state from Redis combined with configuration from PostgreSQL for the specified connection.
-     *
-     * @tags rate-limits-controller
-     * @name GetConnectionRateLimitStatusHandler
-     * @summary Get rate limit status for a single connection
-     * @request GET:/api/runtime/connections/{id}/rate-limit-status
-     */
-    getConnectionRateLimitStatusHandler: (
-      id: string,
-      params: RequestParams = {},
-    ) =>
-      this.request<GetRateLimitStatusResponse, ConnectionErrorResponse>({
-        path: `/api/runtime/connections/${id}/rate-limit-status`,
-        method: "GET",
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * @description Returns aggregated event counts in time buckets (per-minute, hourly, or daily). Supports filtering by tag to see which agent/step generated the requests. Data is retained for 30 days.
-     *
-     * @tags rate-limits-controller
-     * @name GetConnectionRateLimitTimelineHandler
-     * @summary Get time-bucketed rate limit timeline for a connection
-     * @request GET:/api/runtime/connections/{id}/rate-limit-timeline
-     */
-    getConnectionRateLimitTimelineHandler: (
-      id: string,
-      query?: {
-        /** Start time (ISO 8601), defaults to 1 hour ago */
-        startTime?: string;
-        /** End time (ISO 8601), defaults to now */
-        endTime?: string;
-        /** Time granularity: minute, hourly, daily (default: minute) */
-        granularity?: string;
-        /** Filter by tag (e.g. agent name like 'shopify_graphql') */
-        tag?: string;
-      },
-      params: RequestParams = {},
-    ) =>
-      this.request<RateLimitTimelineResponse, ConnectionErrorResponse>({
-        path: `/api/runtime/connections/${id}/rate-limit-timeline`,
-        method: "GET",
-        query: query,
-        format: "json",
-        ...params,
-      }),
-
-    /**
      * No description
      *
      * @tags connections-controller
@@ -6880,93 +6193,6 @@ export class Api<
         body: data,
         secure: true,
         type: "application/json",
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * No description
-     *
-     * @tags metrics-controller
-     * @name GetTenantMetrics
-     * @summary Get tenant-level metrics aggregated across all workflows (hourly)
-     * @request GET:/api/runtime/metrics/tenant
-     */
-    getTenantMetrics: (
-      query?: {
-        /** Start time (ISO 8601), defaults to 24 hours ago */
-        startTime?: string;
-        /** End time (ISO 8601), defaults to now */
-        endTime?: string;
-        /** Bucket width: 'hourly', 'daily', or a <count><unit> width such as '1m', '6m', '24m', '2h' (default: hourly) */
-        granularity?: string;
-      },
-      params: RequestParams = {},
-    ) =>
-      this.request<TenantMetricsResponse, MetricsResponse>({
-        path: `/api/runtime/metrics/tenant`,
-        method: "GET",
-        query: query,
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * No description
-     *
-     * @tags metrics-controller
-     * @name GetWorkflowMetrics
-     * @summary Get metrics for a specific workflow
-     * @request GET:/api/runtime/metrics/workflows/{workflow_id}
-     */
-    getWorkflowMetrics: (
-      workflowId: string,
-      query?: {
-        /** Start time (ISO 8601), defaults to 24h ago */
-        startTime?: string;
-        /** End time (ISO 8601), defaults to now */
-        endTime?: string;
-        /**
-         * Specific version, or all versions if not specified
-         * @format int32
-         */
-        version?: number;
-        /** Time granularity: 'hourly' or 'daily' (default: daily) */
-        granularity?: string;
-      },
-      params: RequestParams = {},
-    ) =>
-      this.request<WorkflowMetricsHourlyResponse, MetricsResponse>({
-        path: `/api/runtime/metrics/workflows/${workflowId}`,
-        method: "GET",
-        query: query,
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * No description
-     *
-     * @tags metrics-controller
-     * @name GetWorkflowStats
-     * @summary Get overall statistics for a workflow (all time)
-     * @request GET:/api/runtime/metrics/workflows/{workflow_id}/stats
-     */
-    getWorkflowStats: (
-      workflowId: string,
-      query?: {
-        /**
-         * Specific version, or all versions if not specified
-         * @format int32
-         */
-        version?: number;
-      },
-      params: RequestParams = {},
-    ) =>
-      this.request<WorkflowStatsResponse, MetricsResponse>({
-        path: `/api/runtime/metrics/workflows/${workflowId}/stats`,
-        method: "GET",
-        query: query,
         format: "json",
         ...params,
       }),
@@ -7264,29 +6490,6 @@ export class Api<
         body: data,
         secure: true,
         type: "application/json",
-        ...params,
-      }),
-
-    /**
-     * @description Returns real-time rate limit state from Redis combined with configuration from PostgreSQL for all connections. Optionally includes aggregated period stats based on the interval parameter.
-     *
-     * @tags rate-limits-controller
-     * @name ListRateLimitsHandler
-     * @summary List rate limit status for all tenant connections
-     * @request GET:/api/runtime/rate-limits
-     */
-    listRateLimitsHandler: (
-      query?: {
-        /** Time interval for aggregated stats: 1h, 24h, 7d, 30d (default: 24h) */
-        interval?: string;
-      },
-      params: RequestParams = {},
-    ) =>
-      this.request<ListRateLimitsResponse, ConnectionErrorResponse>({
-        path: `/api/runtime/rate-limits`,
-        method: "GET",
-        query: query,
-        format: "json",
         ...params,
       }),
 
