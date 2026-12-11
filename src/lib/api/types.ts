@@ -1427,12 +1427,6 @@ export interface ReplEvalResponse {
 	stdlibMode?: string;
 }
 
-/** One pure expression for the engine to evaluate: `POST /api/runtime/expressions/evaluate`. */
-export type {
-	EvaluateExpressionRequest,
-	EvaluateExpressionResponse
-} from './generated/RuntaraRuntimeApi';
-
 // ---------------------------------------------------------------- starts and versions of a workflow
 
 export type {

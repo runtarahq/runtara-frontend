@@ -1,5 +1,4 @@
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { evaluateOnMockEngine } from '../../mocks/evaluate-spy';
+import { beforeAll, describe, expect, it } from 'vitest';
 import type { WasmAgentInfo } from './types';
 import {
 	applyLispUiEdit,
@@ -75,10 +74,6 @@ describe('runtara-validation-wasm bridge (Node)', () => {
 		const res = await setAgentCatalog(TEST_CATALOG);
 		expect(res.success).toBe(true);
 	});
-	beforeEach(() => {
-		evaluateOnMockEngine();
-	});
-
 	it('loads WASM lazily as a singleton and populates the agent catalog', async () => {
 		expect(isWasmLoaded()).toBe(true);
 		expect(isAgentCatalogLoaded()).toBe(true);
