@@ -115,7 +115,8 @@
 					}
 					void reloadSpaces();
 					return REFETCH;
-				case 'decision.answered': {
+				case 'decision.answered':
+				case 'decision.closed': {
 					const next = d.attention.filter(
 						(a) => !(a.kind === 'decision' && a.decisionId === e.data.decision.id)
 					);

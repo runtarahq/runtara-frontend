@@ -1,6 +1,6 @@
 // A decision as people read it: facts with words for labels and figures with separators, and a
 // title that is never the engine's "Unnamed". Applied as decisions arrive, so every page agrees.
-import type { Decision, DecisionQuestion } from '#lib/api/types.js';
+import type { Decision, DecisionClosureReason, DecisionQuestion } from '#lib/api/types.js';
 import { humanise } from './decisions';
 
 const nf = new Intl.NumberFormat('en-US', { maximumFractionDigits: 6 });
@@ -65,4 +65,18 @@ export function answerWords(a: NonNullable<Decision['answered']>): {
 	const text = (x: unknown) => (typeof x === 'string' && x.trim() ? x.trim() : null);
 	const note = a.note ?? (v ? (text(v.reason) ?? text(v.note) ?? text(v.comment)) : null);
 	return { label: label || 'Answered', note };
+}
+
+/** Why a decision closed without an answer, as a sentence. */
+export function closedWords(reason: DecisionClosureReason | null | undefined): string {
+	switch (reason) {
+		case 'expired':
+			return 'Nobody answered in time.';
+		case 'abandoned':
+			return 'The run stopped waiting for an answer.';
+		case 'instance_terminated':
+			return 'The run ended before anyone answered.';
+		default:
+			return 'This question can no longer be answered.';
+	}
 }

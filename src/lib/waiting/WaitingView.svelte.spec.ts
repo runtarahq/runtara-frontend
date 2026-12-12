@@ -358,6 +358,36 @@ describe('Waiting on Me (M3.3 & M3.4)', () => {
 		await expect.element(liveScreen.getByTestId('answered')).toBeVisible();
 	});
 
+	it('WaitingView shows a live decision.closed as closed, says why, and offers no answer', async () => {
+		const d1 = makeDecision({ id: 'dec_1', question: 'Closes while open?' });
+		vi.spyOn(core, 'decisions').mockResolvedValue({
+			data: { items: [d1], counts: { me: 1, team: 0 } },
+			cursor: '10'
+		});
+		const screen = await render(WaitingView);
+		await expect
+			.element(screen.getByTestId('decision-question'))
+			.toHaveTextContent('Closes while open?');
+		await expect.element(screen.getByTestId('send-answer')).toBeVisible();
+
+		manager.handleEvent({
+			cursor: '11',
+			at: '2026-11-27T12:02:00Z',
+			topics: ['decisions:me'],
+			type: 'decision.closed',
+			data: { decision: { ...d1, status: 'closed', closureReason: 'expired' } }
+		});
+
+		await expect
+			.element(screen.getByTestId('closed-reason'))
+			.toHaveTextContent('Nobody answered in time.');
+		await expect.element(screen.getByTestId('send-answer')).not.toBeInTheDocument();
+		await expect.element(screen.getByTestId('decision-error')).not.toBeInTheDocument();
+		const row = screen.getByTestId('inbox-row');
+		await expect.element(row).toHaveAttribute('data-status', 'closed');
+		await expect.element(row).toMatchTextContent(/· Closed$/);
+	});
+
 	it('QuestionsListView renders QUESTIONS · N with masked template and segment-wise href', async () => {
 		mockState.url = new URL('http://localhost/waiting/questions');
 		vi.spyOn(core, 'decisionQuestions').mockResolvedValue({
@@ -631,6 +661,45 @@ describe('Waiting on Me (M3.3 & M3.4)', () => {
 		await expect.element(rows.nth(0)).toMatchTextContent(/#1042/);
 		await expect.element(rows.nth(1)).toHaveAttribute('data-status', 'open');
 		await expect.element(rows.nth(1)).toMatchTextContent(/#1047/);
+	});
+
+	it('QuestionDetailView drops a decision on SSE decision.closed and lowers the waiting count', async () => {
+		mockState.url = new URL('http://localhost/waiting/questions/wf_1/ask_split');
+		const d1 = makeDecision({
+			id: 'dec_1',
+			facts: [{ label: 'Order', value: '#1042' }],
+			factValues: { order: '#1042' }
+		});
+		const d2 = makeDecision({
+			id: 'dec_2',
+			runId: 'run_1047',
+			facts: [{ label: 'Order', value: '#1047' }],
+			factValues: { order: '#1047' }
+		});
+		vi.spyOn(core, 'decisionQuestions').mockResolvedValue({
+			data: { items: [makeQuestion({ open: 2 })] },
+			cursor: '1'
+		});
+		vi.spyOn(core, 'decisions').mockResolvedValue({
+			data: { items: [d1, d2], counts: { me: 2, team: 0 } },
+			cursor: '1'
+		});
+
+		const screen = await render(QuestionDetailView, { questionKey: 'wf_1/ask_split' });
+		await expect.element(screen.getByTestId('question-subtitle')).toMatchTextContent(/2 waiting/);
+
+		manager.handleEvent({
+			cursor: '2',
+			at: '2026-11-27T12:00:01Z',
+			topics: ['decisions:me'],
+			type: 'decision.closed',
+			data: { decision: { ...d1, status: 'closed', closureReason: 'instance_terminated' } }
+		});
+
+		await expect.element(screen.getByTestId('question-subtitle')).toMatchTextContent(/1 waiting/);
+		const rows = screen.getByTestId('question-decision-row');
+		await expect.poll(() => rows.elements().length).toBe(1);
+		await expect.element(rows.nth(0)).toMatchTextContent(/#1047/);
 	});
 
 	it('QuestionDetailView handles double confirmation while prior answerMany flush is pending without crashing', async () => {

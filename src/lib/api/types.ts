@@ -751,9 +751,15 @@ export interface Decision {
 	assignee: Assignee | null;
 	deadline: { at: string; onTimeout: 'fail' | 'remind' } | null;
 	askedAt: string;
-	status: 'open' | 'answered';
+	status: 'open' | 'answered' | 'closed';
 	answered: { value: unknown; label: string; note: string | null; by: Id; at: string } | null;
+	/** Why a closed decision can no longer be answered; present only when `status` is `closed`. */
+	closureReason?: DecisionClosureReason | null;
 }
+
+/** expired: nobody answered by its deadline; abandoned: the run stopped waiting for it;
+ *  instance_terminated: its run ended. */
+export type DecisionClosureReason = 'expired' | 'abandoned' | 'instance_terminated';
 
 export interface DecisionsResponse {
 	items: Decision[];
@@ -1168,6 +1174,7 @@ export interface LiveEventMap {
 	'space.deleted': { spaceId: Id; parentId: Id };
 	'decision.created': { decision: Decision };
 	'decision.answered': { decision: Decision };
+	'decision.closed': { decision: Decision };
 	'waiting.count': { me: number; team: number };
 	'onboarding.ai_tool.connected': { state: AiToolState };
 	'start.received': { start: PendingStart };

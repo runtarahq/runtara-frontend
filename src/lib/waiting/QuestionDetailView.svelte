@@ -110,6 +110,24 @@
 					if (e.data.decision.questionKey === key) return REFETCH;
 					return d;
 				}
+				// A closed decision can no longer be answered: it leaves the list, with no answer to show.
+				if (e.type === 'decision.closed') {
+					const closed = e.data.decision;
+					if (closed.questionKey !== key) return d;
+					const wasTracked =
+						d.unfilteredItems.some((x) => x.id === closed.id) ||
+						d.items.some((x) => x.id === closed.id);
+					if (!wasTracked) return d;
+					selectedIds = selectedIds.filter((id) => id !== closed.id);
+					return {
+						...d,
+						items: d.items.filter((x) => x.id !== closed.id),
+						unfilteredItems: d.unfilteredItems.filter((x) => x.id !== closed.id),
+						question: d.question
+							? { ...d.question, open: Math.max(0, d.question.open - 1) }
+							: d.question
+					};
+				}
 				if (e.type === 'decision.answered') {
 					const ans = tidyDecision(e.data.decision);
 					if (ans.questionKey !== key) return d;

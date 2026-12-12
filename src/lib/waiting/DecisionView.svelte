@@ -3,7 +3,7 @@
 	import { can } from '#lib/app/session.svelte.js';
 	import type { Decision } from '#lib/api/types.js';
 	import { personName } from '#lib/app/people.svelte.js';
-	import { answerWords } from '#lib/domain/decision-words.js';
+	import { answerWords, closedWords } from '#lib/domain/decision-words.js';
 	import { ago } from '#lib/domain/format.js';
 	import {
 		buildFormPayload,
@@ -209,6 +209,20 @@
 			</p>{/if}
 		<p class="mt-1.5 text-meta text-secondary" data-testid="answered-by">
 			{personName(decision.answered.by) ?? 'Someone'} · {ago(decision.answered.at)}
+		</p>
+		{#if !preview}
+			<div class="mt-3"><Button href="/runs/{decision.runId}">Open the run</Button></div>
+		{/if}
+	</div>
+{:else if decision.status === 'closed'}
+	<div
+		class="mt-6 rounded-container border border-hairline bg-tint p-4"
+		role="status"
+		data-testid="closed"
+	>
+		<p class="text-ink">
+			<strong class="font-semibold">Closed.</strong>
+			<span data-testid="closed-reason">{closedWords(decision.closureReason)}</span>
 		</p>
 		{#if !preview}
 			<div class="mt-3"><Button href="/runs/{decision.runId}">Open the run</Button></div>
