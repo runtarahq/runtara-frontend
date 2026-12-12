@@ -52,13 +52,13 @@
 						? d
 						: { ...d, items: [...d.items, created] };
 				}
-				// Answered items turn green and drop off the next time the list loads.
-				if (e.type === 'decision.answered') {
-					const answered = tidyDecision(e.data.decision);
+				// Answered items turn green, closed ones grey; both drop off the next time the list loads.
+				if (e.type === 'decision.answered' || e.type === 'decision.closed') {
+					const settled = tidyDecision(e.data.decision);
 					return {
 						...d,
 						items: d.items.map((x) =>
-							x.id === answered.id && (!answered.runId || x.runId === answered.runId) ? answered : x
+							x.id === settled.id && (!settled.runId || x.runId === settled.runId) ? settled : x
 						)
 					};
 				}
@@ -264,7 +264,9 @@
 									<span
 										class="mt-1.5 size-1.75 shrink-0 rounded-full {d.status === 'answered'
 											? 'bg-ok'
-											: 'bg-waiting'}"
+											: d.status === 'closed'
+												? 'bg-muted'
+												: 'bg-waiting'}"
 										aria-hidden="true"
 									></span>
 									<span class="min-w-0 flex-1">
@@ -276,7 +278,9 @@
 										<span class="block text-support text-muted">
 											{d.spacePath} · {d.status === 'answered'
 												? `${d.answered ? answerWords(d.answered).label : 'Answered'}${personName(d.answered?.by) ? ` by ${personName(d.answered?.by)}` : ''}`
-												: ago(d.askedAt)}
+												: d.status === 'closed'
+													? 'Closed'
+													: ago(d.askedAt)}
 										</span>
 									</span>
 								</button>
@@ -296,7 +300,7 @@
 			{#if decisionLoadError && !decision}
 				<LoadError what="This decision" onretry={() => retrySeq++} />
 			{:else if decision}
-				{#if decision.status === 'answered'}
+				{#if decision.status !== 'open'}
 					<button
 						type="button"
 						class="mb-3 inline-block text-support font-medium text-link hover:text-link-hover lg:hidden"

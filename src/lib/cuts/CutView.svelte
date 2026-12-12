@@ -50,7 +50,7 @@
 				connections[i] = e.data.connection;
 				return { ...d, connections };
 			}
-			if (e.type === 'decision.answered') {
+			if (e.type === 'decision.answered' || e.type === 'decision.closed') {
 				const next = d.attention.filter(
 					(a) => !(a.kind === 'decision' && a.decisionId === e.data.decision.id)
 				);

@@ -41,7 +41,12 @@
 			},
 			apply: (d, e) => {
 				if (e.type === 'waiting.count') return { ...d, counts: { ...d.counts, ...e.data } };
-				if (e.type === 'decision.created' || e.type === 'decision.answered') return REFETCH;
+				if (
+					e.type === 'decision.created' ||
+					e.type === 'decision.answered' ||
+					e.type === 'decision.closed'
+				)
+					return REFETCH;
 				return d;
 			}
 		};
