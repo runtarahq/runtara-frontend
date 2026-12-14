@@ -71,6 +71,9 @@ describe('decisions from wait steps', () => {
 			'If nobody answers by tomorrow 09:00, this step fails and the run stops.',
 			'Anyone can answer. The first answer counts.'
 		]);
+		expect(deadlineLine({ deadline: { at, onTimeout: 'fallback' }, assignee: me }, when)).toEqual([
+			'If nobody answers by tomorrow 09:00, the run carries on with its fallback.'
+		]);
 		expect(
 			deadlineLine(
 				{ deadline: null, assignee: { kind: 'team', teamId: 't', teamName: 'Ops' } },

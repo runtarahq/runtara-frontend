@@ -654,6 +654,8 @@ export interface RunStep {
 	stepName: string;
 	stepType: string;
 	kindLabel: string;
+	/** Qualified effect name for module steps (e.g. `"ai-tools/text-completion"`). */
+	effect?: string | null;
 	status: StepStatus;
 	startedAt: string | null;
 	durationMs: number | null;
@@ -749,7 +751,7 @@ export interface Decision {
 	answer: DecisionAnswer;
 	bulk: boolean;
 	assignee: Assignee | null;
-	deadline: { at: string; onTimeout: 'fail' | 'remind' } | null;
+	deadline: { at: string; onTimeout: 'fail' | 'remind' | 'fallback' } | null;
 	askedAt: string;
 	status: 'open' | 'answered' | 'closed';
 	answered: { value: unknown; label: string; note: string | null; by: Id; at: string } | null;

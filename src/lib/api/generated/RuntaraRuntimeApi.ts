@@ -10,6 +10,9 @@
  * ---------------------------------------------------------------
  */
 
+/** The verdict of a check. */
+export type Verdict = "pass" | "warn" | "decision" | "fail" | "refused";
+
 /**
  * Type hints for reference values.
  * Used to interpret data from unknown sources (e.g., HTTP responses).
@@ -36,6 +39,9 @@ export type ValueType =
   | "array"
   | "json"
   | "file";
+
+/** Where a bulk upgrade stands. */
+export type UpgradeJobState = "pending" | "running" | "done" | "cancelled";
 
 /** What a dry run does with an effect no mock answers. */
 export type Unmocked = "error" | "synthesize" | "real";
@@ -102,6 +108,14 @@ export type RunStatus =
 /** Non-status predicates for status totals. Counts deliberately ignore pagination. */
 export type RunRange = "today" | "yesterday" | "7d" | "custom";
 
+/** How one replay ended. */
+export type ReplayEnd =
+  | "parked"
+  | "inFlight"
+  | "stopped"
+  | "completed"
+  | "failed";
+
 /** Rate limit event types */
 export type RateLimitEventType = "request" | "rate_limited" | "retry";
 
@@ -111,6 +125,13 @@ export type OperationDisplayKind =
   | "date"
   | "datetime"
   | "relative";
+
+/**
+ * What a run of an older version does when the workflow's runs are moved
+ * onto a newer one and a step the newer version adds needs a decision
+ * (`:on-upgrade`): a step with side effects the run never made.
+ */
+export type OnUpgrade = "skip" | "run" | "pin";
 
 /** Memory allocation tier for workflow execution */
 export type MemoryTier = "S" | "M" | "L" | "XL";
@@ -172,6 +193,9 @@ export type ExecutionPhase =
   | "suspended"
   | "paused"
   | "waiting_for_label";
+
+/** What may be decided for a step that needs a decision. */
+export type DecisionChoice = "run" | "skip" | "map" | "stay";
 
 export type ControlKind =
   | "text"
@@ -266,11 +290,10 @@ export type AiTool =
   | "other";
 
 /**
- * The engine actually used for a given call. Only one backend exists today
- * (`Components`); kept as an enum so the surfaces and telemetry stay stable
- * if a future backend is added.
+ * The engine actually used for a given call. Only one exists: a runner;
+ * kept as an enum so the surfaces and telemetry stay stable.
  */
-export type ActiveEngine = "components" | "executor";
+export type ActiveEngine = "executor";
 
 /** Behavior when `WaitForSignalStep.timeoutMs` elapses without a response. */
 export type ActionTimeoutBehavior = "fail" | "remind";
@@ -318,17 +341,14 @@ export interface AgentInfo {
  */
 export interface AgentSummary {
   /**
-   * True when a WebAssembly component is loaded for this agent. Set by the
-   * server when `ComponentDispatcherService` is configured and knows about
-   * the agent. The capability surface itself is unchanged; this flag
-   * surfaces which execution backend a test_capability call would auto-pick
-   * (`engine=auto`).
+   * True for every agent: each is a WebAssembly component, run on a
+   * runner. Kept so the surface stays stable.
    */
   componentBacked: boolean;
   description: string;
   id: string;
   /**
-   * Connection types this agent can use (e.g. "shopify_access_token",
+   * Connection types this agent can use (e.g. "http_bearer",
    * "openai_api_key"). Pass any of these to `list_connections` as the
    * `integration_id` filter to find usable connections.
    */
@@ -474,6 +494,11 @@ export interface ApiResponseDecisionDto {
     askedAt: string;
     assignee?: null | DecisionAssigneeDto;
     bulk: boolean;
+    /**
+     * Why a `closed` decision can no longer be answered: `expired`,
+     * `abandoned` or `instance_terminated`. Absent unless closed.
+     */
+    closureReason?: string | null;
     deadline?: null | DecisionDeadlineDto;
     factValues: Partial<Record<string, any>>;
     facts: DecisionFactDto[];
@@ -906,6 +931,161 @@ export interface ApiResponseTopicsResponse {
 }
 
 /** Generic API response wrapper */
+export interface ApiResponseUpgradableRunsPage {
+  /** A page of a workflow's parked runs not on the version named. */
+  data: UpgradableRuns & {
+    /** Its image. */
+    toImageId: string;
+    /**
+     * The version they would move onto.
+     * @format int32
+     */
+    toVersion: number;
+  };
+  message: string;
+  success: boolean;
+}
+
+/** Generic API response wrapper */
+export interface ApiResponseUpgradeApplied {
+  /** What a move did. */
+  data: {
+    /** The image it was on. */
+    fromImageId: string;
+    /** The run. */
+    instanceId: string;
+    /**
+     * The row of `instance_rebinds` it wrote.
+     * @format int64
+     */
+    rebindId: number;
+    /** The image it is on now. */
+    toImageId: string;
+    /** Whether the run was woken to run a step now. */
+    woken: boolean;
+  };
+  message: string;
+  success: boolean;
+}
+
+/** Generic API response wrapper */
+export interface ApiResponseUpgradeCheck {
+  /** What a check found. */
+  data: {
+    /** Where the run's own version parks on replay. */
+    baseline?: null | Position;
+    /**
+     * The steps that need a decision (the first only: a check stops there;
+     * check again with a decision to find the next).
+     */
+    decisions: NeededDecision[];
+    /** The run as the check saw it: a move is made only while it is still so. */
+    fingerprint: string;
+    /** The image the run is on. */
+    fromImageId: string;
+    /** Its name (`<workflow>:<version>…`). */
+    fromImageName: string;
+    /** The run. */
+    instanceId: string;
+    /** Records the target leaves behind. */
+    orphaned: OrphanedRecord[];
+    /**
+     * Whether the run is explicitly paused: a move keeps it paused, and no
+     * step may run on wake.
+     */
+    paused: boolean;
+    /** Why the verdict is what it is, in order. */
+    reasons: string[];
+    /** Where the target parks. */
+    target?: null | Position;
+    /** The image the run would move onto. */
+    toImageId: string;
+    /** Its name. */
+    toImageName: string;
+    /** What the check found. */
+    verdict: Verdict;
+  };
+  message: string;
+  success: boolean;
+}
+
+/** Generic API response wrapper */
+export interface ApiResponseUpgradeJob {
+  /** A bulk upgrade. */
+  data: {
+    /**
+     * Who asked for it: the user id of the caller (the same kind of id as
+     * a run's `startedByUser`, which a console resolves to a name); none
+     * where nobody asked.
+     */
+    askedBy?: string | null;
+    /**
+     * Runs checked.
+     * @format int32
+     */
+    checked: number;
+    /**
+     * When it was asked for.
+     * @format date-time
+     */
+    createdAt: string;
+    /**
+     * When it was done.
+     * @format date-time
+     */
+    finishedAt?: string | null;
+    /**
+     * The job.
+     * @format uuid
+     */
+    id: string;
+    /**
+     * Runs moved.
+     * @format int32
+     */
+    moved: number;
+    /** What a run does at a step that needs a decision; `None`: it stays. */
+    onUpgrade?: null | OnUpgrade;
+    /** Where it stands. */
+    state: UpgradeJobState;
+    /**
+     * Runs that stay on their version.
+     * @format int32
+     */
+    stayed: number;
+    /** Its image. */
+    toImageId: string;
+    /**
+     * The version they move onto.
+     * @format int32
+     */
+    toVersion: number;
+    /**
+     * Runs moved and woken to run a step.
+     * @format int32
+     */
+    woken: number;
+    /** The workflow whose runs move. */
+    workflowId: string;
+  };
+  message: string;
+  success: boolean;
+}
+
+/** Generic API response wrapper */
+export interface ApiResponseUpgradeJobView {
+  /** A job with the runs it worked on. */
+  data: UpgradeJob & {
+    /** Pass as `after` for the next page; none on the last. */
+    nextAfter?: string | null;
+    /** A page of what it did with each run, the latest first. */
+    runs: UpgradeJobRun[];
+  };
+  message: string;
+  success: boolean;
+}
+
+/** Generic API response wrapper */
 export interface ApiResponseVecInvocationTrigger {
   data: {
     /**
@@ -1013,6 +1193,68 @@ export interface ApiResponseVecSavedOperationView {
     revision: number;
     /** @format date-time */
     updatedAt: string;
+  }[];
+  message: string;
+  success: boolean;
+}
+
+/** Generic API response wrapper */
+export interface ApiResponseVecUpgradeJob {
+  data: {
+    /**
+     * Who asked for it: the user id of the caller (the same kind of id as
+     * a run's `startedByUser`, which a console resolves to a name); none
+     * where nobody asked.
+     */
+    askedBy?: string | null;
+    /**
+     * Runs checked.
+     * @format int32
+     */
+    checked: number;
+    /**
+     * When it was asked for.
+     * @format date-time
+     */
+    createdAt: string;
+    /**
+     * When it was done.
+     * @format date-time
+     */
+    finishedAt?: string | null;
+    /**
+     * The job.
+     * @format uuid
+     */
+    id: string;
+    /**
+     * Runs moved.
+     * @format int32
+     */
+    moved: number;
+    /** What a run does at a step that needs a decision; `None`: it stays. */
+    onUpgrade?: null | OnUpgrade;
+    /** Where it stands. */
+    state: UpgradeJobState;
+    /**
+     * Runs that stay on their version.
+     * @format int32
+     */
+    stayed: number;
+    /** Its image. */
+    toImageId: string;
+    /**
+     * The version they move onto.
+     * @format int32
+     */
+    toVersion: number;
+    /**
+     * Runs moved and woken to run a step.
+     * @format int32
+     */
+    woken: number;
+    /** The workflow whose runs move. */
+    workflowId: string;
   }[];
   message: string;
   success: boolean;
@@ -1295,6 +1537,12 @@ export interface ApiResponseWorkflowInstanceDto {
     /** Reason for termination (set for all terminal states including successful completion) */
     terminationType?: null | TerminationType;
     updated: string;
+    /**
+     * Each time the run was moved onto another version of its workflow
+     * while it was parked (an upgrade), oldest first. Absent for a run
+     * never moved: it runs the version it started on.
+     */
+    upgrades?: RunUpgradeRecord[];
     /** @format int32 */
     usedVersion: number;
     /**
@@ -1722,8 +1970,6 @@ export interface ConnectionDto {
   grantState?: null | ConnectionGrantState;
   id: string;
   integrationId?: string | null;
-  /** Legacy alias for the object_storage default; does not persist webhook attachments. */
-  isDefaultFileStorage: boolean;
   rateLimitConfig?: null | RateLimitConfigDto;
   /** Rate limit statistics for the requested time period (only included when requested) */
   rateLimitStats?: null | PeriodStatsDto;
@@ -1998,9 +2244,8 @@ export interface CreateConnectionRequest {
   connectionParameters?: any;
   connectionSubtype?: string | null;
   defaultFor?: string[] | null;
-  /** Connection type identifier that maps to a connection schema (e.g., shopify_access_token, bearer, mcp) */
+  /** Connection type identifier that maps to a connection schema (e.g., openai_api_key, http_bearer, mcp) */
   integrationId?: string | null;
-  isDefaultFileStorage?: boolean | null;
   rateLimitConfig?: null | RateLimitConfigDto;
   /**
    * The secrets this request enters, sealed under the offer made for it:
@@ -2169,6 +2414,7 @@ export type DecisionAssigneeDto =
 export interface DecisionDeadlineDto {
   /** @format date-time */
   at: string;
+  /** What happens when the deadline passes without an answer: `"fail"`, `"remind"`, or `"fallback"`. */
   onTimeout: string;
 }
 
@@ -2179,6 +2425,11 @@ export interface DecisionDto {
   askedAt: string;
   assignee?: null | DecisionAssigneeDto;
   bulk: boolean;
+  /**
+   * Why a `closed` decision can no longer be answered: `expired`,
+   * `abandoned` or `instance_terminated`. Absent unless closed.
+   */
+  closureReason?: string | null;
   deadline?: null | DecisionDeadlineDto;
   factValues: Partial<Record<string, any>>;
   facts: DecisionFactDto[];
@@ -2273,13 +2524,16 @@ export interface DryRunRequest {
   /** The run's `data`. */
   data?: any;
   /**
-   * Effect key → mock: a JSON value, `{"fn": "(fn [input] ...)"}`, or
-   * `{"error": {"code", "message", "retryable"?}}`.
+   * Effect key → mock: a fixed JSON value, or
+   * `{"error": {"code", "message", "retryable"?}}`. A function mock
+   * (`{"fn": …}`) is refused.
    */
   mocks?: object;
   /**
-   * Workflow source given inline. The API fills it from the stored
-   * version when `workflowId` is given.
+   * Workflow source given inline, which is dry-run as given (and then
+   * `workflowId` and `version` are not read). Without it, the stored
+   * version is dry-run: from the artifact a run of it would run, where
+   * the engine has compiled one, or compiled for the dry run.
    */
   source?: string | null;
   /** The run's initial `:state`. */
@@ -2336,7 +2590,10 @@ export interface DryRunTraceEntry {
   kind: string;
   /** @min 0 */
   line?: number | null;
-  /** `value`, `fn`, `error`, `synthesized` or `real`. */
+  /**
+   * `value`, `error`, `synthesized`, `real` or `timeout`; `skipped` for a
+   * delay, `journal` for a journal value.
+   */
   mocked: string;
   output?: any;
   outputCheck?: string[];
@@ -2358,44 +2615,6 @@ export interface ErrorResponse {
   error: string;
   message?: string | null;
   success: boolean;
-}
-
-/**
- * Request payload for `POST /api/runtime/expressions/evaluate`: one pure
- * expression, compiled and run on the engine with no effects.
- */
-export interface EvaluateExpressionRequest {
-  /** Names bound from outside, which the expression reads as locals. */
-  bindings?: Partial<Record<string, any>>;
-  /** What `data` reads. */
-  data?: any;
-  /**
-   * A form's values: the expression is a schema field's `:visible-when`
-   * or `:required-when`, and a free name is one of the form's fields
-   * (`form` is the whole form). `data`, `variables`, `run` and
-   * `bindings` are not read.
-   */
-  form?: any;
-  /** What `run` reads. */
-  run?: any;
-  /** A pure Runtara Lisp expression. */
-  source: string;
-  /** What `variables` reads. */
-  variables?: any;
-}
-
-/** Response payload for `POST /api/runtime/expressions/evaluate`. */
-export interface EvaluateExpressionResponse {
-  /** The parser's diagnostic, when the source is not an expression. */
-  diagnostic?: object | null;
-  /** Why there is no value. */
-  error?: string | null;
-  /** @format double */
-  evalMs: number;
-  /** `limit` when the expression ran past what it may use. */
-  reason?: string | null;
-  success: boolean;
-  value?: any;
 }
 
 export interface ExecuteWorkflowRequest {
@@ -2912,6 +3131,31 @@ export interface MoveWorkflowResponse {
   workflowId: string;
 }
 
+/** A step the target reaches that needs a decision. */
+export interface NeededDecision {
+  /** The capability it calls (`agent/capability`). */
+  capability: string;
+  /** What may be decided. */
+  choices: DecisionChoice[];
+  /** What it would be given. */
+  input: any;
+  /** Its record key: what a decision names it by. */
+  key: string;
+  /**
+   * Records of the run the target no longer reads that this step could
+   * take (the same effect): most often the same step renamed. A `map`
+   * decision names one by its `key`.
+   */
+  mapFrom?: OrphanedRecord[];
+  /** The id of the step. */
+  stepId: string;
+  /**
+   * The step's name in the target version, as the run's step view shows
+   * it: its id where the compiler gives it no other.
+   */
+  stepName?: string | null;
+}
+
 /** Visual note/annotation for workflow canvas */
 export interface Note {
   /** Note text content */
@@ -3098,6 +3342,29 @@ export interface OrganisationSuggestion {
 }
 
 /**
+ * A record of the run the target did not read where the run's own version
+ * did: what it recorded is left behind.
+ */
+export interface OrphanedRecord {
+  /** The effect the record says it is of. */
+  effect?: string | null;
+  /** Its key: opaque, an identifier only. */
+  key: string;
+  /** The id of the step that made it, in the version the run is on. */
+  stepId?: string | null;
+  /**
+   * That step's name, as the run's step view shows it: its id where the
+   * compiler gives it no other.
+   */
+  stepName?: string | null;
+  /**
+   * The version the run is on, whose step made it.
+   * @format int32
+   */
+  version: number;
+}
+
+/**
  * API-compatible output field info.
  * Describes an output field with type information.
  */
@@ -3168,6 +3435,35 @@ export interface PageWorkflowInstanceHistoryDto {
   /** @format int32 */
   totalPages: number;
 }
+
+/** What would wake a replay that parked. */
+export type ParkedOn =
+  | {
+      /**
+       * When.
+       * @format date-time
+       */
+      at: string;
+      kind: "at";
+    }
+  | {
+      kind: "signal";
+      /** The wait's id. */
+      signalId: string;
+    }
+  | {
+      /** The run waited on. */
+      instanceId: string;
+      kind: "instances";
+    }
+  | {
+      kind: "resume";
+    }
+  | {
+      /** The record key the call's outcome is kept under. */
+      key: string;
+      kind: "call";
+    };
 
 /** What a pending connection shows whoever is to confirm it. No secrets. */
 export interface PendingConfirmation {
@@ -3277,6 +3573,20 @@ export interface PlainErrorResponse {
   code: string;
   error: string;
   message: string;
+}
+
+/** Where one replay ended. */
+export interface Position {
+  /** How it ended. */
+  ended: ReplayEnd;
+  /** The error it failed with. */
+  error?: any;
+  /** The waits for signals it made that the run had not. */
+  newWaits?: string[];
+  /** The steps it started. */
+  steps?: string[];
+  /** What would wake it, in a stable order. */
+  wakes: ParkedOn[];
 }
 
 /**
@@ -3623,6 +3933,27 @@ export interface RunSummary {
   terminationType?: null | TerminationType;
   workflowId: string;
   workflowName: string;
+}
+
+/** One move of a run onto another version, as `instance_rebinds` keeps it. */
+export interface RunUpgradeRecord {
+  /**
+   * Who asked for it: the user id of the caller (the same kind of id as
+   * a run's `startedByUser`, which a console resolves to a name); none
+   * where nobody asked.
+   */
+  askedBy?: string | null;
+  /**
+   * When it moved.
+   * @format date-time
+   */
+  at: string;
+  /** What was decided for each step, by record key. */
+  decisions: Partial<Record<string, UpgradeDecision>>;
+  /** The image it left (`<workflow>:<version>…`). */
+  fromImageName: string;
+  /** The image it moved onto. */
+  toImageName: string;
 }
 
 export interface SaveOperationView {
@@ -4021,6 +4352,14 @@ export interface StepSummaryResponse {
   durationMs?: number | null;
   /** Error details (if failed) */
   error?: any;
+  /**
+   * The version the step ran on, for a step of an earlier version of the
+   * workflow that the run's current version does not have (the run was
+   * moved onto another version since); `null` for a step of the run's
+   * current version.
+   * @format int32
+   */
+  fromVersion?: number | null;
   /** Step input data */
   inputs?: any;
   /** Loop iteration summary stats, if applicable */
@@ -4154,7 +4493,6 @@ export interface UpdateConnectionRequest {
   /** Explicit safe parameter patch used by schema-driven connection editors. */
   connectionParameterPatch?: null | ConnectionParameterPatch;
   defaultFor?: string[] | null;
-  isDefaultFileStorage?: boolean | null;
   rateLimitConfig?: null | RateLimitConfigDto;
   /**
    * The secrets this request enters, sealed under the offer made for it
@@ -4264,6 +4602,283 @@ export interface UpdateWorkspaceRequest {
   description?: string | null;
   name?: string | null;
   timeZone?: string | null;
+}
+
+/**
+ * A parked run of a workflow that is not on a given image: one an upgrade
+ * may move. Listed without being checked.
+ */
+export interface UpgradableRun {
+  /**
+   * When it started.
+   * @format date-time
+   */
+  createdAt: string;
+  /** The image it is on. */
+  imageId: string;
+  /** Its name (`<workflow>:<version>…`). */
+  imageName: string;
+  /** The run. */
+  instanceId: string;
+  /** Whether it is explicitly paused. */
+  paused: boolean;
+  /** Its label. */
+  runLabel?: string | null;
+  /**
+   * When it wakes by itself, if it does.
+   * @format date-time
+   */
+  sleepUntil?: string | null;
+  /**
+   * What it is parked on, as stored (`sleeping`, `waiting_signal`,
+   * `waiting_instances`, …); none for a paused run.
+   */
+  terminationReason?: string | null;
+  /**
+   * The version it is on, read from the image's name; 0 if it says none.
+   * @format int32
+   */
+  version: number;
+  /**
+   * Whether it is about to wake (its wake was claimed, or it is due
+   * within moments): a check of it now is refused. A run not so marked
+   * may still be refused, for an answer that arrived since.
+   */
+  wakesSoon: boolean;
+}
+
+/** A page of [`UpgradableRun`]s, in run id order. */
+export interface UpgradableRuns {
+  /** Pass as `after` for the next page; none on the last. */
+  nextAfter?: string | null;
+  /** The runs. */
+  runs: UpgradableRun[];
+  /**
+   * How many such runs there are in all: on the first page only (asked
+   * without `after`).
+   * @format int64
+   */
+  total?: number | null;
+}
+
+/** A page of a workflow's parked runs not on the version named. */
+export type UpgradableRunsPage = UpgradableRuns & {
+  /** Its image. */
+  toImageId: string;
+  /**
+   * The version they would move onto.
+   * @format int32
+   */
+  toVersion: number;
+};
+
+/** What a move did. */
+export interface UpgradeApplied {
+  /** The image it was on. */
+  fromImageId: string;
+  /** The run. */
+  instanceId: string;
+  /**
+   * The row of `instance_rebinds` it wrote.
+   * @format int64
+   */
+  rebindId: number;
+  /** The image it is on now. */
+  toImageId: string;
+  /** Whether the run was woken to run a step now. */
+  woken: boolean;
+}
+
+/** What a move of a run onto another version is asked. */
+export interface UpgradeApplyRequest {
+  /** The decisions the check was given. */
+  decisions?: Partial<Record<string, UpgradeDecision>>;
+  /**
+   * The fingerprint the check answered: the run is moved only while it
+   * is as the check found it.
+   */
+  fingerprint: string;
+  /**
+   * The version, as the check named it.
+   * @format int32
+   */
+  version?: number | null;
+}
+
+/** What a check found. */
+export interface UpgradeCheck {
+  /** Where the run's own version parks on replay. */
+  baseline?: null | Position;
+  /**
+   * The steps that need a decision (the first only: a check stops there;
+   * check again with a decision to find the next).
+   */
+  decisions: NeededDecision[];
+  /** The run as the check saw it: a move is made only while it is still so. */
+  fingerprint: string;
+  /** The image the run is on. */
+  fromImageId: string;
+  /** Its name (`<workflow>:<version>…`). */
+  fromImageName: string;
+  /** The run. */
+  instanceId: string;
+  /** Records the target leaves behind. */
+  orphaned: OrphanedRecord[];
+  /**
+   * Whether the run is explicitly paused: a move keeps it paused, and no
+   * step may run on wake.
+   */
+  paused: boolean;
+  /** Why the verdict is what it is, in order. */
+  reasons: string[];
+  /** Where the target parks. */
+  target?: null | Position;
+  /** The image the run would move onto. */
+  toImageId: string;
+  /** Its name. */
+  toImageName: string;
+  /** What the check found. */
+  verdict: Verdict;
+}
+
+/** What a check of a run's upgrade is asked. */
+export interface UpgradeCheckRequest {
+  /**
+   * What to do with each step an earlier check named, by its record key:
+   * `{"action": "run"}`, `{"action": "skip"}` or
+   * `{"action": "map", "from": "<old key>"}`.
+   */
+  decisions?: Partial<Record<string, UpgradeDecision>>;
+  /**
+   * The version to move the run onto; the workflow's current version
+   * where none is named.
+   * @format int32
+   */
+  version?: number | null;
+}
+
+/** What to do with a step the check named. */
+export type UpgradeDecision =
+  | {
+      action: "run";
+    }
+  | {
+      action: "skip";
+    }
+  | {
+      action: "map";
+      /** The key of the record moved. */
+      from: string;
+    };
+
+/** A bulk upgrade. */
+export interface UpgradeJob {
+  /**
+   * Who asked for it: the user id of the caller (the same kind of id as
+   * a run's `startedByUser`, which a console resolves to a name); none
+   * where nobody asked.
+   */
+  askedBy?: string | null;
+  /**
+   * Runs checked.
+   * @format int32
+   */
+  checked: number;
+  /**
+   * When it was asked for.
+   * @format date-time
+   */
+  createdAt: string;
+  /**
+   * When it was done.
+   * @format date-time
+   */
+  finishedAt?: string | null;
+  /**
+   * The job.
+   * @format uuid
+   */
+  id: string;
+  /**
+   * Runs moved.
+   * @format int32
+   */
+  moved: number;
+  /** What a run does at a step that needs a decision; `None`: it stays. */
+  onUpgrade?: null | OnUpgrade;
+  /** Where it stands. */
+  state: UpgradeJobState;
+  /**
+   * Runs that stay on their version.
+   * @format int32
+   */
+  stayed: number;
+  /** Its image. */
+  toImageId: string;
+  /**
+   * The version they move onto.
+   * @format int32
+   */
+  toVersion: number;
+  /**
+   * Runs moved and woken to run a step.
+   * @format int32
+   */
+  woken: number;
+  /** The workflow whose runs move. */
+  workflowId: string;
+}
+
+/** What a job did with one run. */
+export interface UpgradeJobRun {
+  /** The run. */
+  instanceId: string;
+  /** Whether it was moved. */
+  moved: boolean;
+  /** Why it stays, or what to know of its move. */
+  reasons: string[];
+  /**
+   * When the run started; none once the run is gone.
+   * @format date-time
+   */
+  runCreatedAt?: string | null;
+  /** Its label, if it has one. */
+  runLabel?: string | null;
+  /**
+   * How the run was started (`manual`, `schedule`, `webhook`,
+   * `child_run`, …), as the server's run list says it.
+   */
+  startedBy?: string | null;
+  /**
+   * The user who started the run (their user id, as `startedByUser` in
+   * the run list), when one did.
+   */
+  startedByUser?: string | null;
+  /** Its last check's verdict. */
+  verdict: Verdict;
+  /**
+   * When the job worked on it.
+   * @format date-time
+   */
+  workedAt: string;
+}
+
+/** A job with the runs it worked on. */
+export type UpgradeJobView = UpgradeJob & {
+  /** Pass as `after` for the next page; none on the last. */
+  nextAfter?: string | null;
+  /** A page of what it did with each run, the latest first. */
+  runs: UpgradeJobRun[];
+};
+
+/** What a bulk upgrade is asked. */
+export interface UpgradeRunsRequest {
+  /**
+   * The version to move the workflow's runs onto; its current version
+   * where none is named.
+   * @format int32
+   */
+  version?: number | null;
 }
 
 /** Structured validation error with step context for frontend highlighting */
@@ -4534,6 +5149,12 @@ export interface WorkflowInstanceDto {
   /** Reason for termination (set for all terminal states including successful completion) */
   terminationType?: null | TerminationType;
   updated: string;
+  /**
+   * Each time the run was moved onto another version of its workflow
+   * while it was parked (an upgrade), oldest first. Absent for a run
+   * never moved: it runs the version it started on.
+   */
+  upgrades?: RunUpgradeRecord[];
   /** @format int32 */
   usedVersion: number;
   /**
@@ -5678,7 +6299,7 @@ export class Api<
       }),
 
     /**
-     * @description Automatically searches for connections that match the operator using: - Direct match: connection_type = operatorName (case-insensitive) - Integration match: integration_id IN operator.integrationIds For example, "Shopify" operator finds connections with: - connection_type = "shopify" (direct Shopify connections) - integration_id = "shopify_access_token" (HTTP connections for Shopify) The operator's supported integration_ids are automatically looked up from the operator registry. SECURITY: Does NOT return connection_parameters field
+     * @description Automatically searches for connections that match the operator using: - Direct match: connection_type = operatorName (case-insensitive) - Integration match: integration_id IN operator.integrationIds For example, the "OpenAI" operator finds connections with: - connection_type = "openai" (direct OpenAI connections) - integration_id = "openai_api_key" (HTTP connections for OpenAI) The operator's supported integration_ids are automatically looked up from the operator registry. SECURITY: Does NOT return connection_parameters field
      *
      * @tags connections-controller
      * @name GetConnectionsByOperatorHandler
@@ -6146,27 +6767,6 @@ export class Api<
     ) =>
       this.request<ExecutionSummaryResponse, any>({
         path: `/api/runtime/executions/summary`,
-        method: "POST",
-        body: data,
-        type: "application/json",
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * No description
-     *
-     * @tags workflows-controller
-     * @name EvaluateExpressionHandler
-     * @summary Evaluate one pure Runtara Lisp expression on the engine: compiled with no effects and run in a sandbox with limits on its fuel and memory. With `form`, the expression is a schema field's `:visible-when` or `:required-when` and reads the form's values. An expression that does not parse, fails or runs past its limits answers 200 with `success: false`.
-     * @request POST:/api/runtime/expressions/evaluate
-     */
-    evaluateExpressionHandler: (
-      data: EvaluateExpressionRequest,
-      params: RequestParams = {},
-    ) =>
-      this.request<EvaluateExpressionResponse, void>({
-        path: `/api/runtime/expressions/evaluate`,
         method: "POST",
         body: data,
         type: "application/json",
@@ -7201,6 +7801,50 @@ export class Api<
       }),
 
     /**
+     * @description Moves the run as its check allowed, given the check's `fingerprint` and the same `decisions`: it is refused if the run changed since (check it again). The run carries on from its records on its next wake, or at once where a step is to `run`.
+     *
+     * @tags workflow-controller
+     * @name ApplyUpgradeHandler
+     * @summary Move a parked run onto another version of its workflow
+     * @request POST:/api/runtime/workflows/instances/{instance_id}/upgrade
+     */
+    applyUpgradeHandler: (
+      instanceId: string,
+      data: UpgradeApplyRequest,
+      params: RequestParams = {},
+    ) =>
+      this.request<ApiResponseUpgradeApplied, ErrorResponse>({
+        path: `/api/runtime/workflows/instances/${instanceId}/upgrade`,
+        method: "POST",
+        body: data,
+        type: "application/json",
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * @description Replays the run's own version and the target version (the one named, or the workflow's current one) against a copy of the run's records, with the clock pinned before its next wake, and compares where each parks. Nothing of the run changes. `data.verdict` is `pass`, `warn`, `decision` (a step needs `run`, `skip` or `map`: check again with `decisions`), `fail` or `refused`; `data.fingerprint` is what a move must be given.
+     *
+     * @tags workflow-controller
+     * @name CheckUpgradeHandler
+     * @summary Check whether a parked run can move onto another version of its workflow
+     * @request POST:/api/runtime/workflows/instances/{instance_id}/upgrade/check
+     */
+    checkUpgradeHandler: (
+      instanceId: string,
+      data: UpgradeCheckRequest,
+      params: RequestParams = {},
+    ) =>
+      this.request<ApiResponseUpgradeCheck, ErrorResponse>({
+        path: `/api/runtime/workflows/instances/${instanceId}/upgrade/check`,
+        method: "POST",
+        body: data,
+        type: "application/json",
+        format: "json",
+        ...params,
+      }),
+
+    /**
      * No description
      *
      * @tags workflow-controller
@@ -7519,6 +8163,131 @@ export class Api<
         method: "POST",
         body: data,
         type: "application/json",
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * @description The workflow's parked runs that are not on the version named (or its current one), in run id order, a page at a time (`nextAfter` names the next). Nothing is checked: check a run before moving it.
+     *
+     * @tags workflow-controller
+     * @name UpgradableRunsHandler
+     * @summary A workflow's parked runs that an upgrade could move
+     * @request GET:/api/runtime/workflows/{id}/upgradable-runs
+     */
+    upgradableRunsHandler: (
+      id: string,
+      query?: {
+        /**
+         * The version they would move onto; the workflow's current version
+         * where none is named.
+         * @format int32
+         */
+        version?: number;
+        /** The `nextAfter` of the page before. */
+        after?: string;
+        /**
+         * How many runs a page lists (at most 500; 100 where none is named).
+         * @format int64
+         */
+        limit?: number;
+      },
+      params: RequestParams = {},
+    ) =>
+      this.request<ApiResponseUpgradableRunsPage, ErrorResponse>({
+        path: `/api/runtime/workflows/${id}/upgradable-runs`,
+        method: "GET",
+        query: query,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags workflow-controller
+     * @name ListRunUpgradesHandler
+     * @summary A workflow's bulk upgrades, the latest first (at most 100)
+     * @request GET:/api/runtime/workflows/{id}/upgrade-runs
+     */
+    listRunUpgradesHandler: (id: string, params: RequestParams = {}) =>
+      this.request<ApiResponseVecUpgradeJob, ErrorResponse>({
+        path: `/api/runtime/workflows/${id}/upgrade-runs`,
+        method: "GET",
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * @description Starts a bulk upgrade: the engine checks and moves each parked run of the workflow onto the version named (or its current one), a few at a time. A step that needs a decision is decided as the version's header says (`:on-upgrade :skip` or `:run`); a run any other step needs one for stays, as does a run that cannot be moved. Refused while another bulk upgrade works on the workflow, and for a version that pins its runs (`:on-upgrade :pin`).
+     *
+     * @tags workflow-controller
+     * @name StartRunUpgradesHandler
+     * @summary Move a workflow's parked runs onto a newer version, in the background
+     * @request POST:/api/runtime/workflows/{id}/upgrade-runs
+     */
+    startRunUpgradesHandler: (
+      id: string,
+      data: UpgradeRunsRequest,
+      params: RequestParams = {},
+    ) =>
+      this.request<ApiResponseUpgradeJob, ErrorResponse>({
+        path: `/api/runtime/workflows/${id}/upgrade-runs`,
+        method: "POST",
+        body: data,
+        type: "application/json",
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * @description The runs it worked on come a page at a time, the latest first (`nextAfter` names the next page); `moved` keeps only the runs it moved, or only those that stay.
+     *
+     * @tags workflow-controller
+     * @name GetRunUpgradesHandler
+     * @summary A bulk upgrade of a workflow's runs, with what it did with each
+     * @request GET:/api/runtime/workflows/{id}/upgrade-runs/{job_id}
+     */
+    getRunUpgradesHandler: (
+      id: string,
+      jobId: string,
+      query?: {
+        /** The `nextAfter` of the page before. */
+        after?: string;
+        /**
+         * How many runs a page lists (at most 500; 200 where none is named).
+         * @format int64
+         */
+        limit?: number;
+        /** Only the runs it moved (`true`), or only those that stay (`false`). */
+        moved?: boolean;
+      },
+      params: RequestParams = {},
+    ) =>
+      this.request<ApiResponseUpgradeJobView, ErrorResponse>({
+        path: `/api/runtime/workflows/${id}/upgrade-runs/${jobId}`,
+        method: "GET",
+        query: query,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags workflow-controller
+     * @name CancelRunUpgradesHandler
+     * @summary Stop a bulk upgrade: the runs it moved stay moved
+     * @request POST:/api/runtime/workflows/{id}/upgrade-runs/{job_id}/cancel
+     */
+    cancelRunUpgradesHandler: (
+      id: string,
+      jobId: string,
+      params: RequestParams = {},
+    ) =>
+      this.request<ApiResponseUpgradeJobView, ErrorResponse>({
+        path: `/api/runtime/workflows/${id}/upgrade-runs/${jobId}/cancel`,
+        method: "POST",
         format: "json",
         ...params,
       }),

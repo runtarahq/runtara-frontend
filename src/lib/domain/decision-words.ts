@@ -18,6 +18,76 @@ export function factValue(value: string): string {
 	return Number.isFinite(n) && Math.abs(n) >= 1000 ? nf.format(n) : value;
 }
 
+export interface FactPart {
+	text: string;
+	href: string | null;
+}
+
+const HTTP_URL_RE = /https?:\/\/[^\s<>"']+/gi;
+
+function safeHttpHref(raw: string): string | null {
+	try {
+		const parsed = new URL(raw);
+		if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+		return parsed.href;
+	} catch {
+		return null;
+	}
+}
+
+/** Trim trailing sentence punctuation (and unmatched closing brackets) from an inline URL. */
+function trimUrlTail(candidate: string): { url: string; tail: string } {
+	let url = candidate;
+	let tail = '';
+	while (url.length > 0) {
+		const last = url[url.length - 1];
+		if (/[.,;:!?]/.test(last)) {
+			url = url.slice(0, -1);
+			tail = last + tail;
+			continue;
+		}
+		if (last === ')') {
+			const opens = (url.match(/\(/g) ?? []).length;
+			const closes = (url.match(/\)/g) ?? []).length;
+			if (closes > opens) {
+				url = url.slice(0, -1);
+				tail = last + tail;
+				continue;
+			}
+		}
+		if (last === ']') {
+			const opens = (url.match(/\[/g) ?? []).length;
+			const closes = (url.match(/\]/g) ?? []).length;
+			if (closes > opens) {
+				url = url.slice(0, -1);
+				tail = last + tail;
+				continue;
+			}
+		}
+		break;
+	}
+	return { url, tail };
+}
+
+/** Split a fact value into plain text and safe `http:`/`https:` link segments. */
+export function factParts(value: string): FactPart[] {
+	if (!value) return [{ text: value, href: null }];
+	const parts: FactPart[] = [];
+	let cursor = 0;
+	HTTP_URL_RE.lastIndex = 0;
+	for (const match of value.matchAll(HTTP_URL_RE)) {
+		const start = match.index ?? 0;
+		const { url, tail } = trimUrlTail(match[0]);
+		const href = safeHttpHref(url);
+		if (!href) continue;
+		if (start > cursor) parts.push({ text: value.slice(cursor, start), href: null });
+		parts.push({ text: url, href });
+		cursor = start + match[0].length - tail.length;
+	}
+	if (cursor < value.length) parts.push({ text: value.slice(cursor), href: null });
+	return parts.length ? parts : [{ text: value, href: null }];
+}
+
 /** The question's title: its own, else the question key's last part in words, else the workflow. */
 export function questionTitle(q: {
 	question: string;

@@ -19,6 +19,7 @@
 		waitReason
 	} from '#lib/domain/run.js';
 	import { can } from '#lib/app/session.svelte.js';
+	import { aiStepView, formatAiTokens } from '#lib/domain/ai-step.js';
 	import { humanise } from '#lib/domain/decisions.js';
 	import Dialog from '#lib/ui/Dialog.svelte';
 	import { runStatusLabel } from '#lib/domain/status.js';
@@ -93,11 +94,26 @@
 	const run = $derived(live.data?.run);
 	const steps = $derived(live.data?.steps ?? []);
 	let selectedId = $state<string | null>(null);
+	let showNotRun = $state(false);
+	$effect(() => {
+		void runId;
+		showNotRun = false;
+	});
 	// The failed step is selected by default, and stays selected while the run changes.
 	$effect(() => {
 		if (selectedId === null && steps.length) selectedId = defaultStep(steps)?.stepId ?? null;
 	});
 	const selected = $derived(steps.find((s) => s.stepId === selectedId) ?? defaultStep(steps));
+	const selectedAi = $derived(selected ? aiStepView(selected) : null);
+	const notRunCount = $derived(steps.filter((s) => s.status === 'not_run').length);
+	const canCollapseNotRun = $derived(
+		run?.status === 'completed' && notRunCount > 0 && notRunCount < steps.length
+	);
+	const visibleSteps = $derived(
+		canCollapseNotRun && !showNotRun
+			? steps.filter((s) => s.status !== 'not_run' || s.stepId === selected?.stepId)
+			: steps
+	);
 	const bars = $derived(timeline(steps));
 	const label = $derived(run ? runStatusLabel(run.status) : null);
 	// Records (16): a run waiting its turn for its label, or a start turned away for it.
@@ -486,77 +502,89 @@
 		{#if error}<p class="mt-3 text-support text-failed-text" role="alert">{error}</p>{/if}
 
 		<div class="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-split">
-			<ol
-				class="self-start rounded-container border border-hairline"
-				aria-label="Steps"
-				data-testid="steps"
-			>
-				{#each steps as s (s.stepId)}
-					{@const bar = bars.get(s.stepId)}
-					{@const st = shownStatus(s)}
-					<li>
-						<button
-							type="button"
-							class="grid w-full grid-cols-run-step items-center gap-3 border-t border-row px-4 py-2.5 text-left text-support first:border-t-0 sm:grid-cols-run-step-wide {selected?.stepId ===
-							s.stepId
-								? 'bg-selected'
-								: 'hover:bg-tint'}"
-							aria-current={selected?.stepId === s.stepId ? 'step' : undefined}
-							onclick={() => selectStep(s.stepId)}
-							data-testid="step"
-							data-status={st}
-							data-number={s.number}
-						>
-							<span class="mono text-muted">{s.number}</span>
-							<span class="flex min-w-0 items-center gap-2 {st === 'not_run' ? 'text-muted' : ''}">
+			<div class="self-start">
+				<ol class="rounded-container border border-hairline" aria-label="Steps" data-testid="steps">
+					{#each visibleSteps as s (s.stepId)}
+						{@const bar = bars.get(s.stepId)}
+						{@const st = shownStatus(s)}
+						<li>
+							<button
+								type="button"
+								class="grid w-full grid-cols-run-step items-center gap-3 border-t border-row px-4 py-2.5 text-left text-support first:border-t-0 sm:grid-cols-run-step-wide {selected?.stepId ===
+								s.stepId
+									? 'bg-selected'
+									: 'hover:bg-tint'}"
+								aria-current={selected?.stepId === s.stepId ? 'step' : undefined}
+								onclick={() => selectStep(s.stepId)}
+								data-testid="step"
+								data-status={st}
+								data-number={s.number}
+							>
+								<span class="mono text-muted">{s.number}</span>
 								<span
-									class="size-1.75 shrink-0 rounded-full {st === 'completed'
-										? 'bg-ok'
-										: st === 'failed'
-											? 'bg-failed'
-											: st === 'running'
-												? 'bg-running'
-												: st === 'suspended'
-													? 'bg-waiting'
-													: st === 'stopped'
-														? 'bg-muted'
-														: 'border border-border-focus'}"
-									aria-hidden="true"
-								></span>
-								<span class="truncate font-medium">{stepTitle(s)}</span>
-								<span class="hidden truncate text-muted sm:inline">{s.kindLabel}</span>
-								<span class="sr-only">
-									{st === 'not_run'
-										? 'Not run yet'
-										: st === 'completed'
-											? 'Finished'
+									class="flex min-w-0 items-center gap-2 {st === 'not_run' ? 'text-muted' : ''}"
+								>
+									<span
+										class="size-1.75 shrink-0 rounded-full {st === 'completed'
+											? 'bg-ok'
 											: st === 'failed'
-												? 'Failed'
+												? 'bg-failed'
 												: st === 'running'
-													? 'Running'
-													: st === 'stopped'
-														? 'Stopped'
-														: 'Waiting'}
+													? 'bg-running'
+													: st === 'suspended'
+														? 'bg-waiting'
+														: st === 'stopped'
+															? 'bg-muted'
+															: 'border border-border-focus'}"
+										aria-hidden="true"
+									></span>
+									<span class="truncate font-medium">{stepTitle(s)}</span>
+									<span class="hidden truncate text-muted sm:inline">{s.kindLabel}</span>
+									<span class="sr-only">
+										{st === 'not_run'
+											? 'Not run yet'
+											: st === 'completed'
+												? 'Finished'
+												: st === 'failed'
+													? 'Failed'
+													: st === 'running'
+														? 'Running'
+														: st === 'stopped'
+															? 'Stopped'
+															: 'Waiting'}
+									</span>
 								</span>
-							</span>
-							<span class="relative hidden h-1.5 rounded-full bg-row-2 sm:block">
-								{#if bar}<span
-										class="absolute top-0 timeline-bar h-full rounded-full {st === 'failed'
-											? 'bg-failed'
-											: st === 'running'
-												? 'bg-running'
-												: 'bg-border-focus'}"
-										style:--bar-left="{bar.left * 100}%"
-										style:--bar-width="{bar.width * 100}%"
-									></span>{/if}
-							</span>
-							<span class="text-right mono text-muted">
-								{s.startedAt ? clockSeconds(s.startedAt, tz) : ''}
-							</span>
-						</button>
-					</li>
-				{/each}
-			</ol>
+								<span class="relative hidden h-1.5 rounded-full bg-row-2 sm:block">
+									{#if bar}<span
+											class="absolute top-0 timeline-bar h-full rounded-full {st === 'failed'
+												? 'bg-failed'
+												: st === 'running'
+													? 'bg-running'
+													: 'bg-border-focus'}"
+											style:--bar-left="{bar.left * 100}%"
+											style:--bar-width="{bar.width * 100}%"
+										></span>{/if}
+								</span>
+								<span class="text-right mono text-muted">
+									{s.startedAt ? clockSeconds(s.startedAt, tz) : ''}
+								</span>
+							</button>
+						</li>
+					{/each}
+				</ol>
+				{#if canCollapseNotRun}
+					<button
+						type="button"
+						class="mt-2 px-1 text-meta text-muted hover:text-ink"
+						onclick={() => (showNotRun = !showNotRun)}
+						data-testid="toggle-not-run-steps"
+					>
+						{showNotRun
+							? `Hide ${notRunCount} ${notRunCount === 1 ? 'step' : 'steps'} not taken`
+							: `Show ${notRunCount} ${notRunCount === 1 ? 'step' : 'steps'} not taken`}
+					</button>
+				{/if}
+			</div>
 
 			{#if selected}
 				<section
@@ -565,8 +593,32 @@
 					aria-label="Selected step"
 					data-testid="step-detail"
 				>
-					<div class="text-support text-muted">Step {selected.number} · {selected.kindLabel}</div>
+					<div class="text-support text-muted">
+						Step {selected.number} · {selected.kindLabel}{#if selectedAi?.capabilityLabel}
+							· {selectedAi.capabilityLabel}{/if}
+					</div>
 					<h2 class="mt-1 text-title font-semibold">{stepTitle(selected)}</h2>
+					{#if selectedAi && (selectedAi.model || selectedAi.usage)}
+						<dl
+							class="mt-4 flex flex-wrap gap-x-6 gap-y-1.5 rounded-control bg-tint px-3 py-2 text-support"
+							data-testid="ai-step-summary"
+						>
+							{#if selectedAi.model}
+								<div class="flex gap-2">
+									<dt class="text-muted">Model</dt>
+									<dd class="mono text-ink" data-testid="ai-step-model">{selectedAi.model}</dd>
+								</div>
+							{/if}
+							{#if selectedAi.usage}
+								<div class="flex gap-2">
+									<dt class="text-muted">Tokens</dt>
+									<dd class="mono text-ink" data-testid="ai-step-tokens">
+										{formatAiTokens(selectedAi.usage)}
+									</dd>
+								</div>
+							{/if}
+						</dl>
+					{/if}
 					{#if selected.attempts.length}
 						<h3 class="mt-5 text-micro font-semibold tracking-eyebrow text-muted">ATTEMPTS</h3>
 						<ol class="mt-2 text-support" data-testid="attempts">
@@ -588,41 +640,172 @@
 							{/each}
 						</ol>
 					{/if}
-					<h3 class="mt-5 text-micro font-semibold tracking-eyebrow text-muted">INPUT</h3>
-					<!-- Scrollable content must be reachable by keyboard (WCAG scrollable-region-focusable). -->
-					<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-					<pre
-						tabindex="0"
-						role="region"
-						aria-label="Input"
-						class="mt-2 max-h-55 overflow-auto rounded-control bg-tint p-3 mono">{stepInputs(
-							selected
-						) === null || stepInputs(selected) === undefined
-							? '—'
-							: json(stepInputs(selected))}</pre>
-					{#if shownStatus(selected) === 'failed'}
-						<h3 class="mt-5 text-micro font-semibold tracking-eyebrow text-failed-text">ERROR</h3>
-						<!-- Scrollable content must be reachable by keyboard (WCAG scrollable-region-focusable). -->
-						<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-						<pre
-							tabindex="0"
-							role="region"
-							aria-label="Error"
-							class="mt-2 max-h-55 overflow-auto rounded-control bg-failed-surface p-3 mono break-words whitespace-pre-wrap text-failed-text"
-							data-testid="step-error">{stepErrorWords(selected)}</pre>
+					{#if selectedAi}
+						{#if selectedAi.systemPrompt}
+							<h3 class="mt-5 text-micro font-semibold tracking-eyebrow text-muted">
+								SYSTEM PROMPT
+							</h3>
+							<!-- Scrollable content must be reachable by keyboard (WCAG scrollable-region-focusable). -->
+							<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+							<pre
+								tabindex="0"
+								role="region"
+								aria-label="System prompt"
+								class="mt-2 max-h-40 overflow-auto rounded-control bg-tint p-3 text-support break-words whitespace-pre-wrap"
+								data-testid="ai-step-system-prompt">{selectedAi.systemPrompt}</pre>
+						{/if}
+						{#if selectedAi.prompt}
+							<h3 class="mt-5 text-micro font-semibold tracking-eyebrow text-muted">PROMPT</h3>
+							<!-- Scrollable content must be reachable by keyboard (WCAG scrollable-region-focusable). -->
+							<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+							<pre
+								tabindex="0"
+								role="region"
+								aria-label="Prompt"
+								class="mt-2 max-h-55 overflow-auto rounded-control bg-tint p-3 text-support break-words whitespace-pre-wrap"
+								data-testid="ai-step-prompt">{selectedAi.prompt}</pre>
+						{:else if selectedAi.messages.length}
+							<h3 class="mt-5 text-micro font-semibold tracking-eyebrow text-muted">MESSAGES</h3>
+							<ol
+								class="mt-2 max-h-55 space-y-2 overflow-auto rounded-control bg-tint p-3 text-support"
+								data-testid="ai-step-messages"
+							>
+								{#each selectedAi.messages as msg, i (i)}
+									<li class="border-t border-row pt-2 first:border-t-0 first:pt-0">
+										<div class="text-micro font-semibold tracking-eyebrow text-muted uppercase">
+											{msg.role}
+										</div>
+										<p class="mt-1 break-words whitespace-pre-wrap text-ink">{msg.content}</p>
+									</li>
+								{/each}
+							</ol>
+						{/if}
+						{#if shownStatus(selected) === 'failed'}
+							<h3 class="mt-5 text-micro font-semibold tracking-eyebrow text-failed-text">ERROR</h3>
+							<!-- Scrollable content must be reachable by keyboard (WCAG scrollable-region-focusable). -->
+							<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+							<pre
+								tabindex="0"
+								role="region"
+								aria-label="Error"
+								class="mt-2 max-h-55 overflow-auto rounded-control bg-failed-surface p-3 mono break-words whitespace-pre-wrap text-failed-text"
+								data-testid="step-error">{stepErrorWords(selected)}</pre>
+						{:else if selectedAi.hasStructuredOutput}
+							<h3 class="mt-5 text-micro font-semibold tracking-eyebrow text-muted">
+								STRUCTURED OUTPUT
+							</h3>
+							<!-- Scrollable content must be reachable by keyboard (WCAG scrollable-region-focusable). -->
+							<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+							<pre
+								tabindex="0"
+								role="region"
+								aria-label="Structured output"
+								class="mt-2 max-h-55 overflow-auto rounded-control bg-tint p-3 mono"
+								data-testid="ai-step-output">{json(selectedAi.structuredOutput)}</pre>
+						{:else if selectedAi.outputText}
+							<h3 class="mt-5 text-micro font-semibold tracking-eyebrow text-muted">ANSWER</h3>
+							<!-- Scrollable content must be reachable by keyboard (WCAG scrollable-region-focusable). -->
+							<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+							<pre
+								tabindex="0"
+								role="region"
+								aria-label="Answer"
+								class="mt-2 max-h-55 overflow-auto rounded-control bg-tint p-3 text-support break-words whitespace-pre-wrap"
+								data-testid="ai-step-output">{selectedAi.outputText}</pre>
+						{:else}
+							<h3 class="mt-5 text-micro font-semibold tracking-eyebrow text-muted">OUTPUT</h3>
+							<!-- Scrollable content must be reachable by keyboard (WCAG scrollable-region-focusable). -->
+							<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+							<pre
+								tabindex="0"
+								role="region"
+								aria-label="Output"
+								class="mt-2 max-h-55 overflow-auto rounded-control bg-tint p-3 mono">{stepOutputs(
+									selected
+								) === null || stepOutputs(selected) === undefined
+									? '—'
+									: json(stepOutputs(selected))}</pre>
+						{/if}
+						{#if selectedAi.toolCalls.length}
+							<h3 class="mt-5 text-micro font-semibold tracking-eyebrow text-muted">TOOL CALLS</h3>
+							<!-- Scrollable content must be reachable by keyboard (WCAG scrollable-region-focusable). -->
+							<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+							<pre
+								tabindex="0"
+								role="region"
+								aria-label="Tool calls"
+								class="mt-2 max-h-40 overflow-auto rounded-control bg-tint p-3 mono">{json(
+									selectedAi.toolCalls
+								)}</pre>
+						{/if}
+						<details class="mt-4 text-support">
+							<summary class="cursor-pointer text-meta text-muted hover:text-ink">
+								Raw input &amp; output JSON
+							</summary>
+							<h4 class="mt-3 text-micro font-semibold tracking-eyebrow text-muted">INPUT</h4>
+							<!-- Scrollable content must be reachable by keyboard (WCAG scrollable-region-focusable). -->
+							<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+							<pre
+								tabindex="0"
+								role="region"
+								aria-label="Input"
+								class="mt-1.5 max-h-55 overflow-auto rounded-control bg-tint p-3 mono">{stepInputs(
+									selected
+								) === null || stepInputs(selected) === undefined
+									? '—'
+									: json(stepInputs(selected))}</pre>
+							{#if shownStatus(selected) !== 'failed'}
+								<h4 class="mt-3 text-micro font-semibold tracking-eyebrow text-muted">OUTPUT</h4>
+								<!-- Scrollable content must be reachable by keyboard (WCAG scrollable-region-focusable). -->
+								<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+								<pre
+									tabindex="0"
+									role="region"
+									aria-label="Output"
+									class="mt-1.5 max-h-55 overflow-auto rounded-control bg-tint p-3 mono">{stepOutputs(
+										selected
+									) === null || stepOutputs(selected) === undefined
+										? '—'
+										: json(stepOutputs(selected))}</pre>
+							{/if}
+						</details>
 					{:else}
-						<h3 class="mt-5 text-micro font-semibold tracking-eyebrow text-muted">OUTPUT</h3>
+						<h3 class="mt-5 text-micro font-semibold tracking-eyebrow text-muted">INPUT</h3>
 						<!-- Scrollable content must be reachable by keyboard (WCAG scrollable-region-focusable). -->
 						<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 						<pre
 							tabindex="0"
 							role="region"
-							aria-label="Output"
-							class="mt-2 max-h-55 overflow-auto rounded-control bg-tint p-3 mono">{stepOutputs(
+							aria-label="Input"
+							class="mt-2 max-h-55 overflow-auto rounded-control bg-tint p-3 mono">{stepInputs(
 								selected
-							) === null || stepOutputs(selected) === undefined
+							) === null || stepInputs(selected) === undefined
 								? '—'
-								: json(stepOutputs(selected))}</pre>
+								: json(stepInputs(selected))}</pre>
+						{#if shownStatus(selected) === 'failed'}
+							<h3 class="mt-5 text-micro font-semibold tracking-eyebrow text-failed-text">ERROR</h3>
+							<!-- Scrollable content must be reachable by keyboard (WCAG scrollable-region-focusable). -->
+							<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+							<pre
+								tabindex="0"
+								role="region"
+								aria-label="Error"
+								class="mt-2 max-h-55 overflow-auto rounded-control bg-failed-surface p-3 mono break-words whitespace-pre-wrap text-failed-text"
+								data-testid="step-error">{stepErrorWords(selected)}</pre>
+						{:else}
+							<h3 class="mt-5 text-micro font-semibold tracking-eyebrow text-muted">OUTPUT</h3>
+							<!-- Scrollable content must be reachable by keyboard (WCAG scrollable-region-focusable). -->
+							<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+							<pre
+								tabindex="0"
+								role="region"
+								aria-label="Output"
+								class="mt-2 max-h-55 overflow-auto rounded-control bg-tint p-3 mono">{stepOutputs(
+									selected
+								) === null || stepOutputs(selected) === undefined
+									? '—'
+									: json(stepOutputs(selected))}</pre>
+						{/if}
 					{/if}
 					{#if selected.connection}
 						<p class="mt-4 text-support text-secondary">

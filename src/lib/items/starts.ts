@@ -48,6 +48,12 @@ export function checkedBy(t: Pick<InvocationTrigger, 'configuration'>): string |
 	return typeof id === 'string' && id ? id : null;
 }
 
+/** The optional run label template configured on an HTTP request start. */
+export function runLabelTemplate(t: Pick<InvocationTrigger, 'configuration'>): string {
+	const tpl = ((t.configuration ?? {}) as Record<string, unknown>).run_label_template;
+	return typeof tpl === 'string' ? tpl : '';
+}
+
 /** The start's name as people read it. */
 export function startTitle(t: InvocationTrigger, zone: string): string {
 	if (t.name?.trim()) return t.name.trim();
