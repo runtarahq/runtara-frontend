@@ -60,11 +60,12 @@ export function timeline(steps: RunStep[]): Map<string, { left: number; width: n
 	return out;
 }
 
-/** The failed step is selected by default; otherwise the running or waiting one, else the first. */
+/** The failed step is selected by default; otherwise running/waiting, then the first ran step. */
 export function defaultStep(steps: RunStep[]): RunStep | undefined {
 	return (
 		steps.find((s) => s.status === 'failed') ??
 		steps.find((s) => s.status === 'running' || s.status === 'suspended') ??
+		steps.find((s) => s.status !== 'not_run') ??
 		steps[0]
 	);
 }

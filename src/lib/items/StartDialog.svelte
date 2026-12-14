@@ -10,6 +10,7 @@
 		answersWithResult,
 		checkedBy,
 		KIND_LABEL,
+		runLabelTemplate,
 		scheduleOf,
 		startKind,
 		startTitle,
@@ -37,6 +38,7 @@
 	// The form starts from the start as it is, each time the dialog opens.
 	let name = $state('');
 	let answer = $state<'now' | 'result'>('now');
+	let labelTemplate = $state('');
 	let oneAtATime = $state(false);
 	let expression = $state('');
 	let timezone = $state('');
@@ -58,6 +60,7 @@
 		if (!open) return;
 		name = t.name ?? '';
 		answer = answersWithResult(t) ? 'result' : 'now';
+		labelTemplate = runLabelTemplate(t);
 		oneAtATime = t.single_instance;
 		const s = scheduleOf(t, zone);
 		expression = s.expression || '0 6 * * *';
@@ -76,8 +79,19 @@
 		if (trimmed !== (t.name ?? '')) req.name = trimmed;
 		if (oneAtATime !== t.single_instance) req.single_instance = oneAtATime;
 		const cfg = { ...((t.configuration ?? {}) as Record<string, unknown>) };
-		if (kind === 'request' && answersWithResult(t) !== (answer === 'result')) {
-			req.configuration = { ...cfg, synchronous: answer === 'result' };
+		if (kind === 'request') {
+			const answerChanged = answersWithResult(t) !== (answer === 'result');
+			const trimmedLabel = labelTemplate.trim();
+			const labelChanged = trimmedLabel !== runLabelTemplate(t);
+			if (answerChanged || labelChanged) {
+				const nextCfg: Record<string, unknown> = { ...cfg };
+				if (answerChanged) nextCfg.synchronous = answer === 'result';
+				if (labelChanged) {
+					if (trimmedLabel) nextCfg.run_label_template = trimmedLabel;
+					else delete nextCfg.run_label_template;
+				}
+				req.configuration = nextCfg;
+			}
 		}
 		if (kind === 'schedule') {
 			const expr = expression.trim().replace(/\s+/g, ' ');
@@ -217,6 +231,20 @@
 							: 'The sender waits for the run to finish (up to 30 s) and gets what it returns.'}
 					</p>
 				</div>
+				<label class="mt-5 block">
+					<span class="text-support font-medium">Run label</span>
+					<input
+						class="mt-1.5 h-8 w-full rounded-control border border-hairline bg-white px-2.5 mono text-meta focus:border-border-focus"
+						bind:value={labelTemplate}
+						maxlength={512}
+						placeholder={'order-{field:/id}'}
+						data-testid="start-run-label-template"
+					/>
+					<span class="mt-1.5 block text-meta text-muted">
+						Optional. Labels each run from the request using <code>{'{field:/path}'}</code> or
+						<code>{'{header:name}'}</code>.
+					</span>
+				</label>
 				{#if checkedConnection}
 					<p class="mt-4 text-meta text-muted" data-testid="start-checked">
 						Requests are checked against a connection’s signing secret; unsigned ones are refused.

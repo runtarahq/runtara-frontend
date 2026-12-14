@@ -2,6 +2,7 @@
 	// The panel in A run (spec 15, "A run on the canvas"): read-only. What the step got and what
 	// it returned in this run, its status and time, and Open run to the run's own page (10).
 	import type { RunDetail, RunStep } from '#lib/api/types.js';
+	import { aiStepView, formatAiTokens } from '#lib/domain/ai-step.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Status from '#lib/ui/Status.svelte';
 	import {
@@ -72,6 +73,7 @@
 	});
 
 	const error = $derived(runStep?.status === 'failed' ? errorLine(runStep.error, 400) : '');
+	const ai = $derived(runStep ? aiStepView(runStep) : null);
 
 	function startInputs(r: RunDetail | null): unknown {
 		const inputs = r?.inputs;
@@ -146,6 +148,32 @@
 						? 'This run recorded nothing for this step.'
 						: 'This run did not reach this step.'}
 				</p>
+			</section>
+		{/if}
+
+		{#if ai && (ai.model || ai.usage)}
+			<section
+				class="border-b border-hairline px-4 py-3"
+				aria-label="AI call"
+				data-testid="inspector-run-ai"
+			>
+				<h3 class="text-meta font-medium text-muted">Model &amp; tokens</h3>
+				<dl class="mt-1 space-y-1">
+					{#if ai.model}
+						<div class="flex gap-3 text-support">
+							<dt class="w-28 shrink-0 text-secondary">Model</dt>
+							<dd class="min-w-0 flex-1 mono text-meta break-words text-ink">{ai.model}</dd>
+						</div>
+					{/if}
+					{#if ai.usage}
+						<div class="flex gap-3 text-support">
+							<dt class="w-28 shrink-0 text-secondary">Tokens</dt>
+							<dd class="min-w-0 flex-1 mono text-meta break-words text-ink">
+								{formatAiTokens(ai.usage)}
+							</dd>
+						</div>
+					{/if}
+				</dl>
 			</section>
 		{/if}
 

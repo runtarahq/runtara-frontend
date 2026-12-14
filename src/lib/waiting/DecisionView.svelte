@@ -3,7 +3,7 @@
 	import { can } from '#lib/app/session.svelte.js';
 	import type { Decision } from '#lib/api/types.js';
 	import { personName } from '#lib/app/people.svelte.js';
-	import { answerWords, closedWords } from '#lib/domain/decision-words.js';
+	import { answerWords, closedWords, factParts } from '#lib/domain/decision-words.js';
 	import { ago } from '#lib/domain/format.js';
 	import {
 		buildFormPayload,
@@ -183,7 +183,16 @@
 	<h3 class="mt-6 text-micro font-semibold tracking-eyebrow text-muted">FACTS</h3>
 	<dl class="mt-2 grid grid-cols-kv-sm gap-x-4 gap-y-1.5 text-support sm:grid-cols-kv-md">
 		{#each decision.facts as f, i (i)}<dt class="text-muted">{f.label}</dt>
-			<dd class="min-w-0 break-words">{f.value}</dd>{/each}
+			<dd class="min-w-0 break-words">
+				{#each factParts(f.value) as part, j (j)}{#if part.href}<a
+							class="link"
+							href={part.href}
+							target="_blank"
+							rel="noopener noreferrer"
+						>
+							{part.text}
+						</a>{:else}{part.text}{/if}{/each}
+			</dd>{/each}
 	</dl>
 {/if}
 

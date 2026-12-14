@@ -7,6 +7,7 @@
 		answersWithResult,
 		KIND_LABEL,
 		nextRuns,
+		runLabelTemplate,
 		runWords,
 		scheduleOf,
 		startKind,
@@ -59,7 +60,10 @@
 				const answer = answersWithResult(t)
 					? 'answers with the run’s result'
 					: 'answers right away';
-				return `${last ? `Last request ${last}` : 'No requests yet'} · ${answer}`;
+				const labelTpl = runLabelTemplate(t);
+				const parts = [last ? `Last request ${last}` : 'No requests yet', answer];
+				if (labelTpl) parts.push(`label ${labelTpl}`);
+				return parts.join(' · ');
 			}
 			case 'schedule': {
 				const next = schedule ? nextRuns(schedule.expression, schedule.timezone, 1)[0] : undefined;

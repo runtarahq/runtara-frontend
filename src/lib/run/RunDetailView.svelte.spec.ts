@@ -781,4 +781,133 @@ describe('RunDetailView (M2)', () => {
 			await screen.unmount();
 		});
 	});
+
+	it('renders dedicated AI step view with model, tokens, prompt, structured output, and sealed connection', async () => {
+		const aiSteps: RunStep[] = [
+			{
+				stepId: 'ai-1',
+				number: 1,
+				stepName: 'Extract PO lines',
+				stepType: 'Agent',
+				kindLabel: 'Ai Tools',
+				effect: 'ai-tools/text-completion',
+				status: 'completed',
+				startedAt: '2026-11-27T10:00:00Z',
+				durationMs: 420,
+				inputs: {
+					system_prompt: 'Extract line items as JSON.',
+					prompt: 'PO #1042: 5x Cable',
+					connectionId: 'cn_mistral'
+				},
+				outputs: {
+					model: 'mistral-small-latest',
+					usage: { promptTokens: 320, completionTokens: 80, totalTokens: 400 },
+					structured_output: { po: '1042', qty: 5 },
+					text: '{"po":"1042","qty":5}'
+				},
+				error: null,
+				connection: { id: 'cn_mistral', title: 'Mistral AI' },
+				attempts: [],
+				named: true,
+				continuationOf: null
+			}
+		];
+		vi.spyOn(core, 'run').mockResolvedValue({
+			data: makeRun({ status: 'completed', statusText: 'Finished', durationMs: 450 }),
+			cursor: '1'
+		});
+		vi.spyOn(core, 'steps').mockResolvedValue({
+			data: {
+				count: 1,
+				instanceId: 'run_1',
+				workflowId: 'wf_1',
+				limit: 50,
+				offset: 0,
+				totalCount: 1,
+				steps: aiSteps
+			},
+			cursor: '1'
+		});
+
+		const screen = await render(RunDetailView, { runId: 'run_1' });
+		await expect
+			.element(screen.getByTestId('ai-step-model'))
+			.toHaveTextContent('mistral-small-latest');
+		await expect
+			.element(screen.getByTestId('ai-step-tokens'))
+			.toHaveTextContent('400 tokens (320 in · 80 out)');
+		await expect
+			.element(screen.getByTestId('ai-step-system-prompt'))
+			.toHaveTextContent('Extract line items as JSON.');
+		await expect
+			.element(screen.getByTestId('ai-step-prompt'))
+			.toHaveTextContent('PO #1042: 5x Cable');
+		await expect.element(screen.getByTestId('ai-step-output')).toMatchTextContent(/"po": "1042"/);
+		await expect
+			.element(screen.getByTestId('step-detail'))
+			.toMatchTextContent(/Called through Mistral AI · the key stayed sealed/);
+		await screen.unmount();
+	});
+
+	it('collapses untaken not_run steps on completed runs until toggled', async () => {
+		const branchedSteps: RunStep[] = [
+			{
+				...STEPS[0],
+				stepId: 's_skip_first',
+				number: 1,
+				stepName: 'Escalation path',
+				status: 'not_run',
+				startedAt: null,
+				durationMs: null,
+				inputs: null
+			},
+			{
+				...STEPS[0],
+				stepId: 's_ran',
+				number: 2,
+				stepName: 'Auto approve',
+				status: 'completed',
+				durationMs: 15,
+				outputs: { approved: true }
+			},
+			{
+				...STEPS[0],
+				stepId: 's_skip_last',
+				number: 3,
+				stepName: 'Manual review',
+				status: 'not_run',
+				startedAt: null,
+				durationMs: null,
+				inputs: null
+			}
+		];
+		vi.spyOn(core, 'run').mockResolvedValue({
+			data: makeRun({ status: 'completed', statusText: 'Finished', durationMs: 20 }),
+			cursor: '1'
+		});
+		vi.spyOn(core, 'steps').mockResolvedValue({
+			data: {
+				count: 3,
+				instanceId: 'run_1',
+				workflowId: 'wf_1',
+				limit: 50,
+				offset: 0,
+				totalCount: 3,
+				steps: branchedSteps
+			},
+			cursor: '1'
+		});
+
+		const screen = await render(RunDetailView, { runId: 'run_1' });
+		// Only the step that ran is shown by default; it is also selected by default.
+		await expect.poll(() => screen.getByTestId('step').elements().length).toBe(1);
+		await expect.element(screen.getByTestId('step').first()).toMatchTextContent(/Auto approve/);
+		const toggle = screen.getByTestId('toggle-not-run-steps');
+		await expect.element(toggle).toHaveTextContent('Show 2 steps not taken');
+
+		await toggle.click();
+		await expect.poll(() => screen.getByTestId('step').elements().length).toBe(3);
+		await expect.element(toggle).toHaveTextContent('Hide 2 steps not taken');
+		await screen.unmount();
+	});
 });

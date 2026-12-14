@@ -74,6 +74,10 @@ export function deadlineLine(
 		lines.push(
 			`If nobody answers by ${when(d.deadline.at)}, the run keeps waiting and your team lead is reminded.`
 		);
+	else if (d.deadline.onTimeout === 'fallback')
+		lines.push(
+			`If nobody answers by ${when(d.deadline.at)}, the run carries on with its fallback.`
+		);
 	else
 		lines.push(`If nobody answers by ${when(d.deadline.at)}, this step fails and the run stops.`);
 	if (!d.assignee) lines.push('Anyone can answer. The first answer counts.');

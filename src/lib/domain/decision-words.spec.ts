@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { answerWords, factLabel, factValue, questionTitle } from './decision-words';
+import { answerWords, factLabel, factParts, factValue, questionTitle } from './decision-words';
 
 describe('decision words', () => {
 	it('puts fact keys in words and figures with separators', () => {
@@ -41,5 +41,30 @@ describe('decision words', () => {
 		expect(
 			answerWords({ value: { decision: 'approve' }, label: 'Approved', note: 'ok', by: 'u1', at })
 		).toEqual({ label: 'Approved', note: 'ok' });
+	});
+
+	it('linkifies http and https URLs in facts while keeping non-http schemes plain text', () => {
+		expect(factParts('https://odoo.example/web#id=42&model=sale.order')).toEqual([
+			{
+				text: 'https://odoo.example/web#id=42&model=sale.order',
+				href: 'https://odoo.example/web#id=42&model=sale.order'
+			}
+		]);
+		expect(factParts('See order (https://shop.example/orders/42).')).toEqual([
+			{ text: 'See order (', href: null },
+			{ text: 'https://shop.example/orders/42', href: 'https://shop.example/orders/42' },
+			{ text: ').', href: null }
+		]);
+		expect(factParts('http://internal.local/doc?a=1&b=(2)')).toEqual([
+			{
+				text: 'http://internal.local/doc?a=1&b=(2)',
+				href: 'http://internal.local/doc?a=1&b=(2)'
+			}
+		]);
+		expect(factParts('javascript:alert(1)')).toEqual([{ text: 'javascript:alert(1)', href: null }]);
+		expect(factParts('data:text/html,<script>alert(1)</script>')).toEqual([
+			{ text: 'data:text/html,<script>alert(1)</script>', href: null }
+		]);
+		expect(factParts('Plain value')).toEqual([{ text: 'Plain value', href: null }]);
 	});
 });

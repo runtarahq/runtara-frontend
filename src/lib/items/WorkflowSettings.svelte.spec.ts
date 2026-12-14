@@ -221,4 +221,27 @@ describe('Workflow starts (08)', () => {
 		await expect.element(screen.getByTestId('add-start')).not.toBeInTheDocument();
 		await screen.unmount();
 	});
+
+	it('edits run_label_template on a request start and shows it on the row', async () => {
+		vi.spyOn(core, 'workflowStarts').mockResolvedValue(ok([REQUEST]));
+		const update = vi.spyOn(core, 'updateStart').mockResolvedValue(
+			ok({
+				...REQUEST,
+				configuration: { run_label_template: 'order-{field:/id}' }
+			})
+		);
+		const screen = await render(WorkflowSettings, { workflow: WF });
+		await screen.getByTestId('edit-start').click();
+		await screen.getByTestId('start-run-label-template').fill('order-{field:/id}');
+		await screen.getByTestId('save-start').click();
+		await expect
+			.poll(() => update.mock.calls[0]?.[1])
+			.toEqual({
+				configuration: { run_label_template: 'order-{field:/id}' }
+			});
+		await expect
+			.poll(() => screen.getByTestId('start-line').element().textContent)
+			.toContain('label order-{field:/id}');
+		await screen.unmount();
+	});
 });

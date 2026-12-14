@@ -247,6 +247,32 @@ describe('Waiting on Me (M3.3 & M3.4)', () => {
 		await expect.element(page.getByText('just now')).toBeVisible();
 	});
 
+	it('DecisionView renders fallback deadline wording and clickable http/https links in facts', async () => {
+		const decision = makeDecision({
+			facts: [
+				{ label: 'Order', value: 'https://odoo.example/web#id=42' },
+				{ label: 'Notes', value: 'Check https://shop.example/orders/42. Not javascript:alert(1)' }
+			],
+			deadline: { at: '2026-11-28T09:00:00Z', onTimeout: 'fallback' }
+		});
+		const screen = await render(DecisionView, {
+			decision,
+			timeZone: 'UTC',
+			onsubmit: vi.fn()
+		});
+
+		await expect
+			.element(screen.getByTestId('deadline').first())
+			.toMatchTextContent(/the run carries on with its fallback\./);
+		const links = screen.container.querySelectorAll('dl a');
+		expect(links).toHaveLength(2);
+		expect(links[0].getAttribute('href')).toBe('https://odoo.example/web#id=42');
+		expect(links[0].getAttribute('target')).toBe('_blank');
+		expect(links[0].getAttribute('rel')).toBe('noopener noreferrer');
+		expect(links[1].getAttribute('href')).toBe('https://shop.example/orders/42');
+		await screen.unmount();
+	});
+
 	it('WaitingView pins submitted decision without ?d= (P0-06), shows aria-current (P2-04), and handles My teams empty copy (P1-14)', async () => {
 		const d1 = makeDecision({ id: 'dec_1', question: 'Ship order #1042?' });
 		const d2 = makeDecision({ id: 'dec_2', question: 'Pay Nordlicht bill?' });

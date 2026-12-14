@@ -5,6 +5,7 @@ import {
 	cronOf,
 	nextRuns,
 	presetOf,
+	runLabelTemplate,
 	runWords,
 	startKind,
 	startTitle,
@@ -37,6 +38,10 @@ describe('starts', () => {
 	it('reads whether a request is answered with the run’s result', () => {
 		expect(answersWithResult(trig({ configuration: { synchronous: true } }))).toBe(true);
 		expect(answersWithResult(trig({ configuration: {} }))).toBe(false);
+		expect(
+			runLabelTemplate(trig({ configuration: { run_label_template: 'po-{field:/id}' } }))
+		).toBe('po-{field:/id}');
+		expect(runLabelTemplate(trig({ configuration: {} }))).toBe('');
 	});
 
 	it('round-trips presets and cron', () => {
