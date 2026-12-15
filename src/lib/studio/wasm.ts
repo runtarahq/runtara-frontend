@@ -377,17 +377,55 @@ function plainRuntime(): Promise<Uint8Array> {
 	return runtimeBytes;
 }
 
-/** Runs a compiled expression: in a worker in the browser, stopped past its time; inline in Node. */
-function runWithLimit(bytes: Uint8Array, input: string): Promise<ExpressionRun> {
-	if (isNodeRuntime() || typeof Worker === 'undefined') {
-		return runCompiledExpression(bytes, input);
+/** How long the worker may take to load before expressions are given up on. */
+const WORKER_START_MS = 30_000;
+
+let workerReady: Promise<Worker> | null = null;
+let queue: Promise<unknown> = Promise.resolve();
+
+/** The expression worker, once it has loaded; a worker that fails to load is dropped. */
+function readyWorker(): Promise<Worker> {
+	workerReady ??= new Promise<Worker>((resolve, reject) => {
+		const starting = new Worker(new URL('./expression.worker.ts', import.meta.url), {
+			type: 'module'
+		});
+		worker = starting;
+		const timer = setTimeout(() => fail('the expression worker did not start'), WORKER_START_MS);
+		function fail(reason: string) {
+			clearTimeout(timer);
+			starting.terminate();
+			if (worker === starting) {
+				worker = null;
+				workerReady = null;
+			}
+			reject(new Error(reason));
+		}
+		starting.onerror = () => fail('the expression worker could not load');
+		starting.onmessage = (event: MessageEvent<{ ready?: boolean }>) => {
+			if (!event.data?.ready) return;
+			clearTimeout(timer);
+			starting.onerror = null;
+			resolve(starting);
+		};
+	});
+	return workerReady;
+}
+
+/** Runs one expression in the loaded worker; only its own running counts against its time. */
+async function runInWorker(bytes: Uint8Array, input: string): Promise<ExpressionRun> {
+	let running: Worker;
+	try {
+		running = await readyWorker();
+	} catch (error) {
+		return { ok: false, error: error instanceof Error ? error.message : String(error) };
 	}
-	worker ??= new Worker(new URL('./expression.worker.ts', import.meta.url), { type: 'module' });
-	const running = worker;
 	return new Promise((resolve) => {
 		const timer = setTimeout(() => {
 			running.terminate();
-			if (worker === running) worker = null;
+			if (worker === running) {
+				worker = null;
+				workerReady = null;
+			}
 			resolve({ ok: false, error: 'The expression ran past its limits.' });
 		}, EXPRESSION_TIME_MS);
 		running.onmessage = (event: MessageEvent<ExpressionRun>) => {
@@ -396,6 +434,19 @@ function runWithLimit(bytes: Uint8Array, input: string): Promise<ExpressionRun> 
 		};
 		running.postMessage({ bytes, input });
 	});
+}
+
+/**
+ * Runs a compiled expression: in a worker in the browser, stopped past its time; inline in Node.
+ * Runs go one at a time, so each answer reaches the run that asked and stopping one stops no other.
+ */
+function runWithLimit(bytes: Uint8Array, input: string): Promise<ExpressionRun> {
+	if (isNodeRuntime() || typeof Worker === 'undefined') {
+		return runCompiledExpression(bytes, input);
+	}
+	const run = queue.then(() => runInWorker(bytes, input));
+	queue = run.catch(() => undefined);
+	return run;
 }
 
 /**
