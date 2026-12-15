@@ -18,6 +18,11 @@
 		timeline,
 		waitReason
 	} from '#lib/domain/run.js';
+	import {
+		describeRunPermissions,
+		isNarrowedPermissions,
+		permissionRefusal
+	} from '#lib/domain/run-permissions.js';
 	import { can } from '#lib/app/session.svelte.js';
 	import { aiStepView, formatAiTokens } from '#lib/domain/ai-step.js';
 	import { humanise } from '#lib/domain/decisions.js';
@@ -318,10 +323,33 @@
 		mb === null || !Number.isFinite(mb) ? '—' : `${Math.round(mb)} MB`;
 	const seconds = (s: number | null) => (s === null ? '—' : duration(s * 1000));
 	const json = (v: unknown) => JSON.stringify(v, null, 2);
-	// A permanent error fails the same way again: Run again (with other input) is the way on.
-	const permanentError = $derived(
-		run ? errorEnvelope(run.error ?? run.statusText)?.category === 'permanent' : false
+	// A permanent error (including a permission refusal) fails the same way again:
+	// Run again (with other input or permissions) is the way on.
+	const runRefusal = $derived(
+		run?.status === 'failed'
+			? permissionRefusal(
+					steps.find((s) => s.number === run.failedStep)?.error,
+					run.error ?? run.statusText
+				)
+			: null
 	);
+	const permanentError = $derived(
+		run
+			? Boolean(runRefusal) || errorEnvelope(run.error ?? run.statusText)?.category === 'permanent'
+			: false
+	);
+	const hasNarrowedPermissions = $derived(isNarrowedPermissions(run?.permissions));
+	const permissionRows = $derived.by(() => {
+		if (!run?.permissions || !hasNarrowedPermissions) return [];
+		let resolveSpace: ((id: string) => string | undefined) | undefined;
+		try {
+			const tree = spaceTree();
+			resolveSpace = (id) => tree.get(id)?.name;
+		} catch {
+			resolveSpace = undefined;
+		}
+		return describeRunPermissions(run.permissions, { spaceName: resolveSpace });
+	});
 	// A step cut short when the run was stopped did not fail: it was stopped.
 	function shownStatus(step: RunStep): RunStep['status'] | 'stopped' {
 		return run?.status === 'cancelled' && step.status === 'failed' && !step.error
@@ -346,7 +374,61 @@
 			return envelopeWords(runs);
 		return typeof step.error === 'string' ? step.error : json(step.error);
 	}
+	function stepPermissionRefusal(step: RunStep) {
+		const runs = run ? errorEnvelope(run.error ?? run.statusText) : null;
+		const fallback =
+			runs && (runs.stepId === step.stepId || /_error=true/.test(String(step.error)))
+				? (run?.error ?? run?.statusText)
+				: null;
+		return permissionRefusal(step.error, fallback);
+	}
 </script>
+
+{#snippet stepErrorBlock(step: RunStep)}
+	{@const refusal = stepPermissionRefusal(step)}
+	{#if refusal}
+		<div
+			class="mt-5 rounded-control border border-waiting-border bg-waiting-surface p-3.5"
+			role="region"
+			aria-label="Permission refusal"
+			data-testid="step-permission-refusal"
+			data-refusal-kind={refusal.kind}
+		>
+			<div class="flex flex-wrap items-center justify-between gap-2">
+				<h3 class="text-micro font-semibold tracking-eyebrow text-waiting-strong">
+					BLOCKED BY RUN PERMISSIONS
+				</h3>
+				<span class="mono text-meta text-waiting-text" data-testid="step-permission-refusal-code">
+					{refusal.code}
+				</span>
+			</div>
+			<p
+				class="mt-1.5 text-support font-medium text-ink"
+				data-testid="step-permission-refusal-headline"
+			>
+				{refusal.headline}
+			</p>
+			{#if refusal.detail && refusal.detail !== refusal.code}
+				<p
+					class="mt-1 text-support break-words whitespace-pre-wrap text-secondary"
+					data-testid="step-error"
+				>
+					{refusal.detail}
+				</p>
+			{/if}
+		</div>
+	{:else}
+		<h3 class="mt-5 text-micro font-semibold tracking-eyebrow text-failed-text">ERROR</h3>
+		<!-- Scrollable content must be reachable by keyboard (WCAG scrollable-region-focusable). -->
+		<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+		<pre
+			tabindex="0"
+			role="region"
+			aria-label="Error"
+			class="mt-2 max-h-55 overflow-auto rounded-control bg-failed-surface p-3 mono break-words whitespace-pre-wrap text-failed-text"
+			data-testid="step-error">{stepErrorWords(step)}</pre>
+	{/if}
+{/snippet}
 
 {#if live.error && !run && !(live.error instanceof ApiRequestError && live.error.status === 404)}
 	<div class="mx-auto max-w-page px-4 sm:px-8">
@@ -382,6 +464,15 @@
 						>
 							<Status tone={label.tone} text={statusHead(run.statusText || label.text)} />
 						</span>
+					{/if}
+					{#if hasNarrowedPermissions}
+						<a
+							href="#run-permissions"
+							class="rounded-full border border-waiting-border bg-waiting-surface px-2.5 py-1 text-meta font-medium text-waiting-strong hover:bg-waiting-surface-strong"
+							data-testid="run-permissions-badge"
+						>
+							Narrowed permissions
+						</a>
 					{/if}
 				</div>
 				<dl class="mt-3 flex flex-wrap gap-x-8 gap-y-1 text-support">
@@ -507,6 +598,7 @@
 					{#each visibleSteps as s (s.stepId)}
 						{@const bar = bars.get(s.stepId)}
 						{@const st = shownStatus(s)}
+						{@const refusal = st === 'failed' ? stepPermissionRefusal(s) : null}
 						<li>
 							<button
 								type="button"
@@ -519,6 +611,7 @@
 								data-testid="step"
 								data-status={st}
 								data-number={s.number}
+								data-permission-refusal={refusal ? 'true' : undefined}
 							>
 								<span class="mono text-muted">{s.number}</span>
 								<span
@@ -528,7 +621,9 @@
 										class="size-1.75 shrink-0 rounded-full {st === 'completed'
 											? 'bg-ok'
 											: st === 'failed'
-												? 'bg-failed'
+												? refusal
+													? 'bg-waiting'
+													: 'bg-failed'
 												: st === 'running'
 													? 'bg-running'
 													: st === 'suspended'
@@ -539,6 +634,14 @@
 										aria-hidden="true"
 									></span>
 									<span class="truncate font-medium">{stepTitle(s)}</span>
+									{#if refusal}
+										<span
+											class="shrink-0 rounded-full border border-waiting-border bg-waiting-surface px-1.5 py-0.5 text-2xs font-medium text-waiting-strong"
+											data-testid="step-blocked-badge"
+										>
+											Blocked
+										</span>
+									{/if}
 									<span class="hidden truncate text-muted sm:inline">{s.kindLabel}</span>
 									<span class="sr-only">
 										{st === 'not_run'
@@ -681,15 +784,7 @@
 							</ol>
 						{/if}
 						{#if shownStatus(selected) === 'failed'}
-							<h3 class="mt-5 text-micro font-semibold tracking-eyebrow text-failed-text">ERROR</h3>
-							<!-- Scrollable content must be reachable by keyboard (WCAG scrollable-region-focusable). -->
-							<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-							<pre
-								tabindex="0"
-								role="region"
-								aria-label="Error"
-								class="mt-2 max-h-55 overflow-auto rounded-control bg-failed-surface p-3 mono break-words whitespace-pre-wrap text-failed-text"
-								data-testid="step-error">{stepErrorWords(selected)}</pre>
+							{@render stepErrorBlock(selected)}
 						{:else if selectedAi.hasStructuredOutput}
 							<h3 class="mt-5 text-micro font-semibold tracking-eyebrow text-muted">
 								STRUCTURED OUTPUT
@@ -783,15 +878,7 @@
 								? '—'
 								: json(stepInputs(selected))}</pre>
 						{#if shownStatus(selected) === 'failed'}
-							<h3 class="mt-5 text-micro font-semibold tracking-eyebrow text-failed-text">ERROR</h3>
-							<!-- Scrollable content must be reachable by keyboard (WCAG scrollable-region-focusable). -->
-							<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-							<pre
-								tabindex="0"
-								role="region"
-								aria-label="Error"
-								class="mt-2 max-h-55 overflow-auto rounded-control bg-failed-surface p-3 mono break-words whitespace-pre-wrap text-failed-text"
-								data-testid="step-error">{stepErrorWords(selected)}</pre>
+							{@render stepErrorBlock(selected)}
 						{:else}
 							<h3 class="mt-5 text-micro font-semibold tracking-eyebrow text-muted">OUTPUT</h3>
 							<!-- Scrollable content must be reachable by keyboard (WCAG scrollable-region-focusable). -->
@@ -894,6 +981,62 @@
 					<dd class="mono">{memory(run.maxMemoryMb)}</dd>
 				</dl>
 			</section>
+
+			{#if hasNarrowedPermissions && run.permissions}
+				<section
+					id="run-permissions"
+					class="rounded-container border border-hairline p-5"
+					aria-labelledby="run-permissions-heading"
+					data-testid="run-permissions"
+				>
+					<h2
+						id="run-permissions-heading"
+						class="text-micro font-semibold tracking-eyebrow text-muted"
+					>
+						PERMISSIONS
+						<span class="ml-2 font-normal tracking-normal text-waiting-text normal-case">
+							narrowed for this run
+						</span>
+					</h2>
+					<dl
+						class="mt-3 grid grid-cols-kv gap-x-4 gap-y-2 text-support [&>dd]:min-w-0 [&>dd]:break-words"
+					>
+						{#each permissionRows as row (row.key)}
+							<dt class="text-muted">{row.label}</dt>
+							<dd
+								data-testid="run-permission-{row.key}"
+								data-narrowed={row.narrowed ? 'true' : 'false'}
+							>
+								<span class={row.narrowed ? 'font-medium text-ink' : 'text-secondary'}>
+									{row.summary}
+								</span>
+								{#if row.details?.length}
+									<ul class="mt-1 space-y-0.5 text-meta text-secondary">
+										{#each row.details as line, idx (idx)}
+											<li>{line}</li>
+										{/each}
+									</ul>
+								{/if}
+							</dd>
+						{/each}
+					</dl>
+					<details class="mt-4 text-support">
+						<summary
+							class="inline-flex min-h-7 cursor-pointer items-center text-meta text-muted hover:text-ink"
+						>
+							Raw permissions JSON
+						</summary>
+						<!-- Scrollable content must be reachable by keyboard (WCAG scrollable-region-focusable). -->
+						<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+						<pre
+							tabindex="0"
+							role="region"
+							aria-label="Raw permissions JSON"
+							class="mt-2 max-h-55 overflow-auto rounded-control bg-tint p-3 mono"
+							data-testid="run-permissions-json">{json(run.permissions)}</pre>
+					</details>
+				</section>
+			{/if}
 
 			{#if run.outputs !== undefined && run.outputs !== null}
 				<section

@@ -1490,6 +1490,12 @@ export interface ApiResponseWorkflowInstanceDto {
      * executions started any other way.
      */
     parentInstanceId?: string | null;
+    /**
+     * Effective within-tenant permission set narrowing what this run (and any
+     * children it starts) may reach. Absent when the run holds unrestricted
+     * tenant authority.
+     */
+    permissions?: object | null;
     /** @format double */
     processingOverheadSeconds?: number | null;
     /** @format double */
@@ -2624,6 +2630,11 @@ export interface ExecuteWorkflowRequest {
    */
   debug?: boolean | null;
   inputs: any;
+  /**
+   * Optional within-tenant permission set narrowing what this run (and any
+   * children it starts) may reach.
+   */
+  permissions?: object | null;
   /** Immutable optional execution reference, validated at start. */
   runLabel?: string | null;
 }
@@ -3006,6 +3017,7 @@ export interface LegacyWorkflowInstanceDto {
   maxMemoryMb?: number | null;
   outputs?: any;
   parentInstanceId?: string | null;
+  permissions?: object | null;
   /** @format double */
   processingOverheadSeconds?: number | null;
   /** @format double */
@@ -3764,6 +3776,11 @@ export interface ReplEvalRequest {
   /** Bound session locals from prior `(def name expr)` statements. */
   locals?: Partial<Record<string, any>>;
   /**
+   * Optional within-tenant permission set narrowing what this REPL launch
+   * may reach.
+   */
+  permissions?: object | null;
+  /**
    * Active session `:require` specs (`runtara.core :as wf` and `runtara.string :as str`
    * are pre-bound automatically).
    */
@@ -4217,6 +4234,36 @@ export interface SpacesResponse {
   spaces: Space[];
 }
 
+export interface SshKeyscanKeyDto {
+  /** OpenSSH key algorithm name (e.g. `ssh-ed25519`). */
+  algorithm: string;
+  /** OpenSSH SHA-256 fingerprint (`SHA256:...`) for out-of-band verification. */
+  fingerprint: string;
+  /** Validated `<algorithm> <base64>` string ready to paste into `host_keys`. */
+  publicKey: string;
+}
+
+export interface SshKeyscanRequest {
+  /** Bare hostname or IP address of the remote SSH/SFTP server. */
+  host: string;
+  /**
+   * TCP port (defaults to 22).
+   * @format int32
+   * @min 0
+   */
+  port?: number | null;
+}
+
+export interface SshKeyscanResponse {
+  host: string;
+  keys: SshKeyscanKeyDto[];
+  /**
+   * @format int32
+   * @min 0
+   */
+  port: number;
+}
+
 export interface Start {
   address?: string | null;
   id: string;
@@ -4467,6 +4514,11 @@ export interface TestAgentRequest {
    * Example for calculate: {"input": {"expression": "2 + 2", "variables": {}}}
    */
   input?: object;
+  /**
+   * Optional within-tenant permission set narrowing what this agent test
+   * launch may reach.
+   */
+  permissions?: object | null;
 }
 
 /** Response from testing an agent */
@@ -5102,6 +5154,12 @@ export interface WorkflowInstanceDto {
    * executions started any other way.
    */
   parentInstanceId?: string | null;
+  /**
+   * Effective within-tenant permission set narrowing what this run (and any
+   * children it starts) may reach. Absent when the run holds unrestricted
+   * tenant authority.
+   */
+  permissions?: object | null;
   /** @format double */
   processingOverheadSeconds?: number | null;
   /** @format double */
@@ -6318,6 +6376,24 @@ export class Api<
         path: `/api/runtime/connections/operator/${operatorName}`,
         method: "GET",
         query: query,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * @description Connects just far enough to capture the server's offered host key before aborting without authenticating. Private/loopback/metadata addresses are blocked unless explicitly allowlisted by deployment configuration.
+     *
+     * @tags connections-controller
+     * @name SshKeyscanHandler
+     * @summary Fetch an SSH/SFTP server's public host key and SHA-256 fingerprint.
+     * @request POST:/api/runtime/connections/ssh-keyscan
+     */
+    sshKeyscanHandler: (data: SshKeyscanRequest, params: RequestParams = {}) =>
+      this.request<SshKeyscanResponse, ConnectionErrorResponse>({
+        path: `/api/runtime/connections/ssh-keyscan`,
+        method: "POST",
+        body: data,
+        type: "application/json",
         format: "json",
         ...params,
       }),

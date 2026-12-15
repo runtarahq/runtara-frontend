@@ -2,7 +2,13 @@
 	// The panel in A run (spec 15, "A run on the canvas"): read-only. What the step got and what
 	// it returned in this run, its status and time, and Open run to the run's own page (10).
 	import type { RunDetail, RunStep } from '#lib/api/types.js';
+	import { spaceTree } from '#lib/app/app.svelte.js';
 	import { aiStepView, formatAiTokens } from '#lib/domain/ai-step.js';
+	import {
+		describeRunPermissions,
+		isNarrowedPermissions,
+		permissionRefusal
+	} from '#lib/domain/run-permissions.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Status from '#lib/ui/Status.svelte';
 	import {
@@ -72,8 +78,28 @@
 		return null;
 	});
 
-	const error = $derived(runStep?.status === 'failed' ? errorLine(runStep.error, 400) : '');
+	const refusal = $derived(
+		runStep?.status === 'failed'
+			? permissionRefusal(runStep.error, run?.error ?? run?.statusText)
+			: null
+	);
+	const error = $derived(
+		runStep?.status === 'failed' && !refusal ? errorLine(runStep.error, 400) : ''
+	);
 	const ai = $derived(runStep ? aiStepView(runStep) : null);
+	const narrowedPermissionRows = $derived.by(() => {
+		if (!run?.permissions || !isNarrowedPermissions(run.permissions)) return [];
+		let resolveSpace: ((id: string) => string | undefined) | undefined;
+		try {
+			const tree = spaceTree();
+			resolveSpace = (id) => tree.get(id)?.name;
+		} catch {
+			resolveSpace = undefined;
+		}
+		return describeRunPermissions(run.permissions, { spaceName: resolveSpace }).filter(
+			(row) => row.narrowed
+		);
+	});
 
 	function startInputs(r: RunDetail | null): unknown {
 		const inputs = r?.inputs;
@@ -133,7 +159,22 @@
 				<Status tone={status.tone} text={status.text} />
 			</p>
 		{/if}
-		{#if error}
+		{#if refusal}
+			<div
+				class="mt-2 rounded-control border border-waiting-border bg-waiting-surface px-2.5 py-2 text-support"
+				role="status"
+				data-testid="inspector-permission-refusal"
+				data-refusal-kind={refusal.kind}
+			>
+				<p class="text-2xs font-semibold tracking-eyebrow text-waiting-strong">
+					BLOCKED BY RUN PERMISSIONS
+				</p>
+				<p class="mt-0.5 font-medium text-ink">{refusal.headline}</p>
+				{#if refusal.detail && refusal.detail !== refusal.code}
+					<p class="mt-0.5 text-meta break-words text-secondary">{refusal.detail}</p>
+				{/if}
+			</div>
+		{:else if error}
 			<p class="mt-1 text-support text-failed-text" role="status" data-testid="inspector-run-error">
 				{error}
 			</p>
@@ -173,6 +214,24 @@
 							</dd>
 						</div>
 					{/if}
+				</dl>
+			</section>
+		{/if}
+
+		{#if (!node || isStart) && narrowedPermissionRows.length > 0}
+			<section
+				class="border-b border-hairline px-4 py-3"
+				aria-label="Run permissions"
+				data-testid="inspector-run-permissions"
+			>
+				<h3 class="text-meta font-medium text-waiting-strong">Narrowed permissions</h3>
+				<dl class="mt-1 space-y-1">
+					{#each narrowedPermissionRows as row (row.key)}
+						<div class="flex gap-3 text-support">
+							<dt class="w-28 shrink-0 text-secondary">{row.label}</dt>
+							<dd class="min-w-0 flex-1 text-meta break-words text-ink">{row.summary}</dd>
+						</div>
+					{/each}
 				</dl>
 			</section>
 		{/if}

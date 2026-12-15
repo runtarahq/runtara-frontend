@@ -76,6 +76,24 @@ describe('run detail', () => {
 			/^Steps 1–4 are saved\./
 		);
 	});
+	it('explains a permission refusal without suggesting a retry will succeed', () => {
+		const blockedSteps = steps.map((s) =>
+			s.number === 3
+				? {
+						...s,
+						error: JSON.stringify({
+							code: 'CONNECTION_DENIED',
+							message: "Run permissions do not allow access to connection 'conn-1'",
+							category: 'permanent'
+						})
+					}
+				: s
+		);
+		expect(explanation(run({ failedStep: 3 }), blockedSteps, hhmm)).toEqual({
+			tone: 'plain',
+			text: "Step 3 was blocked by this run's permissions (connection blocked by run permissions). Retrying with the same permissions will be blocked again."
+		});
+	});
 	it('explains a finished retry, in green', () => {
 		const e = explanation(
 			run({

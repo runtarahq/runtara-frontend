@@ -134,13 +134,52 @@ export interface UpdateWorkspaceRequest {
 
 // ---------------------------------------------------------------- connecting an app (existing)
 
+/** Condition expression used by `FormConditions` (`visible` / `required`). */
+export interface FormConditionExpr {
+	op?: string;
+	field?: string;
+	value?: unknown;
+	values?: unknown[];
+	conditions?: FormConditionExpr[];
+	condition?: FormConditionExpr;
+}
+
 /** Existing: one field of a connection type's form (the parts the console uses). */
 export interface ConnectionFormField {
+	type?: string;
 	label?: string | null;
 	description?: string | null;
 	placeholder?: string | null;
+	default?: unknown;
+	order?: number | null;
 	required?: boolean;
 	secret?: boolean;
+	enumValues?: unknown[] | null;
+	control?: {
+		kind?: string;
+		options?: Array<{ value: unknown; label: string }>;
+	} | null;
+	conditions?: {
+		visible?: FormConditionExpr | null;
+		required?: FormConditionExpr | null;
+	} | null;
+}
+
+export interface SshKeyscanRequest {
+	host: string;
+	port?: number;
+}
+
+export interface SshKeyscanKey {
+	algorithm: string;
+	publicKey: string;
+	fingerprint: string;
+}
+
+export interface SshKeyscanResponse {
+	host: string;
+	port: number;
+	keys: SshKeyscanKey[];
 }
 
 /** Existing ConnectionTypeDto, the parts the console uses. */
@@ -594,6 +633,49 @@ export interface ExecutionSummary {
 	byDisplayStatus: Record<RunStatus, number>;
 }
 
+/** One side (`allow` or `deny`) of a space/tag/id scope rule. */
+export interface RunPermissionScopePart {
+	spaces?: string[];
+	tags?: string[];
+	ids?: string[];
+}
+
+/** A single space/tag/id scope rule (`deny` wins over `allow`). */
+export interface RunPermissionScopeRule {
+	allow?: RunPermissionScopePart;
+	deny?: RunPermissionScopePart;
+}
+
+/** Which child workflows a run may start (`"any"`, one rule, or a stacked conjunction of rules). */
+export type RunStartPermission = 'any' | RunPermissionScopeRule | RunPermissionScopeRule[];
+
+/** Which connections a run may reach across all connection-bearing host endpoints. */
+export type RunConnectionsPermission =
+	'any' | 'declared' | RunPermissionScopeRule | RunPermissionScopeRule[];
+
+/** Unauthenticated outbound public HTTP policy. */
+export type RunPublicHttpPermission = 'any' | 'none' | { allowHosts: string[] };
+
+/** Signal sending policy (`send-signal`). */
+export type RunSignalPermission =
+	'any' | 'lineage' | 'none' | { lineage?: boolean; actionKeys?: string[] };
+
+/** Child control policy (`cancel`, `pause`, `resume`). */
+export type RunControlPermission = 'children' | 'none';
+
+/** Control read policy (`runs_query`, `runs_latest`, `list_workflows`). */
+export type RunReadsPermission = 'tenant' | 'lineage';
+
+/** Effective within-tenant permission set stored on a run (`docs/run-permissions.md`). */
+export interface RunPermissions {
+	start?: RunStartPermission;
+	signal?: RunSignalPermission;
+	control?: RunControlPermission;
+	connections?: RunConnectionsPermission;
+	publicHttp?: RunPublicHttpPermission;
+	reads?: RunReadsPermission;
+}
+
 export interface RunDetail extends RunSummary {
 	version: number;
 	startedByAt: string;
@@ -620,6 +702,8 @@ export interface RunDetail extends RunSummary {
 	outputs?: unknown;
 	/** The version this run executed. */
 	usedVersion?: number;
+	/** Effective narrowed permission set; absent when the run holds unrestricted tenant authority. */
+	permissions?: RunPermissions | null;
 }
 
 export type SuspensionReason =
