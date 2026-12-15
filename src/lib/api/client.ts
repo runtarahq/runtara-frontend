@@ -38,6 +38,7 @@ export function plainRefusal(status: number, message: string): string {
 		'trigger:update': 'change starts',
 		'trigger:delete': 'remove starts',
 		'connection:create': 'connect apps',
+		'connection:delete': 'remove connections',
 		'workflow:folder_rename': 'change spaces'
 	};
 	const action = what[`${m[1]}:${m[2]}`.toLowerCase()] ?? 'do that';
@@ -608,6 +609,9 @@ export const core = {
 		callGeneratedPlain<T.ConnectionTypesResponse>(runtimeApi.api.listConnectionTypesHandler()),
 	connectionOffer: (req: T.CreateConnectionRequest) =>
 		callGeneratedPlain<T.ConnectionOfferResponse>(runtimeApi.api.offerForCreateHandler(req)),
+	/** Removes the connection; workflows that use it fail at those steps until they get another. */
+	removeConnection: (id: string) =>
+		callGeneratedPlain<void>(runtimeApi.api.deleteConnectionHandler(enc(id))),
 	createConnection: (req: T.CreateConnectionRequest) =>
 		callGeneratedPlain<T.CreateConnectionResponse>(runtimeApi.api.createConnectionHandler(req))
 };
