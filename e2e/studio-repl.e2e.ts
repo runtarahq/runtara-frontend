@@ -189,10 +189,27 @@ async function parseReplExchange(res: Response): Promise<ReplEvalExchange> {
 	};
 }
 
+/**
+ * The reply to this expression's own request: an earlier evaluation (such as a step's
+ * automatic one) can still be answering, and taking its reply would read the wrong value.
+ */
+function isReplEvalResponseFor(expr: string): (res: Response) => boolean {
+	const source = expr.trim();
+	return (res) => {
+		if (!isReplEvalResponse(res)) return false;
+		try {
+			const body: unknown = res.request().postDataJSON();
+			return isRecord(body) && body.source === source;
+		} catch {
+			return false;
+		}
+	};
+}
+
 async function evalInRepl(page: Page, expr: string): Promise<ReplEvalExchange> {
 	await openReplDrawer(page);
 	await fillReplInput(page, expr);
-	const responsePromise = page.waitForResponse(isReplEvalResponse);
+	const responsePromise = page.waitForResponse(isReplEvalResponseFor(expr));
 	await page.getByTestId('repl-eval-btn').click();
 	const res = await responsePromise;
 	return parseReplExchange(res);
