@@ -1,5 +1,6 @@
 // Run detail (10): the plain sentence under the header, and timeline geometry.
 import type { RunDetail, RunStep } from '#lib/api/types.js';
+import { permissionRefusal } from './run-permissions.js';
 
 function range(a: number, b: number): string {
 	return a === b ? `Step ${a}` : `Steps ${a}${b - a === 1 ? ' and ' : '–'}${b}`;
@@ -14,6 +15,14 @@ export function explanation(
 	const total = steps.length;
 	if (run.status === 'failed' && run.failedStep) {
 		const n = run.failedStep;
+		const failed = steps.find((s) => s.number === n);
+		const refusal = permissionRefusal(failed?.error, run.error ?? run.statusText);
+		if (refusal) {
+			return {
+				text: `Step ${n} was blocked by this run's permissions (${refusal.headline.toLowerCase()}). Retrying with the same permissions will be blocked again.`,
+				tone: 'plain'
+			};
+		}
 		const saved = n > 1 ? `${range(1, n - 1)} ${n - 1 === 1 ? 'is' : 'are'} saved. ` : '';
 		const tail = n > 1 ? '; nothing before it runs again.' : '.';
 		return {

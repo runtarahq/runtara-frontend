@@ -399,4 +399,146 @@ describe('ConnectView (M2)', () => {
 		expect(createSpy.mock.calls[0]?.[0]).toMatchObject({ spaceId: 'sp_top' });
 		await screen.unmount();
 	});
+
+	it('scans SFTP host keys, trusts fingerprint into host_keys, and switches auth_method fields', async () => {
+		mockPageUrl.current = new URL('http://localhost/connect?app=sftp&space=sp_fin');
+		const sftpType: ConnectionType = {
+			integrationId: 'sftp',
+			displayName: 'SFTP',
+			category: 'Files',
+			description: 'SSH File Transfer Protocol',
+			sealedFields: ['private_key', 'password'],
+			formDefinition: {
+				fields: {
+					host: { type: 'string', label: 'Host', required: true, order: 1 },
+					port: { type: 'number', label: 'Port', default: 22, order: 2 },
+					username: { type: 'string', label: 'Username', required: true, order: 3 },
+					host_keys: { type: 'array', label: 'Pinned Host Keys', required: true, order: 4 },
+					auth_method: {
+						type: 'string',
+						label: 'Auth Method',
+						default: 'private_key',
+						required: true,
+						order: 5,
+						control: {
+							kind: 'select',
+							options: [
+								{ value: 'private_key', label: 'Private Key' },
+								{ value: 'password', label: 'Password' }
+							]
+						}
+					},
+					private_key: {
+						type: 'string',
+						label: 'Private Key',
+						secret: true,
+						order: 6,
+						control: { kind: 'secret_textarea' },
+						conditions: {
+							visible: { op: 'eq', field: 'auth_method', value: 'private_key' },
+							required: { op: 'eq', field: 'auth_method', value: 'private_key' }
+						}
+					},
+					password: {
+						type: 'string',
+						label: 'Password',
+						secret: true,
+						order: 7,
+						control: { kind: 'password' },
+						conditions: {
+							visible: { op: 'eq', field: 'auth_method', value: 'password' },
+							required: { op: 'eq', field: 'auth_method', value: 'password' }
+						}
+					}
+				}
+			}
+		};
+		vi.spyOn(core, 'connectionTypes').mockResolvedValue({
+			connectionTypes: [sftpType],
+			count: 1,
+			success: true
+		});
+		vi.spyOn(core, 'connections').mockResolvedValue({
+			data: {
+				content: [],
+				number: 0,
+				size: 200,
+				totalElements: 0,
+				totalPages: 0,
+				first: true,
+				last: true,
+				numberOfElements: 0
+			},
+			cursor: '1'
+		});
+		const keyscanSpy = vi.spyOn(core, 'sshKeyscan').mockResolvedValue({
+			host: 'sftp.partner.example',
+			port: 2222,
+			keys: [
+				{
+					algorithm: 'ssh-ed25519',
+					publicKey:
+						'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl',
+					fingerprint: 'SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU'
+				}
+			]
+		});
+		const offerSpy = vi.spyOn(core, 'connectionOffer').mockResolvedValue({
+			connectionId: 'cn_sftp_1',
+			offer: {
+				kid: 'k1',
+				keyset: 'ks1',
+				item: 'cn_sftp_1',
+				field: 'password',
+				public_key: 'invalid-base64',
+				policy: {}
+			},
+			fields: { password: 'password' }
+		});
+
+		const screen = await render(ConnectView);
+		await expect.element(screen.getByTestId('field-private_key')).toBeVisible();
+		await expect.element(screen.getByTestId('field-password')).not.toBeInTheDocument();
+
+		await screen.getByTestId('field-host').fill('sftp.partner.example');
+		await screen.getByTestId('field-port').fill('2222');
+		await screen.getByTestId('field-username').fill('etl');
+
+		await screen.getByTestId('sftp-keyscan-btn').click();
+		await expect.poll(() => keyscanSpy.mock.calls.length).toBe(1);
+		expect(keyscanSpy).toHaveBeenCalledWith({ host: 'sftp.partner.example', port: 2222 });
+		await expect.element(screen.getByTestId('sftp-keyscan-results')).toBeVisible();
+		expect(screen.getByTestId('sftp-keyscan-results').element().textContent).toContain(
+			'SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU'
+		);
+
+		await screen.getByTestId('sftp-trust-key').click();
+		const hostKeysEl = screen.getByTestId('field-host_keys').element() as HTMLTextAreaElement;
+		expect(hostKeysEl.value).toContain('ssh-ed25519 AAAAC3NzaC1lZDI1NTE5');
+
+		// Switch auth_method to password: password field appears, private_key disappears.
+		await screen.getByTestId('field-auth_method').selectOptions('password');
+		await expect.element(screen.getByTestId('field-password')).toBeVisible();
+		await expect.element(screen.getByTestId('field-private_key')).not.toBeInTheDocument();
+
+		await screen.getByTestId('field-password').fill('s3cr3t!');
+		await screen.getByTestId('save-connection').click();
+		await expect.poll(() => offerSpy.mock.calls.length).toBe(1);
+		expect(offerSpy.mock.calls[0]?.[0]).toMatchObject({
+			integrationId: 'sftp',
+			connectionParameters: {
+				host: 'sftp.partner.example',
+				port: 2222,
+				username: 'etl',
+				host_keys: [
+					'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl'
+				],
+				auth_method: 'password',
+				password: { $entered: true }
+			}
+		});
+		// Inactive private_key field must NOT be sent when auth_method is password.
+		expect(offerSpy.mock.calls[0]?.[0].connectionParameters).not.toHaveProperty('private_key');
+		await screen.unmount();
+	});
 });

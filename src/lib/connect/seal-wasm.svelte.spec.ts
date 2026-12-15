@@ -1,18 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { wasmSeal } from './seal-wasm';
 
-function toBase64Url(bytes: Uint8Array): string {
-	let bin = '';
-	for (const b of bytes) bin += String.fromCharCode(b);
-	return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-}
-
-async function generateX25519PublicKeyBase64Url(): Promise<string> {
-	const kp = await crypto.subtle.generateKey({ name: 'X25519' }, true, ['deriveBits']);
-	const raw = new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey));
-	expect(raw).toHaveLength(32);
-	return toBase64Url(raw);
-}
+// Public X-Wing (1216-byte) test vector key from seal's `vectors/envelope.json`.
+const XWING_PUBLIC_KEY =
+	'CBCIBpGdl5bOzFZZcseBgZrDb-OF-vFCxwhzocJ-VntSLjI9cXoU3xd_6SZ5mldOvjNZ1NNx7DQwZIggFZoLLjPMRYy9mSfI2MMeSgNMvmQKXvAFARSkpFCwnCQEMiFhTTAOk8yDWXxRkQeYaSDCmRMwuDwnYxIaKdQkzDOLhdNCInUgSPCevodhtyM7mIkwIwZ9jwMjl6ycWZQ577pNBgtM82eD0TSmOPoA05mQGNwNrQqEXuWqbTiSLKS5Twq158YvTgeUtFpNy7mMM1mU1Ji9mrBF17nIMICHz9sN4enOOuwY5PsautpZy-pXwjWK1llmESGkCKDK9ArDIwwiHSbEsYQXYutv3JUCQ-JyuXcWCwIa1fB02kWD57dq06ijugtpvlZpt3mm7-FFuxMTcwaVyEIAPtO6quOmGSQ6UUevB1tp1JpAZYCdY-UHtffBWWa9jpMoPkibvqgq3TzAfLFF4OgTK_YbIpHLGagaxfdVthrGMXs-depqOTFa3UrAUBhEUdk0POMUJIBOKgplLXIjvxfJi7gf46tj_tBiipyzTxzLygIDDNQFC6tUp-vIEcSH8llKMqoBi1m8JwubfEm8dHc822t3NEhc_2xaGnt0sulxPAPEd5A20gHPEbGaDITGTsWXHWAa3MW5rfl5R2mf20B8s-d_EpE7VcV-f2s72Ah5gwEM0Bm_MgImzWt98CEDAJsj4pwL5VV9pcYm6NI_NbMjCaO0_fK5jaggiKgkPJe2viap5_aF2qxr51YZTtEUxgWI2bZ-9McNRdvFooagBnqkxqZOKmWVvcabHrKr3mOqpYSp0spaV9OwzNm4dNID-3iFVzeulgABtJkFPVAG1zFag4IIMsmtTcS_2CYHJ1zAsDJ4o8jHiMxzTmcWgvqFhSiOVNY9khRC0mw6UDmpAPFp8eUb69qKVbgmtlyaG9bCb3gsZHYGpkJhhWkxZ1qmSJjNCMkkDYJ5qqFhUNUfF3dcW7W_kMIYrHV7fAgLvJxqKpxaJHOYHGwhQkqxy7ww9gUfH_bJZLchIXGM-jtmkrKddyWtTUXAmvHAN9etoKM0jcRF1Et8_3s_oQqpBGmAukhwY9W3CYWF10daP7q4l1SSxSS8skBNeGGPouGZ1XuUi_GEpja3qYqVzMBJc8m62EpcWnYPGmATg2K1qQKqJcxT5tBMwGMZANQNtJmVqdZQp-Rqu0e3x3PJxes6Y8cwqHmokazIVjUzs8FCszkQGIa3GfdAaJKoK2lOIVYJAdATEzKlazBku9d749UlpCc4TPphgVie3jgra5o1V1Ruk0oBO7OK2bBrD2adDSRorbocIGVTr-MZORkpT7EyGZVv8fYhSRpXGbqiyOoOomipiFoszxO26DsQMwidPaIUduaBlcOe1tjM8yBIWGysKww-EhZGORFN0mUX5-o4HEUDeHGHoqGfbBmLMdJHaOyAaawybqWiJdg_ChrByfUVAecD80ihKiR-aiSPpWA1cKBTUwAioudUshIqGqwtIKWJDMqXB5WzveHI3SK8dKgafr_RL6SCZNuFqEt8EMNtcnFKYrPsx_Hv-nRcm6CiUmMEU7i9YScGIPtsbd6rpj4hrMw1qCl8WsmbWsValX-vNg';
 
 describe('seal-wasm in the browser', () => {
 	it('loads, refuses an offer that is not a real key, and never echoes the secret', async () => {
@@ -32,11 +23,10 @@ describe('seal-wasm in the browser', () => {
 		expect(String(err)).not.toContain('super-secret-value');
 	});
 
-	it('seals secrets under a valid 32-byte X25519 key and policy into a fresh HPKE envelope without leaking plaintext', async () => {
-		const publicKey = await generateX25519PublicKeyBase64Url();
+	it('seals secrets under a valid X-Wing public key and policy into a fresh HPKE v2 envelope without leaking plaintext', async () => {
 		const secretValue = 'sk_live_very_secret_token_987654';
 		const offer = {
-			public_key: publicKey,
+			public_key: XWING_PUBLIC_KEY,
 			kid: 'k1',
 			keyset: 'connections',
 			item: 'conn_1',
@@ -55,7 +45,7 @@ describe('seal-wasm in the browser', () => {
 		const env2 = await wasmSeal(offer, { token: secretValue });
 
 		expect(env1).toMatchObject({
-			v: 1,
+			v: 2,
 			kid: 'k1',
 			keyset: 'connections'
 		});

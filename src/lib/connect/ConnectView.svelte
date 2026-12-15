@@ -3,7 +3,13 @@
 	import { untrack } from 'svelte';
 	import { page } from '$app/state';
 	import { ApiRequestError, core } from '#lib/api/client.js';
-	import type { ConnectionSummary, ConnectionType } from '#lib/api/types.js';
+	import type {
+		ConnectionFormField,
+		ConnectionSummary,
+		ConnectionType,
+		FormConditionExpr,
+		SshKeyscanKey
+	} from '#lib/api/types.js';
 	import { safePath } from '#lib/app/access.js';
 	import { spaceTree } from '#lib/app/app.svelte.js';
 	import { notify } from '#lib/app/notices.svelte.js';
@@ -71,11 +77,71 @@
 				)
 			: []
 	);
-	const fields = $derived(Object.entries(type?.formDefinition.fields ?? {}));
-	const secrets = $derived(
-		type?.sealedFields ?? fields.filter(([, f]) => f.secret).map(([n]) => n)
+	const allFields = $derived(
+		Object.entries(type?.formDefinition.fields ?? {}).sort(
+			([, a], [, b]) => (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER)
+		)
 	);
-	const sealedSet = $derived(new Set(secrets));
+
+	function strVal(v: string | number | undefined | null): string {
+		return v === undefined || v === null ? '' : String(v);
+	}
+
+	function primitiveStr(v: unknown): string {
+		if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') {
+			return String(v);
+		}
+		return '';
+	}
+
+	function evalCondition(
+		expr: FormConditionExpr | null | undefined,
+		vals: Record<string, string | number>
+	): boolean {
+		if (!expr) return true;
+		const op = expr.op ?? '';
+		if (op === 'eq' && expr.field) {
+			return strVal(vals[expr.field]) === primitiveStr(expr.value);
+		}
+		if (op === 'ne' && expr.field) {
+			return strVal(vals[expr.field]) !== primitiveStr(expr.value);
+		}
+		if (op === 'in' && expr.field && Array.isArray(expr.values)) {
+			const cur = strVal(vals[expr.field]);
+			return expr.values.some((v) => primitiveStr(v) === cur);
+		}
+		if (op === 'and' && Array.isArray(expr.conditions)) {
+			return expr.conditions.every((c) => evalCondition(c, vals));
+		}
+		if (op === 'or' && Array.isArray(expr.conditions)) {
+			return expr.conditions.some((c) => evalCondition(c, vals));
+		}
+		if (op === 'not' && expr.condition) {
+			return !evalCondition(expr.condition, vals);
+		}
+		return true;
+	}
+
+	let title = $state('');
+	let spaceId = $state('');
+	let values = $state<Record<string, string | number>>({});
+	let saving = $state(false);
+	let error = $state<string | null>(null);
+
+	// SFTP host-key scan state (inspect fingerprints before trusting into host_keys).
+	let keyscanBusy = $state(false);
+	let keyscanError = $state<string | null>(null);
+	let scannedKeys = $state<SshKeyscanKey[]>([]);
+
+	const fields = $derived(
+		allFields.filter(([, f]) => evalCondition(f.conditions?.visible, values))
+	);
+	const fieldRequired = (f: ConnectionFormField): boolean =>
+		!!f.required || (!!f.conditions?.required && evalCondition(f.conditions.required, values));
+
+	const allSealedSet = $derived(
+		new Set(type?.sealedFields ?? allFields.filter(([, f]) => f.secret).map(([n]) => n))
+	);
 	const trimmedSet = $derived(new Set(type?.trimmedFields ?? []));
 	const firstDimension = $derived(tree.firstDimension());
 	const spaces = $derived(
@@ -84,11 +150,6 @@
 		)
 	);
 
-	let title = $state('');
-	let spaceId = $state('');
-	let values = $state<Record<string, string>>({});
-	let saving = $state(false);
-	let error = $state<string | null>(null);
 	// A fresh form for each app; only reset when the picked app changes (never on background SSE space updates).
 	let initializedFor = '';
 	$effect(() => {
@@ -110,13 +171,77 @@
 				requestedSpace && spaces.some((s) => s.id === requestedSpace)
 					? requestedSpace
 					: tree.top.id;
-			values = {};
+			const defaults: Record<string, string> = {};
+			for (const [fieldName, f] of Object.entries(currentType.formDefinition.fields ?? {})) {
+				if (f.default !== undefined && f.default !== null) {
+					defaults[fieldName] = Array.isArray(f.default)
+						? f.default.map(primitiveStr).filter(Boolean).join('\n')
+						: primitiveStr(f.default);
+				}
+			}
+			values = defaults;
 			error = null;
+			keyscanError = null;
+			scannedKeys = [];
 		});
 	});
 	const missing = $derived(
-		!title.trim() || fields.some(([n, f]) => f.required && !(values[n] ?? '').trim())
+		!title.trim() || fields.some(([n, f]) => fieldRequired(f) && !strVal(values[n]).trim())
 	);
+
+	function parseArrayLines(raw: string): string[] {
+		return raw
+			.split(/\r?\n/)
+			.map((line) => line.trim())
+			.filter(Boolean);
+	}
+
+	async function scanSshHostKey() {
+		const host = strVal(values.host).trim();
+		if (!host || keyscanBusy) return;
+		keyscanBusy = true;
+		keyscanError = null;
+		scannedKeys = [];
+		try {
+			const portNum = Number(values.port);
+			const res = await core.sshKeyscan({
+				host,
+				port: Number.isInteger(portNum) && portNum > 0 && portNum <= 65535 ? portNum : 22
+			});
+			scannedKeys = res.keys;
+			if (!res.keys.length) {
+				keyscanError = 'No SSH host keys were returned by that server.';
+			}
+		} catch (err) {
+			keyscanError =
+				err instanceof ApiRequestError ? err.message : 'Could not scan host key from that server.';
+		} finally {
+			keyscanBusy = false;
+		}
+	}
+
+	function trustScannedKey(publicKey: string) {
+		const existingLines = parseArrayLines(strVal(values.host_keys));
+		if (!existingLines.includes(publicKey)) {
+			values.host_keys = [...existingLines, publicKey].join('\n');
+		}
+	}
+
+	function fieldOptions(f: ConnectionFormField): Array<{ value: string; label: string }> {
+		if (f.control?.options?.length) {
+			return f.control.options.map((opt) => ({
+				value: primitiveStr(opt.value),
+				label: opt.label
+			}));
+		}
+		if (f.enumValues?.length) {
+			return f.enumValues.map((v) => {
+				const text = primitiveStr(v);
+				return { value: text, label: text };
+			});
+		}
+		return [];
+	}
 
 	async function connect(e: SubmitEvent) {
 		e.preventDefault();
@@ -124,8 +249,32 @@
 		saving = true;
 		error = null;
 		const connectionParameters: Record<string, unknown> = {};
-		for (const [n] of fields)
-			connectionParameters[n] = sealedSet.has(n) ? { $entered: true } : (values[n] ?? '').trim();
+		const secretsToSeal: string[] = [];
+		for (const [n, f] of fields) {
+			const raw = strVal(values[n]);
+			if (allSealedSet.has(n)) {
+				if (raw.length > 0 || fieldRequired(f)) {
+					connectionParameters[n] = { $entered: true };
+					secretsToSeal.push(n);
+				}
+			} else if (f.type === 'array') {
+				const lines = parseArrayLines(raw);
+				if (lines.length || fieldRequired(f)) {
+					connectionParameters[n] = lines;
+				}
+			} else if (f.type === 'number') {
+				const trimmed = raw.trim();
+				if (trimmed) {
+					const num = Number(trimmed);
+					connectionParameters[n] = Number.isNaN(num) ? trimmed : num;
+				}
+			} else {
+				const trimmed = raw.trim();
+				if (trimmed || fieldRequired(f)) {
+					connectionParameters[n] = trimmed;
+				}
+			}
+		}
 		const req = {
 			title: title.trim(),
 			integrationId: type.integrationId,
@@ -134,11 +283,11 @@
 		};
 		try {
 			let sealed: { connectionId?: string; sealedSecrets?: Record<string, unknown> } = {};
-			if (secrets.length) {
+			if (secretsToSeal.length) {
 				const offer = await core.connectionOffer(req);
 				const plain = Object.fromEntries(
-					secrets.map((n) => {
-						const raw = values[n] ?? '';
+					secretsToSeal.map((n) => {
+						const raw = strVal(values[n]);
 						return [offer.fields?.[n] ?? n, trimmedSet.has(n) ? raw.trim() : raw];
 					})
 				);
@@ -163,6 +312,8 @@
 	}
 	const field =
 		'h-9 w-full rounded-control border border-hairline px-3 text-body focus:border-border-focus';
+	const textareaField =
+		'w-full rounded-control border border-hairline px-3 py-2 text-body focus:border-border-focus';
 	const row = 'grid grid-cols-1 gap-1.5 sm:grid-cols-kv-lg sm:items-start sm:gap-4';
 </script>
 
@@ -294,22 +445,115 @@
 						</select>
 					</label>
 					{#each fields as [name, f] (name)}
-						<label class={row}>
-							<span class="pt-2 text-support font-medium">
-								{f.label ?? name}{#if f.required}
+						{@const isRequired = fieldRequired(f)}
+						{@const options = fieldOptions(f)}
+						{@const isSelect = f.control?.kind === 'select' || options.length > 0}
+						{@const isTextarea =
+							f.control?.kind === 'textarea' ||
+							f.control?.kind === 'secret_textarea' ||
+							f.type === 'array'}
+						<div class={row}>
+							<label class="pt-2 text-support font-medium" for="field-{name}">
+								{f.label ?? name}{#if isRequired}
 									<span class="ml-1 text-failed-text" aria-hidden="true">*</span>{/if}
-							</span>
+							</label>
 							<span class="flex flex-col gap-1">
-								<input
-									class="{field} {f.secret ? 'mono' : ''}"
-									type={f.secret ? 'password' : 'text'}
-									autocomplete={f.secret ? 'new-password' : 'off'}
-									placeholder={f.placeholder ?? ''}
-									required={!!f.required}
-									aria-required={f.required ? 'true' : undefined}
-									bind:value={values[name]}
-									data-testid="field-{name}"
-								/>
+								{#if isSelect}
+									<select
+										id="field-{name}"
+										class="{field} bg-white"
+										required={isRequired}
+										aria-required={isRequired ? 'true' : undefined}
+										bind:value={values[name]}
+										data-testid="field-{name}"
+									>
+										{#each options as opt (opt.value)}
+											<option value={opt.value}>{opt.label}</option>
+										{/each}
+									</select>
+								{:else if isTextarea}
+									<textarea
+										id="field-{name}"
+										class="{textareaField} {f.secret || f.type === 'array' ? 'mono' : ''}"
+										rows={f.control?.kind === 'secret_textarea' ? 5 : 3}
+										autocomplete="off"
+										spellcheck="false"
+										placeholder={f.placeholder ?? ''}
+										required={isRequired}
+										aria-required={isRequired ? 'true' : undefined}
+										bind:value={values[name]}
+										data-testid="field-{name}"></textarea>
+								{:else}
+									<input
+										id="field-{name}"
+										class="{field} {f.secret ? 'mono' : ''}"
+										type={f.secret ? 'password' : f.type === 'number' ? 'number' : 'text'}
+										autocomplete={f.secret ? 'new-password' : 'off'}
+										placeholder={f.placeholder ?? ''}
+										required={isRequired}
+										aria-required={isRequired ? 'true' : undefined}
+										bind:value={values[name]}
+										data-testid="field-{name}"
+									/>
+								{/if}
+								{#if type.integrationId === 'sftp' && name === 'host_keys'}
+									<div class="mt-1 flex flex-col gap-2">
+										<div class="flex flex-wrap items-center gap-2">
+											<Button
+												variant="secondary"
+												type="button"
+												disabled={!strVal(values.host).trim() || keyscanBusy}
+												onclick={scanSshHostKey}
+												testid="sftp-keyscan-btn"
+											>
+												{keyscanBusy ? 'Fetching host key…' : 'Fetch host key'}
+											</Button>
+											<span class="text-meta text-muted">
+												Verify the SHA-256 fingerprint out of band before trusting.
+											</span>
+										</div>
+										{#if keyscanError}
+											<p
+												class="text-support text-failed-text"
+												role="alert"
+												data-testid="sftp-keyscan-error"
+											>
+												{keyscanError}
+											</p>
+										{/if}
+										{#if scannedKeys.length}
+											<ul
+												class="flex flex-col gap-2 rounded-control border border-hairline bg-white p-3"
+												data-testid="sftp-keyscan-results"
+											>
+												{#each scannedKeys as k (k.publicKey)}
+													{@const trusted = parseArrayLines(strVal(values.host_keys)).includes(
+														k.publicKey
+													)}
+													<li
+														class="flex flex-wrap items-center justify-between gap-2 text-support"
+													>
+														<span class="flex min-w-0 flex-col">
+															<span class="font-medium">{k.algorithm}</span>
+															<code class="truncate mono text-meta text-secondary">
+																{k.fingerprint}
+															</code>
+														</span>
+														<Button
+															variant="secondary"
+															type="button"
+															disabled={trusted}
+															onclick={() => trustScannedKey(k.publicKey)}
+															testid="sftp-trust-key"
+														>
+															{trusted ? 'Trusted' : 'Trust this host key'}
+														</Button>
+													</li>
+												{/each}
+											</ul>
+										{/if}
+									</div>
+								{/if}
 								{#if f.description}
 									<span class="text-support text-muted">{f.description}</span>
 								{/if}
@@ -319,7 +563,7 @@
 									</span>
 								{/if}
 							</span>
-						</label>
+						</div>
 					{/each}
 					{#if error}<p class="text-support text-failed-text" role="alert">{error}</p>{/if}
 					<div class="flex justify-end gap-2">

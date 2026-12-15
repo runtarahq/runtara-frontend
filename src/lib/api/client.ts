@@ -609,6 +609,9 @@ export const core = {
 		callGeneratedPlain<T.ConnectionTypesResponse>(runtimeApi.api.listConnectionTypesHandler()),
 	connectionOffer: (req: T.CreateConnectionRequest) =>
 		callGeneratedPlain<T.ConnectionOfferResponse>(runtimeApi.api.offerForCreateHandler(req)),
+	/** Engine-side SSRF-guarded SSH host-key scan for SFTP connection setup. */
+	sshKeyscan: (body: T.SshKeyscanRequest) =>
+		plain<T.SshKeyscanResponse>('POST', `${RT}/connections/ssh-keyscan`, body),
 	/** Removes the connection; workflows that use it fail at those steps until they get another. */
 	removeConnection: (id: string) =>
 		callGeneratedPlain<void>(runtimeApi.api.deleteConnectionHandler(enc(id))),

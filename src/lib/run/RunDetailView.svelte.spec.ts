@@ -910,4 +910,181 @@ describe('RunDetailView (M2)', () => {
 		await expect.element(toggle).toHaveTextContent('Hide 2 steps not taken');
 		await screen.unmount();
 	});
+
+	it('hides the permissions card on unrestricted runs and shows narrowed permissions with resolved space names', async () => {
+		vi.spyOn(core, 'spaces').mockResolvedValue({
+			data: {
+				spaces: [
+					...SPACES,
+					{
+						id: 'sp_support',
+						name: 'Support',
+						slug: 'support',
+						parentId: 'sp_top',
+						dimensionId: 'dim_fn',
+						path: [{ id: 'sp_top', name: 'Acme', slug: 'acme' }],
+						icon: null,
+						createdAt: '2026-01-01T00:00:00Z'
+					}
+				],
+				dimensions: DIMENSIONS
+			},
+			cursor: '1'
+		});
+		await reloadSpaces();
+
+		vi.spyOn(core, 'run').mockResolvedValue({
+			data: makeRun({ status: 'completed', statusText: 'Finished', durationMs: 25 }),
+			cursor: '1'
+		});
+		vi.spyOn(core, 'steps').mockResolvedValue({
+			data: {
+				count: 1,
+				instanceId: 'run_1',
+				workflowId: 'wf_1',
+				limit: 50,
+				offset: 0,
+				totalCount: 1,
+				steps: [{ ...STEPS[0], status: 'completed', durationMs: 25 }]
+			},
+			cursor: '1'
+		});
+
+		const unrestricted = await render(RunDetailView, { runId: 'run_1' });
+		await expect.element(unrestricted.getByTestId('run-details')).toBeVisible();
+		await expect.element(unrestricted.getByTestId('run-permissions')).not.toBeInTheDocument();
+		await expect.element(unrestricted.getByTestId('run-permissions-badge')).not.toBeInTheDocument();
+		await unrestricted.unmount();
+
+		vi.spyOn(core, 'run').mockResolvedValue({
+			data: makeRun({
+				id: 'run_narrow',
+				status: 'completed',
+				statusText: 'Finished',
+				durationMs: 25,
+				permissions: {
+					start: { allow: { spaces: ['sp_support'], tags: ['ai-tool'] } },
+					connections: 'declared',
+					publicHttp: 'none',
+					signal: 'lineage',
+					control: 'none',
+					reads: 'lineage'
+				}
+			}),
+			cursor: '2'
+		});
+
+		const narrowed = await render(RunDetailView, { runId: 'run_narrow' });
+		await expect
+			.element(narrowed.getByTestId('run-permissions-badge'))
+			.toHaveTextContent('Narrowed permissions');
+		await expect.element(narrowed.getByTestId('run-permissions')).toBeVisible();
+		await expect
+			.element(narrowed.getByTestId('run-permission-start'))
+			.toHaveTextContent('Only space Support, tag ai-tool');
+		await expect
+			.element(narrowed.getByTestId('run-permission-connections'))
+			.toHaveTextContent('Only connections declared in this workflow');
+		await expect
+			.element(narrowed.getByTestId('run-permission-publicHttp'))
+			.toHaveTextContent('Blocked');
+		await expect
+			.element(narrowed.getByTestId('run-permission-signal'))
+			.toHaveTextContent("This run's lineage only");
+		await expect
+			.element(narrowed.getByTestId('run-permission-control'))
+			.toHaveTextContent('Blocked');
+		await expect
+			.element(narrowed.getByTestId('run-permission-reads'))
+			.toHaveTextContent("This run's lineage only");
+		await narrowed.unmount();
+	});
+
+	it('surfaces permission refusals distinctly from missing connections and upstream failures', async () => {
+		const refusedError = JSON.stringify({
+			code: 'HTTP_CONNECTION_DENIED',
+			message: "Run permissions do not allow access to connection 'conn-billing'",
+			category: 'permanent'
+		});
+		vi.spyOn(core, 'run').mockResolvedValue({
+			data: makeRun({
+				id: 'run_refused',
+				status: 'failed',
+				failedStep: 1,
+				statusText: `Failed at step 1: ${refusedError}`,
+				error: refusedError,
+				permissions: { connections: 'declared', publicHttp: 'none' }
+			}),
+			cursor: '1'
+		});
+		vi.spyOn(core, 'steps').mockResolvedValue({
+			data: {
+				count: 1,
+				instanceId: 'run_refused',
+				workflowId: 'wf_1',
+				limit: 50,
+				offset: 0,
+				totalCount: 1,
+				steps: [{ ...STEPS[0], status: 'failed', error: refusedError }]
+			},
+			cursor: '1'
+		});
+
+		const refusedScreen = await render(RunDetailView, { runId: 'run_refused' });
+		await expect
+			.element(refusedScreen.getByTestId('step-blocked-badge'))
+			.toHaveTextContent('Blocked');
+		await expect
+			.element(refusedScreen.getByTestId('step-permission-refusal'))
+			.toHaveAttribute('data-refusal-kind', 'connection');
+		await expect
+			.element(refusedScreen.getByTestId('step-permission-refusal-headline'))
+			.toHaveTextContent('Connection blocked by run permissions');
+		await expect
+			.element(refusedScreen.getByTestId('step-permission-refusal-code'))
+			.toHaveTextContent('HTTP_CONNECTION_DENIED');
+		await expect
+			.element(refusedScreen.getByTestId('run-explanation'))
+			.toMatchTextContent(/Step 1 was blocked by this run's permissions/);
+		// Permission refusals are permanent: do not offer a primary Retry-from-step CTA.
+		await expect.element(refusedScreen.getByTestId('retry')).not.toBeInTheDocument();
+		await refusedScreen.unmount();
+
+		// A missing connection is NOT a permission refusal: it renders as an ordinary ERROR block.
+		const missingError = JSON.stringify({
+			code: 'HTTP_MISSING_CONNECTION',
+			message: 'Connection not found',
+			category: 'permanent'
+		});
+		vi.spyOn(core, 'run').mockResolvedValue({
+			data: makeRun({
+				id: 'run_missing',
+				status: 'failed',
+				failedStep: 1,
+				statusText: `Failed at step 1: ${missingError}`,
+				error: missingError
+			}),
+			cursor: '2'
+		});
+		vi.spyOn(core, 'steps').mockResolvedValue({
+			data: {
+				count: 1,
+				instanceId: 'run_missing',
+				workflowId: 'wf_1',
+				limit: 50,
+				offset: 0,
+				totalCount: 1,
+				steps: [{ ...STEPS[0], status: 'failed', error: missingError }]
+			},
+			cursor: '2'
+		});
+
+		const missingScreen = await render(RunDetailView, { runId: 'run_missing' });
+		await expect.element(missingScreen.getByTestId('step-error')).toBeVisible();
+		await expect
+			.element(missingScreen.getByTestId('step-permission-refusal'))
+			.not.toBeInTheDocument();
+		await expect.element(missingScreen.getByTestId('step-blocked-badge')).not.toBeInTheDocument();
+		await missingScreen.unmount();
+	});
 });
