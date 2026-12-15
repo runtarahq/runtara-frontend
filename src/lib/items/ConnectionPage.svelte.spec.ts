@@ -1,0 +1,177 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { render } from 'vitest-browser-svelte';
+import '../../routes/layout.css';
+import { ApiRequestError, core, live as liveApi } from '#lib/api/client.js';
+import type { ConnectionOverview, Space, WorkflowSummary } from '#lib/api/types.js';
+import { reloadSpaces } from '#lib/app/app.svelte.js';
+import { session } from '#lib/app/session.svelte.js';
+import { createLiveClient } from '#lib/live/live.js';
+import { installLiveClient } from '#lib/live/use-live.svelte.js';
+import ConnectionPage from './ConnectionPage.svelte';
+
+const goto = vi.hoisted(() => vi.fn(() => Promise.resolve()));
+vi.mock('$app/navigation', () => ({ goto }));
+
+const SPACES: Space[] = [
+	{
+		id: 'sp_top',
+		name: 'Acme',
+		slug: 'acme',
+		parentId: null,
+		dimensionId: null,
+		path: [],
+		icon: null,
+		createdAt: '2026-01-01T00:00:00Z'
+	},
+	{
+		id: 'sp_mkt',
+		name: 'Marketing',
+		slug: 'marketing',
+		parentId: 'sp_top',
+		dimensionId: null,
+		path: [{ id: 'sp_top', name: 'Acme', slug: 'acme' }],
+		icon: null,
+		createdAt: '2026-01-01T00:00:00Z'
+	}
+];
+
+function workflow(id: string, name: string): WorkflowSummary {
+	return {
+		id,
+		name,
+		spaceId: 'sp_mkt',
+		spacePath: 'Marketing',
+		tags: [],
+		shares: [],
+		owner: null,
+		start: null,
+		stepCount: 3,
+		needsConnection: null,
+		samplesReceived: 0,
+		lastRun: null,
+		latestFailedRunId: null,
+		status: { tone: 'ok', text: 'Running' },
+		needsAttention: false,
+		runsToday: 0,
+		updated: '2026-12-01T00:00:00Z'
+	};
+}
+
+function overview(usedBy: WorkflowSummary[]): ConnectionOverview {
+	return {
+		connection: {
+			id: 'cn_1',
+			title: 'HubSpot',
+			app: 'HubSpot',
+			spaceId: 'sp_mkt',
+			spacePath: 'Marketing',
+			tags: [],
+			shares: [],
+			owner: null,
+			usedBy: usedBy.length,
+			credentials: 'API key',
+			health: { tone: 'ok', text: 'Working' },
+			needsAttention: false,
+			status: 'ACTIVE',
+			validUntil: null
+		},
+		usedBy
+	};
+}
+
+describe('ConnectionPage removal', () => {
+	let liveClient: ReturnType<typeof createLiveClient>;
+
+	beforeEach(async () => {
+		vi.restoreAllMocks();
+		goto.mockClear();
+		session.me = {
+			org_id: 'org_acme',
+			user_id: 'u1',
+			email: 'ada@acme.example',
+			name: 'Ada',
+			role: 'owner',
+			scope: 'all',
+			permissions: {}
+		};
+		vi.spyOn(core, 'spaces').mockResolvedValue({
+			data: { spaces: SPACES, dimensions: [] },
+			cursor: '1'
+		});
+		await reloadSpaces();
+		vi.spyOn(liveApi, 'setTopics').mockResolvedValue({
+			data: { topics: [], cursor: '1' },
+			cursor: '1'
+		});
+		liveClient = createLiveClient({ fetch: () => new Promise(() => {}) });
+		installLiveClient(liveClient);
+		liveClient.manager.handleReady({ clientId: 'c1', cursor: '1', resumed: false, topics: [] });
+	});
+
+	afterEach(() => {
+		liveClient.stop();
+	});
+
+	it('names the workflows that use it, removes it, and goes to its space', async () => {
+		vi.spyOn(core, 'connectionOverview').mockResolvedValue({
+			data: overview([workflow('wf_1', 'Order Sync'), workflow('wf_2', 'Lead Import')]),
+			cursor: '1'
+		});
+		const remove = vi.spyOn(core, 'removeConnection').mockResolvedValue(undefined);
+
+		const screen = await render(ConnectionPage, { id: 'cn_1' });
+		await screen.getByTestId('remove-connection').click();
+
+		await expect.element(screen.getByText('Remove HubSpot?')).toBeVisible();
+		await expect.element(screen.getByText(/2 workflows use it/)).toBeVisible();
+		const list = screen.getByTestId('remove-used-by');
+		await expect
+			.poll(() => [...list.element().querySelectorAll('li')].map((li) => li.textContent?.trim()))
+			.toEqual(['Order Sync', 'Lead Import']);
+
+		await screen.getByTestId('confirm-remove-connection').click();
+		await expect.poll(() => remove.mock.calls.length).toBe(1);
+		expect(remove).toHaveBeenCalledWith('cn_1');
+		await expect.poll(() => goto.mock.calls.length).toBe(1);
+		expect(goto.mock.calls[0]).toEqual([
+			expect.stringContaining('marketing'),
+			{ replaceState: true }
+		]);
+		await screen.unmount();
+	});
+
+	it('says no workflow uses it when none does', async () => {
+		vi.spyOn(core, 'connectionOverview').mockResolvedValue({ data: overview([]), cursor: '1' });
+
+		const screen = await render(ConnectionPage, { id: 'cn_1' });
+		await screen.getByTestId('remove-connection').click();
+		await expect.element(screen.getByText(/No workflow uses it/)).toBeVisible();
+		await screen.unmount();
+	});
+
+	it('keeps the dialog open with the reason when removal fails', async () => {
+		vi.spyOn(core, 'connectionOverview').mockResolvedValue({ data: overview([]), cursor: '1' });
+		vi.spyOn(core, 'removeConnection').mockRejectedValue(
+			new ApiRequestError(500, 'INTERNAL', 'Failed to delete connection')
+		);
+
+		const screen = await render(ConnectionPage, { id: 'cn_1' });
+		await screen.getByTestId('remove-connection').click();
+		await screen.getByTestId('confirm-remove-connection').click();
+		await expect
+			.element(screen.getByRole('alert'))
+			.toHaveTextContent('Failed to delete connection');
+		expect(goto).not.toHaveBeenCalled();
+		await screen.unmount();
+	});
+
+	it('offers no removal to a viewer', async () => {
+		session.me = { ...session.me!, role: 'viewer', permissions: { 'connection:read': 'allow' } };
+		vi.spyOn(core, 'connectionOverview').mockResolvedValue({ data: overview([]), cursor: '1' });
+
+		const screen = await render(ConnectionPage, { id: 'cn_1' });
+		await expect.element(screen.getByText('HubSpot').first()).toBeVisible();
+		expect(screen.getByTestId('remove-connection').query()).toBeNull();
+		await screen.unmount();
+	});
+});
