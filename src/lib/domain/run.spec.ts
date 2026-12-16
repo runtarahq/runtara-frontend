@@ -21,8 +21,7 @@ const step = (
 	error: null,
 	connection: null,
 	attempts: [],
-	named: true,
-	continuationOf: null
+	named: true
 });
 const run = (p: Partial<RunDetail>): RunDetail => ({
 	id: 'r',

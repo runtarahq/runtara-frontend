@@ -29,10 +29,10 @@ const SOURCE = `(ns demo.lazy
 (def config {:name "Lazy"})
 
 (defn run [data]
-  (let [resp (h/http-request {:method "GET"} {:id "fetch"})
-        _ (slack/post-message {:channel "c" :text "t"} {:id "notify"})
+  (let [resp ^{:id "fetch"} (h/http-request {:method "GET"})
+        _ ^{:id "notify"} (slack/post-message {:channel "c" :text "t"})
         _ (mapv (fn [i] (xero/create-invoice {:n i})) [1 2])
-        contact (crm/get-contact {:id "c1"} {:id "lookup"})]
+        contact ^{:id "lookup"} (crm/get-contact {:id "c1"})]
     {:ok true}))
 `;
 

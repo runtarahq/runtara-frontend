@@ -21,8 +21,8 @@ function makeCatalogSource(slackConnectionId: string): string {
 (def config {:name "Catalog"})
 
 (defn run [data]
-  (let [resp (http/http-request {:url "https://example.com"} {:id "fetch"})
-        _ (slack/send-message {:channel "#ops" :text "done"} {:id "notify" :connection "${slackConnectionId}"})]
+  (let [resp ^{:id "fetch"} (http/http-request {:url "https://example.com"})
+        _ ^{:id "notify" :connection "${slackConnectionId}"} (slack/send-message {:channel "#ops" :text "done"})]
     {:ok true}))
 `;
 }

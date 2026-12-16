@@ -86,8 +86,7 @@ const STEPS: RunStep[] = [
 		error: null,
 		connection: null,
 		attempts: [],
-		named: true,
-		continuationOf: null
+		named: true
 	}
 ];
 
@@ -497,7 +496,6 @@ describe('RunDetailView (M2)', () => {
 				stepType: 'http',
 				kindLabel: 'HTTP',
 				named: true,
-				continuationOf: null,
 				status: 'completed',
 				startedAt: '2026-11-27T10:00:00Z',
 				durationMs: 120,
@@ -514,7 +512,6 @@ describe('RunDetailView (M2)', () => {
 				stepType: 'http',
 				kindLabel: 'HTTP',
 				named: true,
-				continuationOf: null,
 				status: 'failed',
 				startedAt: '2026-11-27T10:00:01Z',
 				durationMs: 80,
@@ -808,8 +805,7 @@ describe('RunDetailView (M2)', () => {
 				error: null,
 				connection: { id: 'cn_mistral', title: 'Mistral AI' },
 				attempts: [],
-				named: true,
-				continuationOf: null
+				named: true
 			}
 		];
 		vi.spyOn(core, 'run').mockResolvedValue({

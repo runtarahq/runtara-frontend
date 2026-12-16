@@ -30,8 +30,8 @@ const SMOKE_LISP_SOURCE = `(ns spec.repl-smoke
   (let [tag (format-tag (:orderId data))
         tax (* (:amount data) (:taxRate variables))
         total (+ (:amount data) tax)
-        _ (wf/log :info (str "Order " tag " total=" total) {:id "log-total"})
-        _ (wf/set-state {:stage "processed"} {:id "mark-processed"})]
+        _ ^{:id "log-total"} (wf/log :info (str "Order " tag " total=" total))
+        _ ^{:id "mark-processed"} (wf/set-state {:stage "processed"})]
     {:tag tag :total total}))
 `;
 
@@ -238,7 +238,6 @@ describe('ReplSessionState (Chromium browser)', () => {
 				stepType: 'Log',
 				kindLabel: 'Log',
 				named: true,
-				continuationOf: null,
 				status: 'completed',
 				startedAt: '2026-11-28T00:00:00Z',
 				durationMs: 5,
@@ -290,7 +289,6 @@ describe('ReplSessionState (Chromium browser)', () => {
 			stepType: 'GetState',
 			kindLabel: 'Get State',
 			named: true,
-			continuationOf: null,
 			status: 'completed',
 			startedAt: '2026-11-28T00:00:00Z',
 			durationMs: 2,
@@ -318,10 +316,10 @@ describe('ReplSessionState (Chromium browser)', () => {
         x (+ a b)
         y (* x 2)
         z (+ y 1)
-        res (let [branch-a (future (do (wf/log :info (str "Branch A " head) {:id "df-log-a"}) {:val z})) branch-b (future (do (wf/log :info (str "Branch B " (count tail)) {:id "df-log-b"}) {:sum (+ a b)}))] {:a @branch-a :b @branch-b})
+        res (let [branch-a (future (do ^{:id "df-log-a"} (wf/log :info (str "Branch A " head)) {:val z})) branch-b (future (do ^{:id "df-log-b"} (wf/log :info (str "Branch B " (count tail))) {:sum (+ a b)}))] {:a @branch-a :b @branch-b})
         a-out (:a res)
         x (+ (:val a-out) 100)
-        _ (wf/set-state {:summary (str "x=" x ",b=" (:sum (:b res)))} {:id "df-set-state"})
+        _ ^{:id "df-set-state"} (wf/set-state {:summary (str "x=" x ",b=" (:sum (:b res)))})
         st (wf/get-state)]
     {:x x :z z :head head :tail tail :summary (:summary st)}))
 `;
@@ -392,9 +390,9 @@ describe('ReplSessionState (Chromium browser)', () => {
             [runtara.string :as str]))
 (def config {:name "Eff Pure" :durable true})
 (defn run [data]
-  (let [st (wf/get-state {} {:id "get-s"})
+  (let [st ^{:id "get-s"} (wf/get-state {})
         stage-upper (str/upper-case (:stage st))
-        _ (wf/log :info stage-upper {:id "log-stage"})]
+        _ ^{:id "log-stage"} (wf/log :info stage-upper)]
     {:stage stage-upper}))
 `;
 		const effProj = await projectLispFlowGraph(effToPureSource);
@@ -419,9 +417,9 @@ describe('ReplSessionState (Chromium browser)', () => {
 (def config {:name "Branch Leak" :durable true :inputs {:flag {:type :boolean}}})
 (defn run [data]
   (if (:flag data)
-    (let [branch-val (wf/get-state {} {:id "get-then"})]
-      (wf/log :info "then" {:id "log-then"}))
-    (let [_ (wf/log :info "else" {:id "log-else"})]
+    (let [branch-val ^{:id "get-then"} (wf/get-state {})]
+      ^{:id "log-then"} (wf/log :info "then"))
+    (let [_ ^{:id "log-else"} (wf/log :info "else")]
       {:ok true})))
 `;
 		const brProj = await projectLispFlowGraph(branchSource);
@@ -444,9 +442,9 @@ describe('ReplSessionState (Chromium browser)', () => {
   (:require [runtara.core :as wf]))
 (def config {:name "Shadow Eff" :durable true})
 (defn run [data]
-  (let [x (wf/get-state {} {:id "s1"})
+  (let [x ^{:id "s1"} (wf/get-state {})
         x 42
-        _ (wf/log :info (str x) {:id "log-x"})]
+        _ ^{:id "log-x"} (wf/log :info (str x))]
     {:x x}))
 `;
 		const seProj = await projectLispFlowGraph(shadowEffSource);
@@ -469,9 +467,9 @@ describe('ReplSessionState (Chromium browser)', () => {
   (:require [runtara.core :as wf]))
 (def config {:name "Eff Destr" :durable true})
 (defn run [data]
-  (let [{:keys [stage]} (wf/get-state {} {:id "get-s"})
-        [first-item second-item] (wf/get-state {} {:id "get-v"})
-        _ (wf/log :info (str stage first-item second-item) {:id "log-destr"})]
+  (let [{:keys [stage]} ^{:id "get-s"} (wf/get-state {})
+        [first-item second-item] ^{:id "get-v"} (wf/get-state {})
+        _ ^{:id "log-destr"} (wf/log :info (str stage first-item second-item))]
     {:stage stage :first first-item :second second-item}))
 `;
 		const destrProj = await projectLispFlowGraph(destrSource);

@@ -789,8 +789,8 @@ export const SMOKE_LISP_SOURCE = `(ns e2e.studio-smoke
   (let [tag (format-tag (:orderId data))
         tax (* (:amount data) (:taxRate variables))
         total (+ (:amount data) tax)
-        _ (wf/log :info (str "Order " tag " total=" total) {:id "log-total"})
-        _ (wf/set-state {:stage "processed"} {:id "mark-processed"})
+        _ ^{:id "log-total"} (wf/log :info (str "Order " tag " total=" total))
+        _ ^{:id "mark-processed"} (wf/set-state {:stage "processed"})
         st (wf/get-state)]
     (if (>= total 100)
       {:tag tag :tier "high" :total total :stage (:stage st)}
@@ -817,22 +817,22 @@ export const CONTAINERS_LISP_SOURCE = `(ns e2e.containers-showcase
   (let [tier (cond
                (>= (:amount data) 1000)
                (do
-                 (wf/log :info "Enterprise tier" {:id "cond-enterprise-log"})
+                 ^{:id "cond-enterprise-log"} (wf/log :info "Enterprise tier")
                  "enterprise")
                (>= (:amount data) 100) "pro"
                :else "starter")
-        par (let [branchA (future (do (wf/log :info "Parallel A" {:id "par-log-a"}) {:a 1})) branchB (future (do (wf/delay 100 {:id "par-delay-b"}) {:b 2}))] {:branchA @branchA :branchB @branchB})
-        split-res ^{:id "split-items" :parallelism 2} (map-indexed (fn [idx item] (do (wf/log :info (str "Split item " idx) {:id "split-log"}) {:item item :idx idx})) (:items data))
-        while-res ^{:id "poll-loop" :timeout-ms 10000} (loop [prev nil idx 0] (if (and (< idx 3) (< idx 2)) (recur (do (wf/delay 50 {:id "while-delay"}) {:iter idx}) (inc idx)) prev))
+        par (let [branchA (future (do ^{:id "par-log-a"} (wf/log :info "Parallel A") {:a 1})) branchB (future (do ^{:id "par-delay-b"} (wf/delay 100) {:b 2}))] {:branchA @branchA :branchB @branchB})
+        split-res ^{:id "split-items" :parallelism 2} (map-indexed (fn [idx item] (do ^{:id "split-log"} (wf/log :info (str "Split item " idx)) {:item item :idx idx})) (:items data))
+        while-res ^{:id "poll-loop" :timeout-ms 10000} (loop [prev nil idx 0] (if (and (< idx 3) (< idx 2)) (recur (do ^{:id "while-delay"} (wf/delay 50) {:iter idx}) (inc idx)) prev))
         try-res (try
                   (fn []
-                    (wf/log :info "Inside try" {:id "try-log"})
+                    ^{:id "try-log"} (wf/log :info "Inside try")
                     {:ok true})
                   (fn [err]
                     (cond
                       (= (:category err) "transient")
                       (do
-                        (wf/log :warning (str "Transient: " (:message err)) {:id "catch-transient"})
+                        ^{:id "catch-transient"} (wf/log :warning (str "Transient: " (:message err)))
                         {:ok false :recovered true})
                       :else
                       (fail {:category :permanent
@@ -840,12 +840,11 @@ export const CONTAINERS_LISP_SOURCE = `(ns e2e.containers-showcase
                                 :message (str "Fatal: " (:message err))
                                 :severity :error
                                 :name "Fatal container error"}))))
-        sig (wf/wait-for-signal
-              {:timeout-ms 60000
-               :response-schema {:approved {:type :boolean :required true}}}
-              {:id "approval-gate"
+        sig ^{:id "approval-gate"
                :on-wait (fn [signal]
-                          (wf/log :info (str "Waiting signal " signal) {:id "on-wait-log"}))})]
+                          ^{:id "on-wait-log"} (wf/log :info (str "Waiting signal " signal)))} (wf/wait-for-signal
+              {:timeout-ms 60000
+               :response-schema {:approved {:type :boolean :required true}}})]
     (case (:mode data)
       "fast" (if (= tier "enterprise")
                {:mode "fast" :tier tier :par par :split split-res :while while-res :try try-res :sig sig}
@@ -883,17 +882,17 @@ export const CONTAINERS_EXECUTION_LISP_SOURCE = `(ns e2e.containers-execution
                (>= (:amount data) 1000) "enterprise"
                (>= (:amount data) 100) "pro"
                :else "starter")
-        par (let [branchA (future (do (wf/set-state {:branchA "done"} {:id "par-state-a"}) {:a 1})) branchB (future (do (wf/set-state {:branchB "done"} {:id "par-state-b"}) {:b 2}))] {:branchA @branchA :branchB @branchB})
-        split-res ^{:id "split-items" :parallelism 2} (map-indexed (fn [idx item] (do (wf/set-state {:lastItem item} {:id "split-state"}) {:item item :idx idx})) (:items data))
-        while-res ^{:id "poll-loop" :timeout-ms 10000} (loop [prev nil idx 0] (if (and (< idx 3) (< idx 2)) (recur (do (wf/set-state {:loopIter idx} {:id "while-state"}) {:iter idx}) (inc idx)) prev))
+        par (let [branchA (future (do ^{:id "par-state-a"} (wf/set-state {:branchA "done"}) {:a 1})) branchB (future (do ^{:id "par-state-b"} (wf/set-state {:branchB "done"}) {:b 2}))] {:branchA @branchA :branchB @branchB})
+        split-res ^{:id "split-items" :parallelism 2} (map-indexed (fn [idx item] (do ^{:id "split-state"} (wf/set-state {:lastItem item}) {:item item :idx idx})) (:items data))
+        while-res ^{:id "poll-loop" :timeout-ms 10000} (loop [prev nil idx 0] (if (and (< idx 3) (< idx 2)) (recur (do ^{:id "while-state"} (wf/set-state {:loopIter idx}) {:iter idx}) (inc idx)) prev))
         try-res (try
                   (fn []
-                    (wf/get-state {} {:id "try-get"}))
+                    ^{:id "try-get"} (wf/get-state {}))
                   (fn [err]
                     (cond
                       (= (:category err) "transient")
                       (do
-                        (wf/log :warning (str "Transient: " (:message err)) {:id "catch-transient"})
+                        ^{:id "catch-transient"} (wf/log :warning (str "Transient: " (:message err)))
                         {:ok false :recovered true})
                       :else
                       (fail {:category :permanent
@@ -935,10 +934,10 @@ export const DATAFLOW_SHADOWING_LISP_SOURCE = `(ns e2e.dataflow-shadowing
         x (+ a b)
         y (* x 2)
         z (+ y 1)
-        res (let [branch-a (future (do (wf/log :info (str "Branch A " head) {:id "df-log-a"}) {:val z})) branch-b (future (do (wf/log :info (str "Branch B " (count tail)) {:id "df-log-b"}) {:sum (+ a b)}))] {:a @branch-a :b @branch-b})
+        res (let [branch-a (future (do ^{:id "df-log-a"} (wf/log :info (str "Branch A " head)) {:val z})) branch-b (future (do ^{:id "df-log-b"} (wf/log :info (str "Branch B " (count tail))) {:sum (+ a b)}))] {:a @branch-a :b @branch-b})
         a-out (:a res)
         x (+ (:val a-out) 100)
-        _ (wf/set-state {:summary (str "x=" x ",b=" (:sum (:b res)))} {:id "df-set-state"})
+        _ ^{:id "df-set-state"} (wf/set-state {:summary (str "x=" x ",b=" (:sum (:b res)))})
         st (wf/get-state)]
     {:x x
      :z z
@@ -955,7 +954,7 @@ export const MINIMAL_SINGLE_EXPR_LISP_SOURCE = `(ns e2e.minimal-single-expr
   {:name "E2E Minimal Single Expr"})
 
 (defn run [data]
-  (wf/log :info "hello" {:id "log-1"}))
+  ^{:id "log-1"} (wf/log :info "hello"))
 `;
 
 /** Deliberately malformed Clojure syntax (unclosed parenthesis) for `"Syntax error — canvas paused"`. */
@@ -966,7 +965,7 @@ export const INVALID_SYNTAX_LISP_SOURCE = `(ns e2e.invalid-syntax
   {:name "E2E Invalid Syntax"})
 
 (defn run [data]
-  (wf/log :info "unclosed" {:id "log-1"}
+  ^{:id "log-1"} (wf/log :info "unclosed"
 `;
 
 /**
@@ -997,6 +996,6 @@ export const VALIDATION_DIAGNOSTIC_LISP_SOURCE = `(ns e2e.validation-diagnostic
    :state {:stage {:type :string}}})
 
 (defn run [data]
-  (let [_ (wf/set-state {:undeclared "x"} {:id "bad-state"})]
+  (let [_ ^{:id "bad-state"} (wf/set-state {:undeclared "x"})]
     {:ok true}))
 `;

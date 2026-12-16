@@ -63,8 +63,8 @@ const SAMPLE_WORKFLOW = `(ns demo.studio-wasm
 
 (defn run [data {:keys [variables]}]
   (let [tag (format-tag (:orderId data))
-        resp (http/http-request {:url (:url data)} {:id "fetch-url"})
-        _ (wf/log :info (str "Order " tag " rate=" (:taxRate variables)) {:id "log-order"})]
+        resp ^{:id "fetch-url"} (http/http-request {:url (:url data)})
+        _ ^{:id "log-order"} (wf/log :info (str "Order " tag " rate=" (:taxRate variables)))]
     {:tag tag :status (:status resp)}))
 `;
 
@@ -111,7 +111,7 @@ describe('runtara-validation-wasm bridge (Node)', () => {
    :state {:stage {:type :string}}})
 
 (defn run [data]
-  (let [_ (wf/set-state {:undeclared "x"} {:id "bad-state"})]
+  (let [_ ^{:id "bad-state"} (wf/set-state {:undeclared "x"})]
     {:ok true}))`;
 
 		const sem = await validateLispWorkflow(badState);
@@ -174,7 +174,7 @@ describe('runtara-validation-wasm bridge (Node)', () => {
 			{
 				op: 'insertAt',
 				anchor: { kind: 'afterNode', afterNodeId: 'log-order' },
-				exprSource: '(wf/delay 250 {:id "wait-step"})'
+				exprSource: '^{:id "wait-step"} (wf/delay 250)'
 			},
 			{
 				schemaVersion: 1,

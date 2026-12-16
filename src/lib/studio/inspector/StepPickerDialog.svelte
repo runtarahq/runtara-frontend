@@ -611,7 +611,7 @@
 			case 'delay': {
 				const stepId = nextUniqueStepId('delay');
 				return {
-					exprSource: `(wf/delay ${durationDraft.trim()} {:id ${JSON.stringify(stepId)}})`,
+					exprSource: `^{:id ${JSON.stringify(stepId)}} (wf/delay ${durationDraft.trim()})`,
 					ensureRequires: wfReq
 				};
 			}
@@ -621,7 +621,7 @@
 				const stepId = nextUniqueStepId('set-state');
 				const key = stateKeyDraft.trim().replace(/^:/, '');
 				return {
-					exprSource: `(wf/set-state {:${key} ${stateValDraft.trim()}} {:id ${JSON.stringify(stepId)}})`,
+					exprSource: `^{:id ${JSON.stringify(stepId)}} (wf/set-state {:${key} ${stateValDraft.trim()}})`,
 					ensureRequires: wfReq
 				};
 			}
@@ -636,7 +636,7 @@
 			case 'waitForInstances': {
 				const stepId = nextUniqueStepId('wait-instances');
 				return {
-					exprSource: `(wf/wait-for-instances [] {:mode :all :id ${JSON.stringify(stepId)}})`,
+					exprSource: `^{:mode :all :id ${JSON.stringify(stepId)}} (wf/wait-for-instances [])`,
 					ensureRequires: wfReq
 				};
 			}
@@ -683,7 +683,7 @@
 				const loopDelayId = nextUniqueStepId('loop-delay');
 				return {
 					bindingName,
-					exprSource: `(loop [prev nil idx 0] (if (and (< idx 5) ${conditionDraft.trim()}) (recur (wf/delay 50 {:id ${JSON.stringify(loopDelayId)}}) (inc idx)) prev))`,
+					exprSource: `(loop [prev nil idx 0] (if (and (< idx 5) ${conditionDraft.trim()}) (recur ^{:id ${JSON.stringify(loopDelayId)}} (wf/delay 50) (inc idx)) prev))`,
 					ensureRequires: wfReq
 				};
 			}

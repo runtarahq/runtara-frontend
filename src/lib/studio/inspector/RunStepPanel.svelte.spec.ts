@@ -74,7 +74,6 @@ function makeStep(over: Partial<RunStep> = {}): RunStep {
 		connection: null,
 		attempts: [],
 		named: true,
-		continuationOf: null,
 		...over
 	};
 }

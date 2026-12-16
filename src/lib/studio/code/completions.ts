@@ -19,25 +19,25 @@ const WF_STDLIB_COMPLETIONS: Completion[] = [
 		label: 'wf/log',
 		type: 'function',
 		detail: 'stdlib',
-		info: 'Emit a structured workflow log entry: (wf/log :info "message" {:id "log-1"})'
+		info: 'Emit a structured workflow log entry: ^{:id "log-1"} (wf/log :info "message")'
 	},
 	{
 		label: 'wf/delay',
 		type: 'function',
 		detail: 'stdlib',
-		info: 'Durable sleep for duration in ms: (wf/delay 1000 {:id "delay-1"})'
+		info: 'Durable sleep for duration in ms: ^{:id "delay-1"} (wf/delay 1000)'
 	},
 	{
 		label: 'wf/set-state',
 		type: 'function',
 		detail: 'stdlib',
-		info: 'Persist workflow state values: (wf/set-state {:stage "done"} {:id "set-state"})'
+		info: 'Persist workflow state values: ^{:id "set-state"} (wf/set-state {:stage "done"})'
 	},
 	{
 		label: 'wf/get-state',
 		type: 'function',
 		detail: 'stdlib',
-		info: 'Read current workflow state: (wf/get-state {} {:id "get-state"})'
+		info: 'Read current workflow state: ^{:id "get-state"} (wf/get-state {})'
 	},
 	{
 		label: 'wf/wait-for-signal',
