@@ -89,6 +89,18 @@ describe('docker/render-config.sh', () => {
 		expect(r.status).not.toBe(0);
 		expect(r.stderr).toContain('needs RUNTARA_UI_OIDC_AUTHORITY');
 	});
+
+	it('includes RUNTARA_UI_BLOB_PREVIEW_ORIGIN in config.js and frame-src CSP', () => {
+		const r = render({
+			RUNTARA_UI_AUTH_MODE: 'local',
+			RUNTARA_UI_API_BASE_URL: 'https://api.example.com/',
+			RUNTARA_UI_BLOB_PREVIEW_ORIGIN: 'https://blobs.example.com/'
+		});
+		expect(r.status).toBe(0);
+		expect(r.read('config.js')).toContain('"blobPreviewOrigin":"https://blobs.example.com/"');
+		const csp = directives(r.read('security-headers.conf'));
+		expect(csp.get('frame-src')).toEqual(["'self'", 'https://blobs.example.com']);
+	});
 });
 
 describe('static/_headers', () => {

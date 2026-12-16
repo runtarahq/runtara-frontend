@@ -10,6 +10,8 @@
 #                                 unset only when one host routes /api to it
 #   RUNTARA_UI_EVENTS_BASE_URL    where webhooks/HTTP triggers are delivered,
 #                                 when not the API's host
+#   RUNTARA_UI_BLOB_PREVIEW_ORIGIN distinct origin for sandboxed BlobRef previews
+#                                 (mirrors server RUNTARA_BLOB_PREVIEW_ORIGIN)
 #   RUNTARA_UI_TENANT_ID          the tenant of a server without an IdP
 #   RUNTARA_UI_STRIP_ORG_ID       "true" for a single-tenant server
 #   RUNTARA_UI_OIDC_AUTHORITY     required with oidc
@@ -71,6 +73,7 @@ add() {
 }
 add apiBaseUrl "${RUNTARA_UI_API_BASE_URL:-}"
 add eventsBaseUrl "${RUNTARA_UI_EVENTS_BASE_URL:-}"
+add blobPreviewOrigin "${RUNTARA_UI_BLOB_PREVIEW_ORIGIN:-}"
 add tenantId "${RUNTARA_UI_TENANT_ID:-}"
 add stripOrgId "${RUNTARA_UI_STRIP_ORG_ID:-}"
 add oidcAuthority "${RUNTARA_UI_OIDC_AUTHORITY:-}"
@@ -94,6 +97,10 @@ scripts="'self'"
 connects="'self'"
 frames="'self'"
 [ -n "${RUNTARA_UI_API_BASE_URL:-}" ] && connects="$connects $(origin "$RUNTARA_UI_API_BASE_URL" RUNTARA_UI_API_BASE_URL)"
+if [ -n "${RUNTARA_UI_BLOB_PREVIEW_ORIGIN:-}" ]; then
+    blob_preview=$(origin "$RUNTARA_UI_BLOB_PREVIEW_ORIGIN" RUNTARA_UI_BLOB_PREVIEW_ORIGIN)
+    frames="$frames $blob_preview"
+fi
 if [ -n "${RUNTARA_UI_OIDC_AUTHORITY:-}" ]; then
     idp=$(origin "$RUNTARA_UI_OIDC_AUTHORITY" RUNTARA_UI_OIDC_AUTHORITY)
     connects="$connects $idp"
