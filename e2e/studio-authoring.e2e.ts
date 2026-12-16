@@ -973,7 +973,7 @@ test.describe('F09 · CodeMirror 6 Pane & Bidirectional Sync — Tier 1', () => 
 			await studioMoreAction(page, 'Format');
 			const formattedByBtn = await getCodeMirrorText(page);
 			expect(formattedByBtn).not.toMatch(/\S {2,}/);
-			expect(formattedByBtn).toContain('^{:id "log-1"} (wf/log :info "hello"\n)');
+			expect(formattedByBtn).toContain('^{:id "log-1"} (wf/log :info "hello"))');
 
 			await replaceCodeMirrorText(page, messy);
 			await page.getByTestId('studio-code-pane').locator('.cm-content').first().click();
