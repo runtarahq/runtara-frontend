@@ -849,7 +849,9 @@ test.describe('Tier 3 — Cross-Feature Pairwise Combinations', () => {
 			await expect(replayBtn).toBeVisible();
 			await replayBtn.click();
 			await expect(page.getByTestId('studio-repl-drawer')).toBeVisible();
-			await expect(page.getByTestId('repl-result')).toBeVisible();
+			// The replay compiles and runs the step on a runner: the first evaluation on a fresh
+			// stack can take longer than the default 5s.
+			await expect(page.getByTestId('repl-result')).toBeVisible({ timeout: 20_000 });
 		} finally {
 			dispose();
 			await deleteWorkflowViaApi(page, wf.id);
