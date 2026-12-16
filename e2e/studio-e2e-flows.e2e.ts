@@ -180,12 +180,11 @@ const ORDER_REORDER_LISP_SOURCE = `(ns e2e.order-reorder
 (defn run [data {:keys [variables]}]
   (let [order-total (* (:qty data) (:unitPrice data))
         low-stock (< (:qty data) (:reorderThreshold variables))
-        _ (wf/log :info (str "SKU " (:sku data) " total=" order-total) {:id "log-stock-check"})]
+        _ ^{:id "log-stock-check"} (wf/log :info (str "SKU " (:sku data) " total=" order-total))]
     (if low-stock
-      (let [approval (wf/wait-for-signal
+      (let [approval ^{:id "inventory-approval"} (wf/wait-for-signal
                        {:timeout-ms 60000
-                        :response-schema {:approved {:type :boolean :required true}}}
-                       {:id "inventory-approval"})]
+                        :response-schema {:approved {:type :boolean :required true}}})]
         {:sku (:sku data) :status "reorder-pending" :approved (:approved approval)})
       {:sku (:sku data) :status "ok" :total order-total})))
 `;
@@ -202,13 +201,13 @@ const PARALLEL_VENDOR_QUOTE_LISP_SOURCE = `(ns e2e.parallel-vendor-quotes
 
 (defn run [data]
   (let [qty (:quantity data)
-        quotes (let [vendorA (future (do (wf/log :info (str "Requesting Vendor A for " (:sku data)) {:id "quote-vendor-a"}) {:unitPrice 12.5 :vendor "A"})) vendorB (future (do (wf/log :info (str "Requesting Vendor B for " (:sku data)) {:id "quote-vendor-b"}) {:unitPrice 11.8 :vendor "B"}))] {:vendorA @vendorA :vendorB @vendorB})
+        quotes (let [vendorA (future (do ^{:id "quote-vendor-a"} (wf/log :info (str "Requesting Vendor A for " (:sku data))) {:unitPrice 12.5 :vendor "A"})) vendorB (future (do ^{:id "quote-vendor-b"} (wf/log :info (str "Requesting Vendor B for " (:sku data))) {:unitPrice 11.8 :vendor "B"}))] {:vendorA @vendorA :vendorB @vendorB})
         quote-a (:vendorA quotes)
         quote-b (:vendorB quotes)
         total-a (* qty (:unitPrice quote-a))
         total-b (* qty (:unitPrice quote-b))
         best-vendor (if (<= total-a total-b) "A" "B")
-        _ (wf/log :info (str "Selected vendor " best-vendor) {:id "log-best-vendor"})]
+        _ ^{:id "log-best-vendor"} (wf/log :info (str "Selected vendor " best-vendor))]
     {:bestVendor best-vendor :totalA total-a :totalB total-b}))
 `;
 
@@ -223,12 +222,11 @@ const DACH_TRANSLATION_LISP_SOURCE = `(ns e2e.dach-translation
    :inputs {:articles {:type :array :required true}}})
 
 (defn run [data]
-  (let [translated ^{:id "split-articles" :parallelism 2} (map-indexed (fn [idx article] (let [res (http/http-request
+  (let [translated ^{:id "split-articles" :parallelism 2} (map-indexed (fn [idx article] (let [res ^{:id "translate-dach"
+                                       :name "Translate DACH Copy"} (http/http-request
                                       {:url "https://translate.example.com/v1"
                                        :method "POST"
-                                       :body {:target "de" :text (str "Article #" idx ": " (:title article))}}
-                                      {:id "translate-dach"
-                                       :name "Translate DACH Copy"})]
+                                       :body {:target "de" :text (str "Article #" idx ": " (:title article))}})]
                          {:idx idx :translated res})) (:articles data))]
     {:count (count translated) :results translated}))
 `;
@@ -246,25 +244,24 @@ const PAYMENT_ESCALATION_LISP_SOURCE = `(ns e2e.payment-escalation
 (defn run [data]
   (let [attempt (try
                   (fn []
-                    (wf/log :info (str "Charging payment " (:paymentId data)) {:id "charge-payment"})
+                    ^{:id "charge-payment"} (wf/log :info (str "Charging payment " (:paymentId data)))
                     {:charged true})
                   (fn [err]
                     (cond
                       (= (:category err) "transient")
                       (do
-                        (wf/delay 500 {:id "retry-backoff"})
+                        ^{:id "retry-backoff"} (wf/delay 500)
                         {:charged false :retryable true})
                       :else
                       (fail {:category :permanent
                                 :code "PAYMENT_DECLINED"
                                 :message (str "Declined: " (:message err))
                                 :id "fail-payment"}))))
-        decision (wf/wait-for-signal
-                   {:timeout-ms 60000
-                    :response-schema {:action {:type :string :required true}}}
-                   {:id "escalate-payment"
+        decision ^{:id "escalate-payment"
                     :on-wait (fn [sig]
-                               (wf/log :info (str "Escalation waiting: " sig) {:id "on-wait-escalate"}))})]
+                               ^{:id "on-wait-escalate"} (wf/log :info (str "Escalation waiting: " sig)))} (wf/wait-for-signal
+                   {:timeout-ms 60000
+                    :response-schema {:action {:type :string :required true}}})]
     {:paymentId (:paymentId data) :attempt attempt :decision decision}))
 `;
 
@@ -285,11 +282,10 @@ const NIGHTLY_STOCK_STATE_LISP_SOURCE = `(ns e2e.nightly-stock-state
 
 (defn run [data]
   (let [needed (deficit (:initialStock data) (:minThreshold data))
-        loop-res ^{:id "stock-sync-loop" :timeout-ms 15000} (loop [_prev nil idx 0] (if (and (< idx 3) (< idx 2)) (recur (do (wf/delay 50 {:id "poll-warehouse"}) {:batch idx}) (inc idx)) _prev))
-        _ (wf/set-state {:remaining (:initialStock data)
-                         :status (if (> needed 0) "reorder" "healthy")}
-                        {:id "persist-stock-state"})
-        snapshot (wf/get-state {} {:id "read-stock-state"})]
+        loop-res ^{:id "stock-sync-loop" :timeout-ms 15000} (loop [_prev nil idx 0] (if (and (< idx 3) (< idx 2)) (recur (do ^{:id "poll-warehouse"} (wf/delay 50) {:batch idx}) (inc idx)) _prev))
+        _ ^{:id "persist-stock-state"} (wf/set-state {:remaining (:initialStock data)
+                         :status (if (> needed 0) "reorder" "healthy")})
+        snapshot ^{:id "read-stock-state"} (wf/get-state {})]
     {:needed needed :loop loop-res :snapshot snapshot}))
 `;
 

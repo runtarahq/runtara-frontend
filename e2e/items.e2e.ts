@@ -16,7 +16,7 @@ const TEMP_WORKFLOW_SOURCE = `(ns workflow.temp-item-test
 (def config {:name "Temp item test" :durable true})
 
 (defn run [data]
-  (let [_ (wf/log :info "ok" {:id "step-1" :name "Log"})]
+  (let [_ ^{:id "step-1" :name "Log"} (wf/log :info "ok")]
     {:ok true}))
 `;
 

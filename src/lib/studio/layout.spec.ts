@@ -29,8 +29,8 @@ const SMOKE_SOURCE = `(ns spec.smoke
   (let [tag (format-tag (:orderId data))
         tax (* (:amount data) (:taxRate variables))
         total (+ (:amount data) tax)
-        _ (wf/log :info (str "Order " tag " total=" total) {:id "log-total"})
-        _ (wf/set-state {:stage "processed"} {:id "mark-processed"})
+        _ ^{:id "log-total"} (wf/log :info (str "Order " tag " total=" total))
+        _ ^{:id "mark-processed"} (wf/set-state {:stage "processed"})
         st (wf/get-state)]
     (if (>= total 100)
       {:tag tag :tier "high" :total total :stage (:stage st)}
@@ -52,29 +52,28 @@ const CONTAINERS_SOURCE = `(ns spec.containers
                (>= (:amount data) 1000) "enterprise"
                (>= (:amount data) 100) "pro"
                :else "starter")
-        par (let [branchA (future (do (wf/log :info "Parallel A" {:id "par-log-a"}) {:a 1})) branchB (future (do (wf/delay 100 {:id "par-delay-b"}) {:b 2}))] {:branchA @branchA :branchB @branchB})
-        split-res ^{:id "split-items"} (map-indexed (fn [idx item] (do (wf/log :info (str "Split " idx) {:id "split-log"}) {:item item :idx idx})) (:items data))
-        while-res ^{:id "poll-loop"} (loop [prev nil idx 0] (if (and (< idx 3) (< idx 2)) (recur (do (wf/delay 50 {:id "while-delay"}) {:iter idx}) (inc idx)) prev))
+        par (let [branchA (future (do ^{:id "par-log-a"} (wf/log :info "Parallel A") {:a 1})) branchB (future (do ^{:id "par-delay-b"} (wf/delay 100) {:b 2}))] {:branchA @branchA :branchB @branchB})
+        split-res ^{:id "split-items"} (map-indexed (fn [idx item] (do ^{:id "split-log"} (wf/log :info (str "Split " idx)) {:item item :idx idx})) (:items data))
+        while-res ^{:id "poll-loop"} (loop [prev nil idx 0] (if (and (< idx 3) (< idx 2)) (recur (do ^{:id "while-delay"} (wf/delay 50) {:iter idx}) (inc idx)) prev))
         try-res (try
                   (fn []
-                    (wf/log :info "Inside try" {:id "try-log"})
+                    ^{:id "try-log"} (wf/log :info "Inside try")
                     {:ok true})
                   (fn [err]
                     (cond
                       (= (:category err) "transient")
                       (do
-                        (wf/log :warning "Transient" {:id "catch-transient"})
+                        ^{:id "catch-transient"} (wf/log :warning "Transient")
                         {:ok false})
                       :else
                       (fail {:category :permanent
                                 :code "FATAL"
                                 :message "Fatal"
                                 :id "catch-fatal"}))))
-        sig (wf/wait-for-signal
-              {:timeout-ms 60000}
-              {:id "approval-gate"
+        sig ^{:id "approval-gate"
                :on-wait (fn [signal]
-                          (wf/log :info (str "Wait " signal) {:id "on-wait-log"}))})]
+                          ^{:id "on-wait-log"} (wf/log :info (str "Wait " signal)))} (wf/wait-for-signal
+              {:timeout-ms 60000})]
     (case (:mode data)
       "fast" (if (= tier "enterprise")
                {:mode "fast" :tier tier :par par :split split-res :while while-res :try try-res :sig sig}
@@ -94,13 +93,13 @@ const PURE_SELF_EDGE_SOURCE = `(ns spec.pure-self-edges
 (defn run [data]
   (let [par (let [pureA (future (let [a1 1
                               a2 (+ a1 2)]
-                          {:a a2})) stepB (future (do (wf/log :info "B" {:id "par-step-b"}) {:b 1}))] {:pureA @pureA :stepB @stepB})
+                          {:a a2})) stepB (future (do ^{:id "par-step-b"} (wf/log :info "B") {:b 1}))] {:pureA @pureA :stepB @stepB})
         sp ^{:id "pure-split"} (map-indexed (fn [idx item] (let [x (+ idx 1)
                      y (* x 2)
-                     _ (wf/log :info "item" {:id "split-step"})]
+                     _ ^{:id "split-step"} (wf/log :info "item")]
                  {:item item :y y})) (:items data))
         wh ^{:id "pure-while"} (loop [prev nil idx 0] (if (and (< idx 2) (< idx 1)) (recur (let [next-v (+ idx 10)
-                 _ (wf/delay 10 {:id "while-step"})]
+                 _ ^{:id "while-step"} (wf/delay 10)]
                  {:v next-v}) (inc idx)) prev))
         tr (try
              (fn []
@@ -114,12 +113,11 @@ const PURE_SELF_EDGE_SOURCE = `(ns spec.pure-self-edges
                  :else
                  (let [r2 "fallback"]
                    {:r r2}))))
-        sig (wf/wait-for-signal
-              {}
-              {:id "pure-wait"
+        sig ^{:id "pure-wait"
                :on-wait (fn [signal]
                           (let [msg (str "waiting " signal)]
-                            {:msg msg}))})]
+                            {:msg msg}))} (wf/wait-for-signal
+              {})]
     {:par par :sp sp :wh wh :tr tr :sig sig}))
 `;
 
@@ -135,10 +133,10 @@ const DEEP_NESTING_SOURCE = `(ns spec.deep-nesting
   (try
     (fn []
       ^{:id "outer-split"} (map-indexed (fn [idx item] (if (:flag data)
-            (wf/log :info "True branch" {:id "deep-true-log"})
-            (wf/delay 25 {:id "deep-false-delay"}))) (:items data)))
+            ^{:id "deep-true-log"} (wf/log :info "True branch")
+            ^{:id "deep-false-delay"} (wf/delay 25))) (:items data)))
     (fn [err]
-      (wf/log :error "Caught" {:id "outer-catch-log"}))))
+      ^{:id "outer-catch-log"} (wf/log :error "Caught"))))
 `;
 
 const TERMINAL_FAIL_SOURCE = `(ns spec.terminal-fail
@@ -753,8 +751,8 @@ describe('layoutFlowGraph (deterministic bottom-up tree-box layout)', () => {
 (def config {:name "Leading Bindings"})
 (defn run [data]
   (let [branchA (future (let [a1 1
-                      _ (wf/log :info (str a1) {:id "lb-a"})]
-                  {:a a1})) branchB (future (do (wf/delay 10 {:id "lb-b"}) {:b 2}))] {:branchA @branchA :branchB @branchB}))`;
+                      _ ^{:id "lb-a"} (wf/log :info (str a1))]
+                  {:a a1})) branchB (future (do ^{:id "lb-b"} (wf/delay 10) {:b 2}))] {:branchA @branchA :branchB @branchB}))`;
 		const lbView = projectMustSucceed(leadingBindingsSource, { includePureBindings: false });
 		const lbRes = layoutFlowGraph(lbView);
 		assertLayoutInvariants(lbView, lbRes);
@@ -778,30 +776,30 @@ describe('layoutFlowGraph (deterministic bottom-up tree-box layout)', () => {
 (defn run [data]
   (let [if-res (if (>= (:amount data) 100)
                  (let [discount 20
-                       _ (wf/log :info (str "High " discount) {:id "if-then-log"})
+                       _ ^{:id "if-then-log"} (wf/log :info (str "High " discount))
                        final-amt (- (:amount data) discount)]
                    {:amt final-amt})
                  (let [fee 5
-                       _ (wf/log :info (str "Std " fee) {:id "if-else-log"})]
+                       _ ^{:id "if-else-log"} (wf/log :info (str "Std " fee))]
                    {:amt (+ (:amount data) fee)}))
         cond-res (cond
                    (>= (:amount data) 1000)
                    (let [vip-tag "vip"
-                         _ (wf/log :info vip-tag {:id "cond-vip-log"})
+                         _ ^{:id "cond-vip-log"} (wf/log :info vip-tag)
                          vip-score 10]
                      {:tier vip-tag :score vip-score})
                    (>= (:amount data) 100)
                    (let [pro-tag "pro"
-                         _ (wf/log :info pro-tag {:id "cond-pro-log"})]
+                         _ ^{:id "cond-pro-log"} (wf/log :info pro-tag)]
                      {:tier pro-tag})
                    :else
                    (let [std-tag "std"
-                         _ (wf/log :info std-tag {:id "cond-else-log"})]
+                         _ ^{:id "cond-else-log"} (wf/log :info std-tag)]
                      {:tier std-tag}))
         case-res (case (:mode data)
                    "fast"
                    (let [f 1
-                         _ (wf/log :info (str "Fast " f) {:id "case-fast-log"})
+                         _ ^{:id "case-fast-log"} (wf/log :info (str "Fast " f))
                          f2 (+ f 1)]
                      {:f f2})
                    "pure"
@@ -809,7 +807,7 @@ describe('layoutFlowGraph (deterministic bottom-up tree-box layout)', () => {
                          p2 (* p1 2)]
                      {:p p2})
                    (let [d 0
-                         _ (wf/log :info "Default" {:id "case-else-log"})]
+                         _ ^{:id "case-else-log"} (wf/log :info "Default")]
                      {:d d}))]
     {:if if-res :cond cond-res :case case-res}))
 `;

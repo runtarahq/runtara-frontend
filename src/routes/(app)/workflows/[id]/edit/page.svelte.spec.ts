@@ -52,7 +52,7 @@ const SMOKE_SOURCE = `(ns spec.route-smoke
    :durable true})
 
 (defn run [data]
-  (let [_ (wf/log :info "hello" {:id "log-hello"})]
+  (let [_ ^{:id "log-hello"} (wf/log :info "hello")]
     {:ok true}))
 `;
 
@@ -244,8 +244,8 @@ describe('/workflows/[id]/edit/+page.svelte (Chromium browser)', () => {
    :durable true})
 
 (defn run [data]
-  (let [_ (wf/log :info "first" {:id "step-a"})
-        _ (wf/log :info "second" {:id "step-b"})]
+  (let [_ ^{:id "step-a"} (wf/log :info "first")
+        _ ^{:id "step-b"} (wf/log :info "second")]
     {:ok true}))
 `;
 		vi.spyOn(core, 'workflowDetail').mockResolvedValue(
@@ -387,7 +387,6 @@ describe('/workflows/[id]/edit/+page.svelte (Chromium browser)', () => {
 				stepType: 'Log',
 				kindLabel: 'Log',
 				named: true,
-				continuationOf: null,
 				status: 'completed',
 				startedAt: '2026-11-28T00:00:00Z',
 				durationMs: 18,
@@ -456,8 +455,8 @@ describe('/workflows/[id]/edit/+page.svelte (Chromium browser)', () => {
    :durable true})
 
 (defn run [data]
-  (let [_ (wf/log :info "first" {:id "log-stock-check"})
-        _ (wf/delay 1000 {:id "pause"})]
+  (let [_ ^{:id "log-stock-check"} (wf/log :info "first")
+        _ ^{:id "pause"} (wf/delay 1000)]
     {:ok true}))
 `;
 		vi.spyOn(core, 'workflowDetail').mockResolvedValue(

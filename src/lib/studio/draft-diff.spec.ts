@@ -13,9 +13,9 @@ const LIVE = `(ns draft.diff
 
 (defn run [data]
   (let [tax (* (:amount data) 0.1)
-        _ (wf/log :info (str "Total: " tax) {:id "log-total"})
-        _ (wf/delay 10 {:id "pause"})]
-    ^{:id "split-items"} (map-indexed (fn [idx item] (wf/delay 10 {:id "split-delay"})) [1 2 3])))
+        _ ^{:id "log-total"} (wf/log :info (str "Total: " tax))
+        _ ^{:id "pause"} (wf/delay 10)]
+    ^{:id "split-items"} (map-indexed (fn [idx item] ^{:id "split-delay"} (wf/delay 10)) [1 2 3])))
 `;
 
 async function side(source: string) {
@@ -34,16 +34,16 @@ describe('diffDraft', () => {
 
 	it('finds nothing when only spacing differs', async () => {
 		const draft = LIVE.replace('(* x 2))', '(*   x   2))').replace(
-			'_ (wf/delay 10 {:id "pause"})',
-			'_ (wf/delay  10  {:id "pause"})'
+			'_ ^{:id "pause"} (wf/delay 10)',
+			'_ ^{:id "pause"} (wf/delay  10)'
 		);
 		expect(diffDraft(await side(LIVE), await side(draft))).toEqual([]);
 	});
 
 	it('names a changed step once, even inside a container', async () => {
 		const draft = LIVE.replace('"Total: "', '"Sum: "').replace(
-			'(wf/delay 10 {:id "split-delay"})',
-			'(wf/delay 20 {:id "split-delay"})'
+			'^{:id "split-delay"} (wf/delay 10)',
+			'^{:id "split-delay"} (wf/delay 20)'
 		);
 		const changes = diffDraft(await side(LIVE), await side(draft));
 		expect(changes.map((c) => [c.kind, c.id])).toEqual([
@@ -55,8 +55,8 @@ describe('diffDraft', () => {
 
 	it('lists added and removed steps, helpers and settings', async () => {
 		const draft = LIVE.replace(
-			'        _ (wf/delay 10 {:id "pause"})]\n',
-			'        _ (wf/delay 10 {:id "wait-more"})]\n'
+			'        _ ^{:id "pause"} (wf/delay 10)]\n',
+			'        _ ^{:id "wait-more"} (wf/delay 10)]\n'
 		)
 			.replace('(defn- double-it [x] (* x 2))', '(defn- triple-it [x] (* x 3))')
 			.replace(':inputs {:amount {:type :number}}', ':inputs {:amount {:type :string}}');
@@ -75,10 +75,10 @@ describe('diffDraft', () => {
 
 	it('notices steps that only moved', async () => {
 		const draft = LIVE.replace(
-			`        _ (wf/log :info (str "Total: " tax) {:id "log-total"})
-        _ (wf/delay 10 {:id "pause"})]`,
-			`        _ (wf/delay 10 {:id "pause"})
-        _ (wf/log :info (str "Total: " tax) {:id "log-total"})]`
+			`        _ ^{:id "log-total"} (wf/log :info (str "Total: " tax))
+        _ ^{:id "pause"} (wf/delay 10)]`,
+			`        _ ^{:id "pause"} (wf/delay 10)
+        _ ^{:id "log-total"} (wf/log :info (str "Total: " tax))]`
 		);
 		const changes = diffDraft(await side(LIVE), await side(draft));
 		expect(changes).toEqual([expect.objectContaining({ kind: 'changed', target: 'order' })]);

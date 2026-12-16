@@ -457,7 +457,7 @@ export async function seedE2eStack(opts: { reset?: boolean } = {}): Promise<Seed
    :inputs {:campaign {:type :string :default "Autumn Launch"}}})
 
 (defn run [data]
-  (let [_ (wf/log :info (str "Publishing " (:campaign data)) {:id "step-log" :name "Log campaign"})]
+  (let [_ ^{:id "step-log" :name "Log campaign"} (wf/log :info (str "Publishing " (:campaign data)))]
     {:published true :campaign (:campaign data)}))
 `;
 
@@ -471,7 +471,7 @@ export async function seedE2eStack(opts: { reset?: boolean } = {}): Promise<Seed
    :inputs {:campaign {:type :string :default "Lamp Sale"}}})
 
 (defn run [data]
-  (let [_ (wf/log :info (str "Checking budget for " (:campaign data)) {:id "step-budget" :name "Check ad spend"})]
+  (let [_ ^{:id "step-budget" :name "Check ad spend"} (wf/log :info (str "Checking budget for " (:campaign data)))]
     {:checked true :campaign (:campaign data)}))
 `;
 
@@ -487,8 +487,8 @@ export async function seedE2eStack(opts: { reset?: boolean } = {}): Promise<Seed
             :quantity {:type :number :default 25}}})
 
 (defn run [data]
-  (let [_ (wf/log :info (str "Checking stock for " (:sku data)) {:id "step-check" :name "Check inventory"})
-        _ (wf/set-state {:sku (:sku data) :status "reordering"} {:id "step-state" :name "Record reorder state"})]
+  (let [_ ^{:id "step-check" :name "Check inventory"} (wf/log :info (str "Checking stock for " (:sku data)))
+        _ ^{:id "step-state" :name "Record reorder state"} (wf/set-state {:sku (:sku data) :status "reordering"})]
     (fail {:category :permanent
            :code "SUPPLIER_503"
            :message "Supplier API returned 503 Service Unavailable"})))
@@ -505,34 +505,31 @@ export async function seedE2eStack(opts: { reset?: boolean } = {}): Promise<Seed
             :slot {:type :string :default "a"}}})
 
 (defn run [data]
-  (let [_ (wf/log :info (str "Received bill " (:invoice data)) {:id "step-receive" :name "Receive bill"})
+  (let [_ ^{:id "step-receive" :name "Receive bill"} (wf/log :info (str "Received bill " (:invoice data)))
         signal (case (:slot data)
-                 "b" (wf/wait-for-signal
+                 "b" ^{:id "step-verify-b" :name "Verify bill"} (wf/wait-for-signal
                        {:message (str "Confirm vendor bill " (:invoice data))
                         :timeout-ms 3600000
                         :action {:key "process_bill" :context {:invoice (:invoice data)}}
-                        :response-schema {:outcome {:type :string :required true :enum ["ok" "fail"]}}}
-                       {:id "step-verify-b" :name "Verify bill"})
-                 "c" (wf/wait-for-signal
+                        :response-schema {:outcome {:type :string :required true :enum ["ok" "fail"]}}})
+                 "c" ^{:id "step-verify-c" :name "Verify bill"} (wf/wait-for-signal
                        {:message (str "Confirm vendor bill " (:invoice data))
                         :timeout-ms 3600000
                         :action {:key "process_bill" :context {:invoice (:invoice data)}}
-                        :response-schema {:outcome {:type :string :required true :enum ["ok" "fail"]}}}
-                       {:id "step-verify-c" :name "Verify bill"})
-                 (wf/wait-for-signal
+                        :response-schema {:outcome {:type :string :required true :enum ["ok" "fail"]}}})
+                 ^{:id "step-verify-a" :name "Verify bill"} (wf/wait-for-signal
                    {:message (str "Confirm vendor bill " (:invoice data))
                     :timeout-ms 3600000
                     :action {:key "process_bill" :context {:invoice (:invoice data)}}
-                    :response-schema {:outcome {:type :string :required true :enum ["ok" "fail"]}}}
-                   {:id "step-verify-a" :name "Verify bill"}))]
+                    :response-schema {:outcome {:type :string :required true :enum ["ok" "fail"]}}}))]
     (if (= (:outcome signal) "fail")
       (fail {:category :permanent :code "BILL_REJECTED" :message "Vendor bill rejected during verification"})
-      (let [_ (wf/log :info (str "Posted bill " (:invoice data)) {:id "step-post" :name "Post bill"})]
+      (let [_ ^{:id "step-post" :name "Post bill"} (wf/log :info (str "Posted bill " (:invoice data)))]
         {:posted true :invoice (:invoice data)}))))
 `;
 
 	// Distinct step IDs per slot ensure distinct request_ids while sharing questionKey `<wfId>/approve_expense`.
-	const waitBlock = (slotId: string) => `(wf/wait-for-signal
+	const waitBlock = (slotId: string) => `^{:id "${slotId}" :name "Ask finance"} (wf/wait-for-signal
                  {:message (:question data)
                   :timeout-ms 86400000
                   :action {:key "approve_expense"
@@ -541,8 +538,7 @@ export async function seedE2eStack(opts: { reset?: boolean } = {}): Promise<Seed
                   :response-schema {:decision {:type :string
                                                :required true
                                                :label "Approve this expense?"
-                                               :enum ["approve" "reject"]}}}
-                 {:id "${slotId}" :name "Ask finance"})`;
+                                               :enum ["approve" "reject"]}}})`;
 
 	const wfApprovalSource = `(ns workflow.approve-expense
   (:require [runtara.core :as wf]))
@@ -557,14 +553,14 @@ export async function seedE2eStack(opts: { reset?: boolean } = {}): Promise<Seed
             :question {:type :string :default "Approve expense for Lumen Supply?"}}})
 
 (defn run [data]
-  (let [_ (wf/log :info (str "Preparing expense for " (:vendor data)) {:id "step-prepare" :name "Prepare expense"})
+  (let [_ ^{:id "step-prepare" :name "Prepare expense"} (wf/log :info (str "Preparing expense for " (:vendor data)))
         answer (case (:slot data)
                  "b" ${waitBlock('step-ask-b')}
                  "c" ${waitBlock('step-ask-c')}
                  "d" ${waitBlock('step-ask-d')}
                  "e" ${waitBlock('step-ask-e')}
                  ${waitBlock('step-ask-a')})
-        _ (wf/log :info (str "Decision: " (:decision answer)) {:id "step-record" :name "Record decision"})]
+        _ ^{:id "step-record" :name "Record decision"} (wf/log :info (str "Decision: " (:decision answer)))]
     {:vendor (:vendor data) :decision (:decision answer)}))
 `;
 
@@ -578,9 +574,9 @@ export async function seedE2eStack(opts: { reset?: boolean } = {}): Promise<Seed
    :inputs {:warehouse {:type :string :default "Berlin-North"}}})
 
 (defn run [data]
-  (let [_ (wf/log :info (str "Starting sync for " (:warehouse data)) {:id "step-start" :name "Start sync"})
-        _ (wf/delay 30000 {:id "step-delay" :name "Wait for batch"})
-        _ (wf/log :info "Sync finished" {:id "step-finish" :name "Finish sync"})]
+  (let [_ ^{:id "step-start" :name "Start sync"} (wf/log :info (str "Starting sync for " (:warehouse data)))
+        _ ^{:id "step-delay" :name "Wait for batch"} (wf/delay 30000)
+        _ ^{:id "step-finish" :name "Finish sync"} (wf/log :info "Sync finished")]
     {:synced true :warehouse (:warehouse data)}))
 `;
 
@@ -594,7 +590,7 @@ export async function seedE2eStack(opts: { reset?: boolean } = {}): Promise<Seed
    :inputs {:order_id {:type :string :default "ORD-1001"}}})
 
 (defn run [data]
-  (let [_ (wf/log :info (str "Invoicing " (:order_id data)) {:id "step-invoice" :name "Issue invoice"})]
+  (let [_ ^{:id "step-invoice" :name "Issue invoice"} (wf/log :info (str "Invoicing " (:order_id data)))]
     {:invoice_id (str "INV-" (:order_id data))}))
 `;
 
@@ -608,7 +604,7 @@ export async function seedE2eStack(opts: { reset?: boolean } = {}): Promise<Seed
    :inputs {:email {:type :string :default "lead@example.com"}}})
 
 (defn run [data]
-  (let [_ (wf/log :info (str "Lead received: " (:email data)) {:id "step-capture" :name "Capture lead"})]
+  (let [_ ^{:id "step-capture" :name "Capture lead"} (wf/log :info (str "Lead received: " (:email data)))]
     {:captured true :email (:email data)}))
 `;
 
@@ -628,14 +624,14 @@ export async function seedE2eStack(opts: { reset?: boolean } = {}): Promise<Seed
 
 (defn run [data]
   (let [summary (format-summary (:order_id data) (:total data))
-        _ (wf/log :info summary {:id "step-start" :name "Log incoming order"})
+        _ ^{:id "step-start" :name "Log incoming order"} (wf/log :info summary)
         outcome (if (> (:total data) 100)
-                  (let [a (future (wf/log :info "Reserve inventory" {:id "step-reserve" :name "Reserve inventory"}))
-                        b (future (wf/log :info "Notify warehouse" {:id "step-notify" :name "Notify warehouse"}))]
+                  (let [a (future ^{:id "step-reserve" :name "Reserve inventory"} (wf/log :info "Reserve inventory"))
+                        b (future ^{:id "step-notify" :name "Notify warehouse"} (wf/log :info "Notify warehouse"))]
                     {:reserved @a :notified @b})
                   (try
-                    (fn [] (wf/log :info "Fast-track small order" {:id "step-fast" :name "Fast-track order"}))
-                    (fn [err] (wf/log :warning (str "Fallback: " err) {:id "step-fallback" :name "Handle fallback"}))))]
+                    (fn [] ^{:id "step-fast" :name "Fast-track order"} (wf/log :info "Fast-track small order"))
+                    (fn [err] ^{:id "step-fallback" :name "Handle fallback"} (wf/log :warning (str "Fallback: " err)))))]
     {:order_id (:order_id data) :summary summary :outcome outcome}))
 `;
 
@@ -737,11 +733,10 @@ export async function seedE2eStack(opts: { reset?: boolean } = {}): Promise<Seed
    :inputs {:order_id {:type :string :default "ORD-3001"}}})
 
 (defn run [data]
-  (let [_ (wf/log :info (str "Confirming " (:order_id data)) {:id "step-confirm" :name "Confirm order"})
-        child (control/start {:workflowId "${wfChild}"
+  (let [_ ^{:id "step-confirm" :name "Confirm order"} (wf/log :info (str "Confirming " (:order_id data)))
+        child ^{:id "step-create-invoice" :name "Create invoice"} (control/start {:workflowId "${wfChild}"
                               :parentClosePolicy "leave_running"
-                              :inputs {:data {:order_id (:order_id data)} :variables {}}}
-                             {:id "step-create-invoice" :name "Create invoice"})]
+                              :inputs {:data {:order_id (:order_id data)} :variables {}}})]
     {:confirmed true :child child}))
 `;
 	const wfParent = await createCompiledWorkflow({

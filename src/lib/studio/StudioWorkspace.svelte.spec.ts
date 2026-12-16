@@ -66,7 +66,7 @@ const SMOKE_SOURCE = `(ns spec.workspace-smoke
   (let [tag (format-tag (:orderId data))
         tax (* (:amount data) (:taxRate variables))
         total (+ (:amount data) tax)
-        _ (wf/log :info (str "Order " tag " total=" total) {:id "log-total"})]
+        _ ^{:id "log-total"} (wf/log :info (str "Order " tag " total=" total))]
     {:tag tag :total total}))
 `;
 
@@ -79,7 +79,7 @@ const PURE_EVAL_SOURCE = `(ns spec.workspace-pure-eval
 (defn run [data]
   (let [base 10
         doubled (* base 2)]
-    (wf/log :info (str doubled) {:id "log-1"})))
+    ^{:id "log-1"} (wf/log :info (str doubled))))
 `;
 
 const SINGLE_EXPR_NO_WF = `(ns spec.single-expr
@@ -103,8 +103,8 @@ const DATAFLOW_SOURCE = `(ns spec.dataflow-refactors
         b 20
         x (+ a b)
         y (* x 2)
-        _ (wf/log :info (str y) {:id "log-y"})
-        _ (wf/delay 50 {:id "delay-z"})]
+        _ ^{:id "log-y"} (wf/log :info (str y))
+        _ ^{:id "delay-z"} (wf/delay 50)]
     {:y y}))
 `;
 
@@ -601,7 +601,7 @@ describe('StudioWorkspace.svelte (Chromium browser)', () => {
 (def config {:name "While Num"})
 
 (defn run [data]
-  (let [loop-res ^{:id "loop-1"} (loop [prev nil idx 0] (if (and (< idx 3) (< idx 3)) (recur (wf/delay 50 {:id "loop-delay-1"}) (inc idx)) prev))]
+  (let [loop-res ^{:id "loop-1"} (loop [prev nil idx 0] (if (and (< idx 3) (< idx 3)) (recur ^{:id "loop-delay-1"} (wf/delay 50) (inc idx)) prev))]
     loop-res))
 `;
 		const { store } = await mountWorkspace(whileSource);
@@ -656,7 +656,7 @@ describe('StudioWorkspace.svelte (Chromium browser)', () => {
 (def config {:name "Agent Preserve"})
 
 (defn run [data]
-  (let [res (http/http-request {:url "https://example.com"} {:id "req-1" :max-retries 2})]
+  (let [res ^{:id "req-1" :max-retries 2} (http/http-request {:url "https://example.com"})]
     res))
 `;
 		const { store } = await mountWorkspace(agentSource);
@@ -728,7 +728,7 @@ describe('StudioWorkspace.svelte (Chromium browser)', () => {
 (def config {:name "Par Branches"})
 
 (defn run [data]
-  (let [par (let [branch-1 (future (wf/log :info "1" {:id "log-1"})) branch-3 (future (wf/log :info "3" {:id "log-3"}))] {:branch-1 @branch-1 :branch-3 @branch-3})]
+  (let [par (let [branch-1 (future ^{:id "log-1"} (wf/log :info "1")) branch-3 (future ^{:id "log-3"} (wf/log :info "3"))] {:branch-1 @branch-1 :branch-3 @branch-3})]
     par))
 `;
 		const { store } = await mountWorkspace(parSource);
@@ -753,7 +753,7 @@ describe('StudioWorkspace.svelte (Chromium browser)', () => {
 
 (defn run [data]
   (let [bad-val (+ missing-var 1)]
-    (wf/log :info (str bad-val) {:id "log-1"})))
+    ^{:id "log-1"} (wf/log :info (str bad-val))))
 `;
 		const { store, screen } = await mountWorkspace(diagSource);
 		await pickView('Flow');
@@ -837,7 +837,6 @@ describe('StudioWorkspace.svelte (Chromium browser)', () => {
 				stepType: 'Log',
 				kindLabel: 'Log',
 				named: true,
-				continuationOf: null,
 				status: 'completed',
 				startedAt: '2026-11-28T00:00:00Z',
 				durationMs: 15,
@@ -954,7 +953,7 @@ describe('StudioWorkspace.svelte (Chromium browser)', () => {
 (def config {:name "Wrap Let" :durable true})
 
 (defn run [data]
-  (let [log-a (wf/log :info "hello" {:id "log-a"})]
+  (let [log-a ^{:id "log-a"} (wf/log :info "hello")]
     log-a))`;
 
 		const unboundRootSource = `(ns spec.wrap-root
@@ -963,7 +962,7 @@ describe('StudioWorkspace.svelte (Chromium browser)', () => {
 (def config {:name "Wrap Root" :durable true})
 
 (defn run [data]
-  (wf/log :info "only" {:id "log-only"}))`;
+  ^{:id "log-only"} (wf/log :info "only"))`;
 
 		// 1. let-bound step -> Wrap in while
 		const letStore = new LispStudioState();
@@ -1059,7 +1058,7 @@ describe('StudioWorkspace.svelte (Chromium browser)', () => {
 
 (defn run [data]
   (let [v (fmt-item (:x data))]
-    (wf/log :info v {:id "log-v"})))`;
+    ^{:id "log-v"} (wf/log :info v)))`;
 
 		const store = new LispStudioState();
 		await store.initFromSource(helperDocSource);
@@ -1102,7 +1101,7 @@ describe('StudioWorkspace.svelte (Chromium browser)', () => {
 
 (defn run [data]
   (let [v (multi-fn (:x data))]
-    (wf/log :info (str v) {:id "log-v"})))`;
+    ^{:id "log-v"} (wf/log :info (str v))))`;
 
 		const store = new LispStudioState();
 		await store.initFromSource(multiHelperSource);
@@ -1314,7 +1313,7 @@ describe('StudioWorkspace.svelte (Chromium browser)', () => {
 (def config {:name "Run Race"})
 
 (defn run [data]
-  (let [_ (wf/log :info "ok" {:id "log-ok"})]
+  (let [_ ^{:id "log-ok"} (wf/log :info "ok")]
     {:ok true}))`;
 
 		vi.spyOn(core, 'executeWorkflow').mockResolvedValue({
@@ -1373,7 +1372,6 @@ describe('StudioWorkspace.svelte (Chromium browser)', () => {
 						stepType: 'Log',
 						kindLabel: 'Log',
 						named: true,
-						continuationOf: null,
 						status: 'completed',
 						startedAt: '2026-11-29T00:00:00Z',
 						durationMs: 8,
@@ -1429,8 +1427,8 @@ describe('StudioWorkspace.svelte (Chromium browser)', () => {
 (defn run [data]
   (let [
         ;; Logs the order id
-        a (wf/log :info (str (:id data)) {:id "log-a"})]
-    (wf/log :info "done" {:id "log-b"})))
+        a ^{:id "log-a"} (wf/log :info (str (:id data)))]
+    ^{:id "log-b"} (wf/log :info "done")))
 `;
 		const { store, screen } = await mountWorkspace(notedSource);
 		const cardFor = (id: string) =>
@@ -1495,7 +1493,7 @@ describe('StudioWorkspace.svelte (Chromium browser)', () => {
 
 (defn run [data]
   ;; Read-only note
-  (wf/log :info "x" {:id "log-ro"}))
+  ^{:id "log-ro"} (wf/log :info "x"))
 `,
 			{ readonly: true }
 		);
@@ -1650,7 +1648,7 @@ describe('StudioWorkspace.svelte (Chromium browser)', () => {
 
 (defn run [data]
   (let [bad-val (+ missing-var 1)]
-    (wf/log :info (str bad-val) {:id "log-1"})))
+    ^{:id "log-1"} (wf/log :info (str bad-val))))
 `;
 			const { screen } = await mountWorkspace(diagSource);
 			await expect
@@ -1671,7 +1669,7 @@ describe('StudioWorkspace.svelte (Chromium browser)', () => {
 (def config {:name "Run Ink" :inputs {:id {:type :string}}})
 
 (defn run [data]
-  (wf/log :info (str (:id data)) {:id "log-1"}))
+  ^{:id "log-1"} (wf/log :info (str (:id data))))
 `
 			);
 			await userEvent.click(page.getByRole('button', { name: /^Test run$/ }));
@@ -1691,12 +1689,12 @@ describe('StudioWorkspace.svelte (Chromium browser)', () => {
 (def config {:name "A Run"})
 
 (defn run [data]
-  (let [_ (wf/log :info "a" {:id "log-a"})
+  (let [_ ^{:id "log-a"} (wf/log :info "a")
         low (> (:qty data) 3)]
     (if low
-      (let [_ (wf/log :info "b" {:id "log-b"})]
+      (let [_ ^{:id "log-b"} (wf/log :info "b")]
         {:ok true})
-      (let [_ (wf/log :info "c" {:id "log-c"})]
+      (let [_ ^{:id "log-c"} (wf/log :info "c")]
         {:ok false}))))
 `;
 
@@ -1743,7 +1741,6 @@ describe('StudioWorkspace.svelte (Chromium browser)', () => {
 				stepType: 'Log',
 				kindLabel: 'Log',
 				named: true,
-				continuationOf: null,
 				status: 'completed',
 				startedAt: '2026-11-30T10:00:00Z',
 				durationMs: 240,
@@ -2018,7 +2015,7 @@ describe('StudioWorkspace.svelte (Chromium browser)', () => {
              :inputs {:sku {:type :string}}})
 
 (defn run [data]
-  (wf/log :info (str (:sku data)) {:id "log-1"}))
+  ^{:id "log-1"} (wf/log :info (str (:sku data))))
 `;
 			const { screen } = await mountWorkspace(source);
 			await userEvent.click(page.getByRole('button', { name: /^Test run$/ }));
@@ -2065,7 +2062,7 @@ describe('StudioWorkspace.svelte (Chromium browser)', () => {
                       :tags {:type :array}}})
 
 (defn run [data]
-  (wf/log :info (str (:sku data)) {:id "log-1"}))
+  ^{:id "log-1"} (wf/log :info (str (:sku data))))
 `);
 			await userEvent.click(page.getByRole('button', { name: /^Test run$/ }));
 			const dialog = page.getByRole('dialog', { name: 'Test run' });

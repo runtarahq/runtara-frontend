@@ -279,7 +279,7 @@ test.describe('F01 · Create & Open DSL 4.0 Workflow — Tier 1', () => {
 			const cmText = await getCodeMirrorText(page);
 			expect(cmText).toContain('(ns e2e.studio-smoke');
 			expect(cmText).toContain('(defn- format-tag');
-			expect(cmText).toContain('(wf/set-state {:stage "processed"} {:id "mark-processed"})');
+			expect(cmText).toContain('^{:id "mark-processed"} (wf/set-state {:stage "processed"})');
 
 			expect(errors).toEqual([]);
 		} finally {

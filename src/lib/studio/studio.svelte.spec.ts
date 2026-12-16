@@ -148,8 +148,8 @@ const SMOKE_SOURCE = `(ns studio.smoke
 (defn run [data]
   (let [tax (* (:amount data) 0.1)
         total (+ (:amount data) tax)
-        _ (wf/log :info (str "Total: " total) {:id "log-total"})]
-    ^{:id "split-items"} (map-indexed (fn [idx item] (wf/delay 10 {:id "split-delay"})) [1 2 3])))
+        _ ^{:id "log-total"} (wf/log :info (str "Total: " total))]
+    ^{:id "split-items"} (map-indexed (fn [idx item] ^{:id "split-delay"} (wf/delay 10)) [1 2 3])))
 `;
 
 const BROKEN_SYNTAX_SOURCE = `(ns studio.smoke
@@ -159,7 +159,7 @@ const BROKEN_SYNTAX_SOURCE = `(ns studio.smoke
   {:name "Studio Smoke"})
 
 (defn run [data]
-  (wf/log :info "unclosed" {:id "log-total"}
+  ^{:id "log-total"} (wf/log :info "unclosed"
 `;
 
 describe('LispStudioState (Chromium browser)', () => {
@@ -225,7 +225,7 @@ describe('LispStudioState (Chromium browser)', () => {
 		const applied = await store.applyEdit({
 			op: 'insertAt',
 			anchor: { kind: 'afterNode', afterNodeId: 'log-total' },
-			exprSource: '(wf/delay 200 {:id "added-delay"})'
+			exprSource: '^{:id "added-delay"} (wf/delay 200)'
 		});
 		expect(applied).toBe(true);
 		expect(store.dirty).toBe(true);
@@ -418,7 +418,7 @@ describe('LispStudioState (Chromium browser)', () => {
 		const editPromise = store.applyEdit({
 			op: 'insertAt',
 			anchor: { kind: 'afterNode', afterNodeId: 'log-total' },
-			exprSource: '(wf/delay 50 {:id "race-delay"})'
+			exprSource: '^{:id "race-delay"} (wf/delay 50)'
 		});
 		const setPromise = store.setSource(newerSource);
 		const [editApplied] = await Promise.all([editPromise, setPromise]);
@@ -552,7 +552,7 @@ describe('LispStudioState (Chromium browser)', () => {
 		const editPromise = store.applyEdit({
 			op: 'insertAt',
 			anchor: { kind: 'afterNode', afterNodeId: 'log-total' },
-			exprSource: '(wf/delay 75 {:id "concurrent-delay"})'
+			exprSource: '^{:id "concurrent-delay"} (wf/delay 75)'
 		});
 		const collapsePromise = store.toggleContainerCollapsed('split-items');
 
@@ -588,7 +588,7 @@ describe('LispStudioState (Chromium browser)', () => {
 		const editPromise = store.applyEdit({
 			op: 'insertAt',
 			anchor: { kind: 'afterNode', afterNodeId: 'log-total' },
-			exprSource: '(wf/delay 30 {:id "multi-prune-delay"})'
+			exprSource: '^{:id "multi-prune-delay"} (wf/delay 30)'
 		});
 		await vi.waitFor(() => expect(editStarted).toBe(true));
 		await store.toggleContainerCollapsed('split-items');
@@ -639,7 +639,7 @@ describe('LispStudioState (Chromium browser)', () => {
 		const abortedEditPromise = store.applyEdit({
 			op: 'insertAt',
 			anchor: { kind: 'afterNode', afterNodeId: 'log-total' },
-			exprSource: '(wf/delay 30 {:id "multi-prune-delay"})'
+			exprSource: '^{:id "multi-prune-delay"} (wf/delay 30)'
 		});
 		await vi.waitFor(() => expect(edit2Started).toBe(true));
 		await store.toggleContainerCollapsed('split-items');
@@ -1241,7 +1241,7 @@ describe('LispStudioState (Chromium browser)', () => {
 		const insertPromise = store.applyEdit({
 			op: 'insertAt',
 			anchor: { kind: 'afterNode', afterNodeId: 'log-total' },
-			exprSource: '(wf/delay 40 {:id "probe-1d-delay"})'
+			exprSource: '^{:id "probe-1d-delay"} (wf/delay 40)'
 		});
 		await vi.waitFor(() => expect(editStartedB).toBe(true));
 		store.setViewport({ x: 5, y: 5, zoom: 1 });
@@ -1418,7 +1418,7 @@ describe('LispStudioState (Chromium browser)', () => {
 
 	it('prunes both stale-orphan and removed log-total on >8 prepareSidecarForSave() burst with setSource() on attempt 8 (New Challenge D)', async () => {
 		const SOURCE_WITHOUT_LOG = SMOKE_SOURCE.replace(
-			'        total (+ (:amount data) tax)\n        _ (wf/log :info (str "Total: " total) {:id "log-total"})]\n',
+			'        total (+ (:amount data) tax)\n        _ ^{:id "log-total"} (wf/log :info (str "Total: " total))]\n',
 			'        total (+ (:amount data) tax)]\n'
 		);
 		expect(SOURCE_WITHOUT_LOG).not.toContain('log-total');
@@ -1478,7 +1478,7 @@ describe('LispStudioState (Chromium browser)', () => {
 		const STAGE_1 = SMOKE_SOURCE.replace('"Total: "', '"Stage 1: "');
 		const STAGE_2 = SMOKE_SOURCE.replace('"Total: "', '"Stage 2: "');
 		const STAGE_3 = SMOKE_SOURCE.replace(
-			'        total (+ (:amount data) tax)\n        _ (wf/log :info (str "Total: " total) {:id "log-total"})]\n',
+			'        total (+ (:amount data) tax)\n        _ ^{:id "log-total"} (wf/log :info (str "Total: " total))]\n',
 			'        total (+ (:amount data) tax)]\n'
 		);
 		expect(STAGE_3).not.toContain('log-total');
@@ -1619,8 +1619,8 @@ describe('LispStudioState (Chromium browser)', () => {
 	it('records a 409 source_conflict on save() and takeTheirs() swaps in the stored source (undo restores mine)', async () => {
 		const MINE = SMOKE_SOURCE.replace('"Total: "', '"Mine: "');
 		const THEIRS = SMOKE_SOURCE.replace(
-			'(wf/delay 10 {:id "split-delay"})',
-			'(wf/delay 10 {:id "theirs-delay"})'
+			'^{:id "split-delay"} (wf/delay 10)',
+			'^{:id "theirs-delay"} (wf/delay 10)'
 		);
 		const store = new LispStudioState();
 		await store.initFromSource(SMOKE_SOURCE, undefined, {

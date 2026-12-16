@@ -8,7 +8,7 @@
 // RUNTARA_DIR=<path> picks the checkout (default ../runtara).
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -43,6 +43,30 @@ run(
 );
 // wasm-pack writes a `*` .gitignore into the package; npm pack would read it as a rule.
 rmSync(path.join(out, 'pkg/.gitignore'), { force: true });
+// The plain runtime module the console compiles expressions with (compileExpression), as
+// runtara's frontend-inputs.yml packs it beside the validator.
+run(
+	'cargo',
+	[
+		'build',
+		'--profile',
+		'lisp-module',
+		'--target',
+		'wasm32-unknown-unknown',
+		'-p',
+		'runtara-rt-plain'
+	],
+	runtara,
+	{ CARGO_TARGET_DIR: path.join(runtara, 'target/validation-wasm-pack') }
+);
+copyFileSync(
+	path.join(
+		runtara,
+		'target/validation-wasm-pack/wasm32-unknown-unknown/lisp-module/runtara_rt_plain.wasm'
+	),
+	path.join(out, 'pkg/runtara_rt_plain.wasm')
+);
+run('npm', ['pkg', 'set', 'files[]=runtara_rt_plain.wasm'], path.join(out, 'pkg'));
 run('npm', ['pack', '--pack-destination', out], path.join(out, 'pkg'));
 // The tarball just packed: older versions may sit beside it.
 const { version } = JSON.parse(readFileSync(path.join(out, 'pkg/package.json'), 'utf8'));

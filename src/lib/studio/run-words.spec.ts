@@ -26,7 +26,6 @@ function step(over: Partial<RunStep> = {}): RunStep {
 		stepType: 'Log',
 		kindLabel: 'Log',
 		named: true,
-		continuationOf: null,
 		status: 'completed',
 		startedAt: null,
 		durationMs: 240,

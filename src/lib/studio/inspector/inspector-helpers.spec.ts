@@ -252,15 +252,15 @@ describe('inspector-helpers', () => {
 (defn run [data]
   (let [outerModel "gpt-4.1"
         parRes (let [a (future (let [parAModel "gpt-4o"
-                             _ (wf/log :info parAModel {:id "log-par-a"})]
-                         parAModel)) b (future (wf/log :info "Parallel B" {:id "ai-par-b"}))] {:a @a :b @b})
+                             _ ^{:id "log-par-a"} (wf/log :info parAModel)]
+                         parAModel)) b (future ^{:id "ai-par-b"} (wf/log :info "Parallel B"))] {:a @a :b @b})
         condRes (cond
                   (:first data)
                   (let [condArmModel "gpt-4o"
-                        _ (wf/log :info condArmModel {:id "log-cond-0"})]
+                        _ ^{:id "log-cond-0"} (wf/log :info condArmModel)]
                     condArmModel)
                   :else
-                  (wf/log :info "Cond Else" {:id "ai-cond-else"}))]
+                  ^{:id "ai-cond-else"} (wf/log :info "Cond Else"))]
     condRes))
 `;
 		const projected = await projectLispFlowGraph(multiBranchSource, undefined, {
@@ -299,26 +299,25 @@ describe('inspector-helpers', () => {
    :inputs {:items {:type :array :required true}}})
 
 (defn run [data]
-  (let [spRes ^{:id "split-items"} (map-indexed (fn [idx item] (do (wf/log :info (str item ":" idx) {:id "log-split"}) item)) (:items data))
-        whRes ^{:id "poll-loop"} (loop [prev nil idx 0] (if (and (< idx 3) (< idx 2)) (recur (wf/log :info "Loop" {:id "ai-in-while"}) (inc idx)) prev))
+  (let [spRes ^{:id "split-items"} (map-indexed (fn [idx item] (do ^{:id "log-split"} (wf/log :info (str item ":" idx)) item)) (:items data))
+        whRes ^{:id "poll-loop"} (loop [prev nil idx 0] (if (and (< idx 3) (< idx 2)) (recur ^{:id "ai-in-while"} (wf/log :info "Loop") (inc idx)) prev))
         tryRes (try
                  (fn []
-                   (wf/log :info "try body" {:id "log-try"})
+                   ^{:id "log-try"} (wf/log :info "try body")
                    {:ok true})
                  (fn [err]
                    (cond
                      (= (:category err) "transient")
                      (do
-                       (wf/log :warning (str err) {:id "log-catch"})
+                       ^{:id "log-catch"} (wf/log :warning (str err))
                        {:recovered true})
                      :else
                      {:recovered false})))
-        sigRes (wf/wait-for-signal
-                 {:timeout-ms 5000}
-                 {:id "wait-sig"
+        sigRes ^{:id "wait-sig"
                   :on-wait (fn [sig]
-                             (wf/log :info (str sig) {:id "log-on-wait"}))})
-        aiRes (wf/log :info "After containers" {:id "ai-after-all"})]
+                             ^{:id "log-on-wait"} (wf/log :info (str sig)))} (wf/wait-for-signal
+                 {:timeout-ms 5000})
+        aiRes ^{:id "ai-after-all"} (wf/log :info "After containers")]
     aiRes))
 `;
 		for (const includePureBindings of [true, false]) {
@@ -364,8 +363,8 @@ describe('inspector-helpers', () => {
    :inputs {:items {:type :array :required true}}})
 
 (defn run [data]
-  (let [item (map-indexed (fn [idx item] (do (wf/log :info (str item ":" idx) {:id "log-split"}) item)) (:items data))
-        aiRes (wf/log :info "After split" {:id "ai-after-same"})]
+  (let [item (map-indexed (fn [idx item] (do ^{:id "log-split"} (wf/log :info (str item ":" idx)) item)) (:items data))
+        aiRes ^{:id "ai-after-same"} (wf/log :info "After split")]
     aiRes))
 `;
 		const sharedProj = await projectLispFlowGraph(sharedNameSource, undefined, {

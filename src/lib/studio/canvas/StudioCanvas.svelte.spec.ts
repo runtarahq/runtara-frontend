@@ -54,8 +54,8 @@ const SMOKE_SOURCE = `(ns spec.canvas-smoke
   (let [tag (format-tag (:orderId data))
         tax (* (:amount data) (:taxRate variables))
         total (+ (:amount data) tax)
-        _ (wf/log :info (str "Order " tag " total=" total) {:id "log-total"})
-        _ (wf/set-state {:stage "processed"} {:id "mark-processed"})
+        _ ^{:id "log-total"} (wf/log :info (str "Order " tag " total=" total))
+        _ ^{:id "mark-processed"} (wf/set-state {:stage "processed"})
         st (wf/get-state)]
     (if (>= total 100)
       {:tag tag :tier "high" :total total :stage (:stage st)}
@@ -71,24 +71,23 @@ const CONTAINERS_SOURCE = `(ns spec.canvas-containers
    :inputs {:items {:type :array :required true}}})
 
 (defn run [data]
-  (let [par (let [branchA (future (do (wf/log :info "A" {:id "par-log-a"}) {:a 1})) branchB (future (do (wf/delay 100 {:id "par-delay-b"}) {:b 2}))] {:branchA @branchA :branchB @branchB})
-        sp ^{:id "split-items"} (map-indexed (fn [idx item] (do (wf/log :info (str "Item " idx) {:id "split-log"}) {:item item})) (:items data))
-        wh ^{:id "poll-loop"} (loop [prev nil idx 0] (if (and (< idx 3) (< idx 2)) (recur (do (wf/delay 50 {:id "while-delay"}) {:iter idx}) (inc idx)) prev))
+  (let [par (let [branchA (future (do ^{:id "par-log-a"} (wf/log :info "A") {:a 1})) branchB (future (do ^{:id "par-delay-b"} (wf/delay 100) {:b 2}))] {:branchA @branchA :branchB @branchB})
+        sp ^{:id "split-items"} (map-indexed (fn [idx item] (do ^{:id "split-log"} (wf/log :info (str "Item " idx)) {:item item})) (:items data))
+        wh ^{:id "poll-loop"} (loop [prev nil idx 0] (if (and (< idx 3) (< idx 2)) (recur (do ^{:id "while-delay"} (wf/delay 50) {:iter idx}) (inc idx)) prev))
         tr (try
              (fn []
-               (wf/log :info "Try" {:id "try-log"})
+               ^{:id "try-log"} (wf/log :info "Try")
                {:ok true})
              (fn [err]
                (cond
                  (= (:category err) "transient")
-                 (wf/log :warning "Recover" {:id "catch-transient"})
+                 ^{:id "catch-transient"} (wf/log :warning "Recover")
                  :else
                  (fail {:category :permanent :code "FATAL" :message "Fatal" :id "catch-fatal"}))))
-        sig (wf/wait-for-signal
-              {}
-              {:id "approval-gate"
+        sig ^{:id "approval-gate"
                :on-wait (fn [signal]
-                          (wf/log :info (str "Wait " signal) {:id "on-wait-log"}))})]
+                          ^{:id "on-wait-log"} (wf/log :info (str "Wait " signal)))} (wf/wait-for-signal
+              {})]
     {:par par :sp sp :wh wh :tr tr :sig sig}))
 `;
 
@@ -103,7 +102,7 @@ const TRANSITIVE_SOURCE = `(ns spec.canvas-transitive
 (defn run [data]
   (let [x (+ (:amount data) 10)
         y (* x 2)
-        _ (wf/log :info (str "Val " y) {:id "log-y"})]
+        _ ^{:id "log-y"} (wf/log :info (str "Val " y))]
     {:y y}))
 `;
 
@@ -118,7 +117,7 @@ const PURE_SELF_EDGE_SOURCE = `(ns spec.canvas-pure-self-edges
 (defn run [data]
   (let [par (let [pureA (future (let [a1 1
                               a2 (+ a1 2)]
-                          {:a a2})) emptyB (future {:b 1}) stepC (future (do (wf/log :info "C" {:id "par-step-c"}) {:c 2}))] {:pureA @pureA :emptyB @emptyB :stepC @stepC})
+                          {:a a2})) emptyB (future {:b 1}) stepC (future (do ^{:id "par-step-c"} (wf/log :info "C") {:c 2}))] {:pureA @pureA :emptyB @emptyB :stepC @stepC})
         tr (try
              (fn []
                (let [t1 42]
@@ -131,12 +130,11 @@ const PURE_SELF_EDGE_SOURCE = `(ns spec.canvas-pure-self-edges
                  :else
                  (let [r2 "fallback"]
                    {:r r2}))))
-        sig (wf/wait-for-signal
-              {}
-              {:id "pure-wait"
+        sig ^{:id "pure-wait"
                :on-wait (fn [signal]
                           (let [msg (str "waiting " signal)]
-                            {:msg msg}))})]
+                            {:msg msg}))} (wf/wait-for-signal
+              {})]
     {:par par :tr tr :sig sig}))
 `;
 
@@ -150,28 +148,27 @@ const POPULATED_CONTAINER_BINDINGS_SOURCE = `(ns spec.canvas-populated-container
 
 (defn run [data]
   (let [par (let [branchA (future (let [msg (str "A-" (count (:items data)))
-                                _ (wf/log :info msg {:id "pb-par-a"})]
-                            {:a msg})) branchB (future (do (wf/delay 50 {:id "pb-par-b"}) {:b 2}))] {:branchA @branchA :branchB @branchB})
+                                _ ^{:id "pb-par-a"} (wf/log :info msg)]
+                            {:a msg})) branchB (future (do ^{:id "pb-par-b"} (wf/delay 50) {:b 2}))] {:branchA @branchA :branchB @branchB})
         sp ^{:id "pb-split"} (map-indexed (fn [idx item] (let [tag (str "item-" idx)
-                     _ (wf/log :info tag {:id "pb-split-log"})]
+                     _ ^{:id "pb-split-log"} (wf/log :info tag)]
                  {:tag tag})) (:items data))
         wh ^{:id "pb-while"} (loop [prev nil idx 0] (if (and (< idx 2) (< idx 1)) (recur (let [ms (+ (* idx 10) 25)
-                     _ (wf/delay ms {:id "pb-while-delay"})]
+                     _ ^{:id "pb-while-delay"} (wf/delay ms)]
                  {:ms ms}) (inc idx)) prev))
         tr (try
              (fn []
-               (wf/log :info "try" {:id "pb-try-log"}))
+               ^{:id "pb-try-log"} (wf/log :info "try"))
              (fn [err]
                (let [code (:code err)
-                     _ (wf/log :error (str "err-" code) {:id "pb-catch-log"})]
+                     _ ^{:id "pb-catch-log"} (wf/log :error (str "err-" code))]
                  {:err code})))
-        sig (wf/wait-for-signal
-              {}
-              {:id "pb-wait"
+        sig ^{:id "pb-wait"
                :on-wait (fn [signal]
                           (let [note (str "sig-" signal)
-                                _ (wf/log :info note {:id "pb-wait-log"})]
-                            {:note note}))})]
+                                _ ^{:id "pb-wait-log"} (wf/log :info note)]
+                            {:note note}))} (wf/wait-for-signal
+              {})]
     {:par par :sp sp :wh wh :tr tr :sig sig}))
 `;
 
@@ -420,7 +417,6 @@ describe('StudioCanvas (@xyflow/svelte v2)', () => {
 				stepType: 'Log',
 				kindLabel: 'Log',
 				named: true,
-				continuationOf: null,
 				status: 'completed',
 				startedAt: '2026-01-01T00:00:00Z',
 				durationMs: 12,
@@ -581,7 +577,6 @@ describe('StudioCanvas (@xyflow/svelte v2)', () => {
 				stepType: 'Split',
 				kindLabel: 'Split',
 				named: true,
-				continuationOf: null,
 				status: 'running',
 				startedAt: '2026-01-01T00:00:00Z',
 				durationMs: null,
@@ -770,11 +765,11 @@ describe('StudioCanvas (@xyflow/svelte v2)', () => {
 (defn run [data]
   (if (>= (:amount data) 100)
     (let [discount 20
-          _ (wf/log :info (str "High " discount) {:id "if-then-log"})
+          _ ^{:id "if-then-log"} (wf/log :info (str "High " discount))
           final-amt (- (:amount data) discount)]
       {:amt final-amt})
     (let [fee 5
-          _ (wf/log :info (str "Std " fee) {:id "if-else-log"})]
+          _ ^{:id "if-else-log"} (wf/log :info (str "Std " fee))]
       {:amt (+ (:amount data) fee)})))
 `;
 
@@ -787,16 +782,16 @@ describe('StudioCanvas (@xyflow/svelte v2)', () => {
   (cond
     (>= (:amount data) 1000)
     (let [vip-tag "vip"
-          _ (wf/log :info vip-tag {:id "cond-vip-log"})
+          _ ^{:id "cond-vip-log"} (wf/log :info vip-tag)
           vip-score 10]
       {:tier vip-tag :score vip-score})
     (>= (:amount data) 100)
     (let [pro-tag "pro"
-          _ (wf/log :info pro-tag {:id "cond-pro-log"})]
+          _ ^{:id "cond-pro-log"} (wf/log :info pro-tag)]
       {:tier pro-tag})
     :else
     (let [std-tag "std"
-          _ (wf/log :info std-tag {:id "cond-else-log"})]
+          _ ^{:id "cond-else-log"} (wf/log :info std-tag)]
       {:tier std-tag})))
 `;
 
@@ -809,7 +804,7 @@ describe('StudioCanvas (@xyflow/svelte v2)', () => {
   (case (:mode data)
     "fast"
     (let [f 1
-          _ (wf/log :info (str "Fast " f) {:id "case-fast-log"})
+          _ ^{:id "case-fast-log"} (wf/log :info (str "Fast " f))
           f2 (+ f 1)]
       {:f f2})
     "pure"
@@ -817,7 +812,7 @@ describe('StudioCanvas (@xyflow/svelte v2)', () => {
           p2 (* p1 2)]
       {:p p2})
     (let [d 0
-          _ (wf/log :info "Default" {:id "case-else-log"})]
+          _ ^{:id "case-else-log"} (wf/log :info "Default")]
       {:d d})))
 `;
 
@@ -1109,7 +1104,6 @@ describe('StudioCanvas (@xyflow/svelte v2)', () => {
 				stepType: 'Log',
 				kindLabel: 'Log',
 				named: true,
-				continuationOf: null,
 				status: 'failed',
 				startedAt: '2026-01-01T00:00:00Z',
 				durationMs: 30000,
@@ -1126,7 +1120,6 @@ describe('StudioCanvas (@xyflow/svelte v2)', () => {
 				stepType: 'Split',
 				kindLabel: 'Split',
 				named: true,
-				continuationOf: null,
 				status: 'suspended',
 				startedAt: '2026-01-01T00:00:00Z',
 				durationMs: 120,
@@ -1146,7 +1139,6 @@ describe('StudioCanvas (@xyflow/svelte v2)', () => {
 				stepType: 'Binding',
 				kindLabel: 'Binding',
 				named: true,
-				continuationOf: null,
 				status: 'failed',
 				startedAt: '2026-01-01T00:00:00Z',
 				durationMs: 45,
@@ -1214,12 +1206,11 @@ const WORDS_SOURCE = `(ns workflow.main
 
 (defn run [data]
   (let [order-total (* (:qty data) 2)
-        _ (wf/log :info (str "SKU " (:sku data) " total=" order-total) {:id "log-stock-check"})
+        _ ^{:id "log-stock-check"} (wf/log :info (str "SKU " (:sku data) " total=" order-total))
         _ (if (< (:qty data) 5)
-            (wf/wait-for-signal {:timeout-ms 60000
-                                 :response-schema {:approved {:type :boolean :required true}}}
-                                {:id "inventory-approval"})
-            (wf/log :info "In stock" {:id "log-ok"}))]
+            ^{:id "inventory-approval"} (wf/wait-for-signal {:timeout-ms 60000
+                                 :response-schema {:approved {:type :boolean :required true}}})
+            ^{:id "log-ok"} (wf/log :info "In stock"))]
     {:sku (:sku data) :status "ok" :total order-total}))
 `;
 

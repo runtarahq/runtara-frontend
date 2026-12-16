@@ -473,6 +473,11 @@ function recoverFullBindingPattern(lispSource: string, producer: FlowNode): stri
 		(producer.span.start > 0 || producer.span.end > 0)
 	) {
 		const startUtf16 = utf8ByteOffsetToUtf16(lispSource, producer.span.start);
+		// A binding's span starts at its pattern.
+		if (lispSource[startUtf16] === '[') {
+			const direct = readBalancedForm(lispSource, startUtf16);
+			if (direct) return direct;
+		}
 		const prev = findLastSignificantCharBefore(lispSource, startUtf16);
 		if (prev >= 0 && lispSource[prev] === ']') {
 			const openPos = findEnclosingBracketPos(lispSource, prev, '[');

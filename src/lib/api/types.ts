@@ -754,8 +754,6 @@ export interface RunStep {
 	 * its id says nothing about it.
 	 */
 	named: boolean;
-	/** NEW (runtara 16): the step this one is a continuation clone of, by id; null when none. */
-	continuationOf: Id | null;
 }
 
 /** Existing StepSummariesResponseData, with RunStep rows. */

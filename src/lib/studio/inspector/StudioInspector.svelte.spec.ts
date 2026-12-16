@@ -16,12 +16,10 @@ const SOURCE = `(ns spec.panel-words
    :inputs {:sku {:type :string :required true}}})
 
 (defn run [data]
-  (let [_ (wf/log :info "Checking stock" {:id "log-stock-check"})
-        approval (wf/wait-for-signal {:timeout-ms 60000
-                                      :response-schema {:approved {:type :boolean :required true}}}
-                                     {:id "inventory-approval"})
-        summary (http/http-request {:url "https://example.com/summary"}
-                                   {:id "summarize"})]
+  (let [_ ^{:id "log-stock-check"} (wf/log :info "Checking stock")
+        approval ^{:id "inventory-approval"} (wf/wait-for-signal {:timeout-ms 60000
+                                      :response-schema {:approved {:type :boolean :required true}}})
+        summary ^{:id "summarize"} (http/http-request {:url "https://example.com/summary"})]
     {:approved (:approved approval) :summary summary}))
 `;
 
@@ -63,7 +61,6 @@ function runStep(partial: Partial<RunStep>): RunStep {
 		stepType: 'WaitForSignal',
 		kindLabel: 'Wait',
 		named: true,
-		continuationOf: null,
 		status: 'completed',
 		startedAt: null,
 		durationMs: 1200,

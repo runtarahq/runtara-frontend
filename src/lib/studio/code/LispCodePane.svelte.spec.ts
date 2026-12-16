@@ -60,8 +60,8 @@ const SMOKE_SOURCE = `(ns spec.code-pane
 (defn run [data]
   (let [tax (* (:amount data) 0.1)
         total (+ (:amount data) tax)
-        _ (wf/log :info (str "Total: " total) {:id "log-total"})
-        _ (wf/set-state {:stage "done"} {:id "mark-processed"})]
+        _ ^{:id "log-total"} (wf/log :info (str "Total: " total))
+        _ ^{:id "mark-processed"} (wf/set-state {:stage "done"})]
     {:total total}))
 `;
 
@@ -73,7 +73,7 @@ const UNICODE_SOURCE = `(ns spec.unicode-pane
 
 (defn run [data]
   (let [banner "Price €100 ü → 🎉"
-        _ (wf/log :info banner {:id "log-total"})]
+        _ ^{:id "log-total"} (wf/log :info banner)]
     {:ok true}))
 `;
 
@@ -84,7 +84,7 @@ const INVALID_STATE_SOURCE = `(ns spec.invalid-state
   {:name "Diagnostic Smoke"})
 
 (defn run [data]
-  (wf/set-state {:undeclaredKey "x"} {:id "bad-state"}))
+  ^{:id "bad-state"} (wf/set-state {:undeclaredKey "x"}))
 `;
 
 describe('LispCodePane.svelte (Chromium browser)', () => {
@@ -175,7 +175,7 @@ describe('LispCodePane.svelte (Chromium browser)', () => {
 
 		await expect
 			.poll(() => screen.container.querySelector('[data-active-span="true"]')?.textContent ?? '')
-			.toBe('(wf/log :info banner {:id "log-total"})');
+			.toBe('^{:id "log-total"} (wf/log :info banner)');
 
 		await screen.rerender({
 			source: UNICODE_SOURCE,

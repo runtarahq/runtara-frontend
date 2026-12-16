@@ -16,8 +16,8 @@ const SOURCE = `(ns spec.menu
 (defn run [data]
   (let [a 10
         x (+ a 1)
-        _ (wf/log :info "hello" {:id "log-y"})
-        _ (wf/delay 50 {:id "delay-z"})]
+        _ ^{:id "log-y"} (wf/log :info "hello")
+        _ ^{:id "delay-z"} (wf/delay 50)]
     {:x x}))
 `;
 
@@ -188,7 +188,7 @@ describe('NodeContextMenu', () => {
   (:require [runtara.core :as wf]))
 
 (defn run [data]
-  (let [p (let [a (future (wf/log :info "A" {:id "log-a"})) b (future (wf/log :info "B" {:id "log-b"}))] {:a @a :b @b})]
+  (let [p (let [a (future ^{:id "log-a"} (wf/log :info "A")) b (future ^{:id "log-b"} (wf/log :info "B"))] {:a @a :b @b})]
     p))
 `,
 			null,

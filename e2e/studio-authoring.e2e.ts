@@ -45,8 +45,8 @@ const INDEPENDENT_STEPS_LISP_SOURCE = `(ns e2e.independent-steps
   {:name "E2E Independent Steps"})
 
 (defn run [data]
-  (let [_ (wf/log :info "Alpha step" {:id "step-a"})
-        _ (wf/delay 50 {:id "step-b"})]
+  (let [_ ^{:id "step-a"} (wf/log :info "Alpha step")
+        _ ^{:id "step-b"} (wf/delay 50)]
     {:ok true}))
 `;
 
@@ -57,8 +57,8 @@ const UNUSED_STEP_LISP_SOURCE = `(ns e2e.unused-step
   {:name "E2E Unused Step"})
 
 (defn run [data]
-  (let [_ (wf/log :info "Unused" {:id "unused-log"})]
-    (wf/log :info "Keep me" {:id "keep-log"})))
+  (let [_ ^{:id "unused-log"} (wf/log :info "Unused")]
+    ^{:id "keep-log"} (wf/log :info "Keep me")))
 `;
 
 const SOLE_BINDING_LET_LISP_SOURCE = `(ns e2e.sole-binding-let
@@ -69,7 +69,7 @@ const SOLE_BINDING_LET_LISP_SOURCE = `(ns e2e.sole-binding-let
 
 (defn run [data]
   (let [temp 42]
-    (wf/log :info "done" {:id "log-final"})))
+    ^{:id "log-final"} (wf/log :info "done")))
 `;
 
 const PURE_EVAL_LISP_SOURCE = `(ns e2e.pure-eval
@@ -81,7 +81,7 @@ const PURE_EVAL_LISP_SOURCE = `(ns e2e.pure-eval
 (defn run [data]
   (let [base 10
         doubled (* base 2)]
-    (wf/log :info (str doubled) {:id "log-1"})))
+    ^{:id "log-1"} (wf/log :info (str doubled))))
 `;
 
 const PURE_ONLY_NO_WF_REQUIRE_LISP_SOURCE = `(ns e2e.require-auto-import
@@ -967,13 +967,13 @@ test.describe('F09 · CodeMirror 6 Pane & Bidirectional Sync — Tier 1', () => 
 (def config   {:name   "E2E Minimal Single Expr"})
 
 (defn run   [data]
-      (wf/log    :info    "hello"    {:id   "log-1"}))`;
+      ^{:id   "log-1"} (wf/log    :info    "hello"))`;
 			await replaceCodeMirrorText(page, messy);
 
 			await studioMoreAction(page, 'Format');
 			const formattedByBtn = await getCodeMirrorText(page);
 			expect(formattedByBtn).not.toMatch(/\S {2,}/);
-			expect(formattedByBtn).toContain('(wf/log :info "hello"\n    {:id "log-1"})');
+			expect(formattedByBtn).toContain('^{:id "log-1"} (wf/log :info "hello"\n)');
 
 			await replaceCodeMirrorText(page, messy);
 			await page.getByTestId('studio-code-pane').locator('.cm-content').first().click();
@@ -996,8 +996,8 @@ test.describe('F09 · CodeMirror 6 Pane & Bidirectional Sync — Tier 1', () => 
   {:name "E2E Minimal Single Expr"})
 
 (defn run [data]
-  (let [_ (wf/log :info "hello" {:id "log-1"})]
-    (wf/delay 500 {:id "delay-2"})))
+  (let [_ ^{:id "log-1"} (wf/log :info "hello")]
+    ^{:id "delay-2"} (wf/delay 500)))
 `;
 			await replaceCodeMirrorText(page, twoSteps);
 
