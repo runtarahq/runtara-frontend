@@ -43,10 +43,8 @@
 	--color-failed-border: #fbc9c9;
 	--color-running-text: #1e3a8a;
 
-	--color-dataflow-up: #0284c7;
 	--color-dataflow-up-surface: #f0f9ff;
 	--color-dataflow-up-border: #bae6fd;
-	--color-dataflow-down: #d97706;
 	--color-dataflow-down-surface: #fffbeb;
 	--color-dataflow-down-border: #fde68a;
 
@@ -54,13 +52,10 @@
 	--radius-container: 11px;
 	--radius-panel: 14px;
 
-	--text-display: 36px;
 	--text-intro: 17px;
 	--text-comfort: 16px;
 	--text-page: 28px;
-	--text-workspace: 32px;
 	--text-figure: 24px;
-	--text-heading: 20px;
 	--text-title: 18px;
 	--text-lead: 15px;
 	--text-body: 14px;
@@ -122,7 +117,7 @@
 
 /* Setup's own scale: a first run reads at a calmer, larger size than the working console. */
 @utility setup-heading {
-	font-size: var(--text-display);
+	font-size: 36px;
 	font-weight: 600;
 	letter-spacing: -0.025em;
 	line-height: 1.12;
@@ -132,7 +127,7 @@
 }
 
 @utility workspace-heading {
-	font-size: var(--text-workspace);
+	font-size: 32px;
 	font-weight: 600;
 	letter-spacing: -0.02em;
 	line-height: 1.15;
@@ -148,11 +143,6 @@
 @utility mono {
 	font-family: var(--font-mono);
 	font-feature-settings: normal;
-}
-
-@utility bg-dot-grid {
-	background-image: radial-gradient(var(--color-line) 1px, transparent 1px);
-	background-size: 16px 16px;
 }
 
 @utility border-tile {
@@ -189,14 +179,6 @@
 
 @utility h-canvas {
 	height: var(--canvas-height);
-}
-
-@utility w-node {
-	width: var(--node-width);
-}
-
-@utility h-node {
-	height: var(--node-height);
 }
 
 @utility timeline-bar {
@@ -236,10 +218,6 @@
 
 @utility grid-cols-master-detail {
 	grid-template-columns: 380px minmax(0, 1fr);
-}
-
-@utility grid-cols-ask-editor {
-	grid-template-columns: minmax(280px, 0.95fr) minmax(380px, 1.25fr) minmax(340px, 1.1fr);
 }
 
 @utility grid-cols-run-step {
