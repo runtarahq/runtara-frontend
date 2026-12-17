@@ -271,8 +271,23 @@
 			: null
 	);
 	const currentList = $derived(list.data?.kind === kind ? list.data.page : null);
-	const rows = $derived(currentList?.content ?? []);
 	const filtered = $derived(!!debounced || flag !== 'all');
+	// When the pinned section shows, the list below holds only the connections inside spaces,
+	// so none is listed twice. A search or filter shows one list again, with every match.
+	const pinLoose = $derived(showLoose && deep && !filtered && !!looseConns && looseConns.total > 0);
+	const rows = $derived.by(() => {
+		const all = currentList?.content ?? [];
+		if (!pinLoose || kind !== 'connections') return all;
+		const top = tree.top.id;
+		return (all as ConnectionSummary[]).filter((cn) => cn.spaceId !== top);
+	});
+	/** Rows the server has sent; "Show more" compares this, not the rows left after the split. */
+	const loaded = $derived(currentList?.content.length ?? 0);
+	const inSpacesTotal = $derived(
+		pinLoose && currentList && looseConns
+			? Math.max(0, currentList.totalElements - looseConns.total)
+			: null
+	);
 	const tableAriaLabel = $derived(
 		kind === 'workflows' ? 'Workflows' : kind === 'connections' ? 'Connections' : 'Records'
 	);
@@ -309,7 +324,7 @@
 	</div>
 
 	<div id="library-panel" role="tabpanel" aria-labelledby="library-tab-{kind}">
-		{#if showLoose && deep && !filtered && looseConns && looseConns.total}
+		{#if pinLoose && looseConns}
 			<section class="mt-4" aria-labelledby="loose-conns-title" data-testid="loose-connections">
 				<div class="flex items-baseline justify-between">
 					<h2 id="loose-conns-title" class="text-micro font-semibold tracking-eyebrow text-muted">
@@ -369,7 +384,22 @@
 		{#if list.error && !currentList}
 			<LoadError what="This list" onretry={() => void list.refresh()} />
 		{:else if currentList}
-			{#if rows.length === 0}
+			{#if inSpacesTotal !== null}
+				<h2
+					id="in-spaces-title"
+					class="mt-6 text-micro font-semibold tracking-eyebrow text-muted"
+					data-testid="in-spaces-heading"
+				>
+					IN SPACES · {num(inSpacesTotal)}
+				</h2>
+			{/if}
+			{#if rows.length === 0 && inSpacesTotal !== null}
+				{#if loaded >= currentList.totalElements}
+					<p class="mt-2 text-secondary" data-testid="library-empty">
+						No connections inside a space yet.
+					</p>
+				{/if}
+			{:else if rows.length === 0}
 				<p class="mt-10 text-secondary" data-testid="library-empty">
 					{filtered
 						? debounced
@@ -381,10 +411,12 @@
 				<!-- Scrollable table must be reachable by keyboard (WCAG scrollable-region-focusable). -->
 				<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 				<div
-					class="mt-4 overflow-x-auto rounded-container border border-hairline"
+					class="{inSpacesTotal !== null
+						? 'mt-2'
+						: 'mt-4'} overflow-x-auto rounded-container border border-hairline"
 					tabindex="0"
 					role="region"
-					aria-label={tableAriaLabel}
+					aria-label={inSpacesTotal !== null ? 'Connections in spaces' : tableAriaLabel}
 				>
 					<table class="w-full min-w-215 text-support" data-testid="library-table">
 						<thead class="bg-tint text-left text-meta text-muted">
@@ -501,7 +533,9 @@
 						</tbody>
 					</table>
 				</div>
-				{#if currentList.totalElements > rows.length}
+			{/if}
+			{#if rows.length > 0 || inSpacesTotal !== null}
+				{#if currentList.totalElements > loaded}
 					<button
 						type="button"
 						class="mt-3 inline-flex min-h-8 items-center text-support text-secondary hover:text-ink"

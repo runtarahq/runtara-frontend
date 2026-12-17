@@ -544,8 +544,22 @@ describe('LibraryView (M2)', () => {
 			expect.objectContaining({ spaceId: 'sp_top', deep: false, size: 200 })
 		);
 
+		// Listed once: the table below holds only the connections inside spaces.
+		const table = screen.getByTestId('library-table');
+		await expect.element(table.getByRole('link', { name: 'HubSpot' })).toBeVisible();
+		await expect.element(table.getByRole('link', { name: 'Slack' })).not.toBeInTheDocument();
+		await expect.element(screen.getByRole('heading', { name: 'IN SPACES · 1' })).toBeVisible();
+
+		// A search shows one list again, with every match.
+		await userEvent.fill(screen.getByTestId('library-search'), 'a');
+		await expect.element(screen.getByTestId('loose-connections')).not.toBeInTheDocument();
+		await expect.element(table.getByRole('link', { name: 'Slack' })).toBeVisible();
+		await userEvent.clear(screen.getByTestId('library-search'));
+		await expect.element(screen.getByTestId('loose-connections')).toBeVisible();
+
 		await userEvent.click(screen.getByRole('switch', { name: 'Everything inside' }));
 		await expect.element(screen.getByTestId('loose-connections')).not.toBeInTheDocument();
+		await expect.element(screen.getByTestId('in-spaces-heading')).not.toBeInTheDocument();
 		await screen.unmount();
 	});
 
