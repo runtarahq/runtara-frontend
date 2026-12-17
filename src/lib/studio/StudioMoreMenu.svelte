@@ -240,20 +240,6 @@
 					</span>
 				</button>
 			{/if}
-
-			{#if onDiscard}
-				<div class="my-1 border-t border-hairline" role="separator"></div>
-				<button
-					type="button"
-					role="menuitem"
-					class="{itemClass} text-failed-text"
-					disabled={readonly || discardDisabled}
-					data-testid="studio-discard-draft"
-					onclick={() => pick(onDiscard, false)}
-				>
-					Discard draft…
-				</button>
-			{/if}
 		</div>
 	{/if}
 </div>
