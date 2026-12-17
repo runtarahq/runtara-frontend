@@ -1,4 +1,7 @@
 <script lang="ts">
+	import LayoutGrid from '@lucide/svelte/icons/layout-grid';
+	import Search from '@lucide/svelte/icons/search';
+	import X from '@lucide/svelte/icons/x';
 	import RuntaraLogo from '#lib/ui/RuntaraLogo.svelte';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
 	import { page } from '$app/state';
@@ -196,7 +199,7 @@
 								class="-my-0.5 -mr-1 inline-flex size-7 shrink-0 items-center justify-center rounded text-secondary hover:text-ink"
 								aria-label="Step out of {cut.name}"
 							>
-								<span aria-hidden="true">×</span>
+								<X class="size-3.5" strokeWidth={1.6} aria-hidden="true" />
 							</a>
 						</li>
 					{:else}
@@ -256,7 +259,9 @@
 					aria-label="Group by {otherDim.name}"
 					data-testid="dimension-chip"
 				>
-					<span aria-hidden="true">⊞</span><span class="hidden sm:inline">
+					<LayoutGrid class="size-3.5 text-muted" strokeWidth={1.5} aria-hidden="true" /><span
+						class="hidden sm:inline"
+					>
 						Group by {otherDim.name}
 					</span>
 				</a>
@@ -272,16 +277,11 @@
 	>
 		<span class="sr-only sm:not-sr-only">Jump to anything</span>
 		<!-- On a phone there is no ⌘K: a magnifier says what the button does. -->
-		<svg
-			class="size-4 sm:hidden"
-			viewBox="0 0 16 16"
-			fill="none"
-			stroke="currentColor"
-			stroke-width="1.6"
-			aria-hidden="true"
+		<Search class="size-4 sm:hidden" strokeWidth={1.6} aria-hidden="true" /><kbd
+			class="hidden mono text-micro sm:inline"
 		>
-			<circle cx="7" cy="7" r="4.5" /><path d="m10.5 10.5 3 3" />
-		</svg><kbd class="hidden mono text-micro sm:inline">{isMac ? '⌘K' : 'Ctrl K'}</kbd>
+			{isMac ? '⌘K' : 'Ctrl K'}
+		</kbd>
 	</button>
 
 	<div class="flex shrink-0 items-center gap-3">

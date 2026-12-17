@@ -1,8 +1,21 @@
 <script lang="ts">
+	import type { Component } from 'svelte';
+	import BookOpen from '@lucide/svelte/icons/book-open';
+	import Check from '@lucide/svelte/icons/check';
+	import CircleCheck from '@lucide/svelte/icons/circle-check';
+	import Code from '@lucide/svelte/icons/code';
+	import Columns2 from '@lucide/svelte/icons/columns-2';
+	import Ellipsis from '@lucide/svelte/icons/ellipsis';
+	import Link from '@lucide/svelte/icons/link';
+	import StickyNote from '@lucide/svelte/icons/sticky-note';
+	import TextAlignStart from '@lucide/svelte/icons/text-align-start';
+	import Trash from '@lucide/svelte/icons/trash';
+	import Workflow from '@lucide/svelte/icons/workflow';
 	import type { StudioViewMode } from './studio.svelte';
 
 	// The editor's ⋯ menu (audit item 7): the tools that are not the main path. The canvas
-	// toggles only show where there is a canvas.
+	// toggles only show where there is a canvas. Discard draft is here, not in the header: it is
+	// rare and cannot be undone, so it should not sit one slip away from Undo.
 	let {
 		viewMode,
 		showBindings,
@@ -13,7 +26,9 @@
 		onToggleNotes,
 		onFormat,
 		onValidate,
-		onHelpers
+		onHelpers,
+		onDiscard,
+		discardDisabled = false
 	}: {
 		viewMode: StudioViewMode;
 		showBindings: boolean;
@@ -25,16 +40,19 @@
 		onFormat: () => void;
 		onValidate: () => void;
 		onHelpers: () => void;
+		/** Given while a draft is open: Discard draft sits last, apart, in the failed tone. */
+		onDiscard?: () => void;
+		discardDisabled?: boolean;
 	} = $props();
 
 	let open = $state(false);
 	let triggerEl: HTMLButtonElement | undefined = $state();
 	let menuEl: HTMLDivElement | undefined = $state();
 
-	const VIEWS: Array<{ value: StudioViewMode; label: string }> = [
-		{ value: 'flow', label: 'Flow' },
-		{ value: 'split', label: 'Split' },
-		{ value: 'code', label: 'Code' }
+	const VIEWS: Array<{ value: StudioViewMode; label: string; icon: Component }> = [
+		{ value: 'flow', label: 'Flow', icon: Workflow },
+		{ value: 'split', label: 'Split', icon: Columns2 },
+		{ value: 'code', label: 'Code', icon: Code }
 	];
 	const ITEMS = '[role="menuitem"],[role="menuitemradio"],[role="menuitemcheckbox"]';
 
@@ -88,6 +106,8 @@
 		});
 	});
 
+	// Each item leads with a small, quiet icon: it helps the eye find the item, the words still say it.
+	const iconClass = 'size-4 shrink-0 text-muted';
 	const itemClass =
 		'flex min-h-8 w-full items-center justify-between gap-3 rounded-control px-2.5 py-1.5 text-left hover:bg-tint disabled:text-muted disabled:hover:bg-transparent';
 </script>
@@ -105,13 +125,7 @@
 		data-testid="studio-more"
 		onclick={() => (open = !open)}
 	>
-		<svg viewBox="0 0 16 16" class="size-4" aria-hidden="true" fill="currentColor">
-			<circle cx="3" cy="8" r="1.4" /><circle cx="8" cy="8" r="1.4" /><circle
-				cx="13"
-				cy="8"
-				r="1.4"
-			/>
-		</svg>
+		<Ellipsis class="size-4" strokeWidth={1.5} aria-hidden="true" />
 	</button>
 	{#if open}
 		<button
@@ -137,13 +151,19 @@
 				disabled={readonly}
 				onclick={() => pick(onFormat)}
 			>
-				Format
+				<span class="flex items-center gap-2">
+					<TextAlignStart class={iconClass} strokeWidth={1.5} aria-hidden="true" />Format
+				</span>
 			</button>
 			<button type="button" role="menuitem" class={itemClass} onclick={() => pick(onValidate)}>
-				Validate
+				<span class="flex items-center gap-2">
+					<CircleCheck class={iconClass} strokeWidth={1.5} aria-hidden="true" />Validate
+				</span>
 			</button>
 			<button type="button" role="menuitem" class={itemClass} onclick={() => pick(onHelpers)}>
-				Helpers
+				<span class="flex items-center gap-2">
+					<BookOpen class={iconClass} strokeWidth={1.5} aria-hidden="true" />Helpers
+				</span>
 			</button>
 
 			<div class="my-1 border-t border-hairline" role="separator"></div>
@@ -157,8 +177,14 @@
 						class={itemClass}
 						onclick={() => pick(() => onViewChange(v.value))}
 					>
-						{v.label}
-						{#if viewMode === v.value}<span aria-hidden="true">✓</span>{/if}
+						<span class="flex items-center gap-2">
+							<v.icon class={iconClass} strokeWidth={1.5} aria-hidden="true" />{v.label}
+						</span>
+						{#if viewMode === v.value}<Check
+								class="size-4 text-secondary"
+								strokeWidth={1.5}
+								aria-hidden="true"
+							/>{/if}
 					</button>
 				{/each}
 			</div>
@@ -172,8 +198,14 @@
 					class={itemClass}
 					onclick={() => pick(onToggleBindings, true)}
 				>
-					Show bindings
-					{#if showBindings}<span aria-hidden="true">✓</span>{/if}
+					<span class="flex items-center gap-2">
+						<Link class={iconClass} strokeWidth={1.5} aria-hidden="true" />Show bindings
+					</span>
+					{#if showBindings}<Check
+							class="size-4 text-secondary"
+							strokeWidth={1.5}
+							aria-hidden="true"
+						/>{/if}
 				</button>
 				<button
 					type="button"
@@ -182,8 +214,30 @@
 					class={itemClass}
 					onclick={() => pick(onToggleNotes, true)}
 				>
-					Notes
-					{#if showNotes}<span aria-hidden="true">✓</span>{/if}
+					<span class="flex items-center gap-2">
+						<StickyNote class={iconClass} strokeWidth={1.5} aria-hidden="true" />Notes
+					</span>
+					{#if showNotes}<Check
+							class="size-4 text-secondary"
+							strokeWidth={1.5}
+							aria-hidden="true"
+						/>{/if}
+				</button>
+			{/if}
+
+			{#if onDiscard}
+				<div class="my-1 border-t border-hairline" role="separator"></div>
+				<button
+					type="button"
+					role="menuitem"
+					class="{itemClass} text-failed-text"
+					disabled={readonly || discardDisabled}
+					data-testid="studio-discard-draft"
+					onclick={() => pick(onDiscard, false)}
+				>
+					<span class="flex items-center gap-2">
+						<Trash class="size-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />Discard draft…
+					</span>
 				</button>
 			{/if}
 		</div>
