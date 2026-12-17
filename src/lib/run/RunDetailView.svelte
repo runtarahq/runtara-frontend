@@ -25,6 +25,8 @@
 	} from '#lib/domain/run-permissions.js';
 	import { can } from '#lib/app/session.svelte.js';
 	import { aiStepView, formatAiTokens } from '#lib/domain/ai-step.js';
+	import BlobPreviewList from '#lib/blobs/BlobPreviewList.svelte';
+	import { collectBlobRefs, formatBytes, isBlobRef } from '#lib/domain/blob-ref.js';
 	import { humanise } from '#lib/domain/decisions.js';
 	import Dialog from '#lib/ui/Dialog.svelte';
 	import { runStatusLabel } from '#lib/domain/status.js';
@@ -110,6 +112,14 @@
 	});
 	const selected = $derived(steps.find((s) => s.stepId === selectedId) ?? defaultStep(steps));
 	const selectedAi = $derived(selected ? aiStepView(selected) : null);
+	const selectedInputBlobs = $derived(selected ? collectBlobRefs(stepInputs(selected)) : []);
+	const selectedOutputBlobs = $derived(selected ? collectBlobRefs(stepOutputs(selected)) : []);
+	const runInputBlobs = $derived(
+		run?.inputs !== undefined && run?.inputs !== null ? collectBlobRefs(run.inputs) : []
+	);
+	const runOutputBlobs = $derived(
+		run?.outputs !== undefined && run?.outputs !== null ? collectBlobRefs(run.outputs) : []
+	);
 	const notRunCount = $derived(steps.filter((s) => s.status === 'not_run').length);
 	const canCollapseNotRun = $derived(
 		run?.status === 'completed' && notRunCount > 0 && notRunCount < steps.length
@@ -317,7 +327,13 @@
 			: []
 	);
 	const show = (v: unknown) =>
-		v === null || v === undefined ? '—' : typeof v === 'string' ? v : JSON.stringify(v);
+		v === null || v === undefined
+			? '—'
+			: isBlobRef(v)
+				? `${v.filename || v.$runtaraBlob} (${formatBytes(v.sizeBytes)})`
+				: typeof v === 'string'
+					? v
+					: JSON.stringify(v);
 	const fieldLabel = (k: string) => (/^[a-z0-9_]+$/.test(k) ? humanise(k) : k);
 	const memory = (mb: number | null) =>
 		mb === null || !Number.isFinite(mb) ? '—' : `${Math.round(mb)} MB`;
@@ -901,6 +917,8 @@
 							</strong> · the key stayed sealed
 						</p>
 					{/if}
+					<BlobPreviewList blobs={selectedInputBlobs} heading="INPUT FILES" />
+					<BlobPreviewList blobs={selectedOutputBlobs} heading="OUTPUT FILES" />
 				</section>
 			{/if}
 		</div>
@@ -980,6 +998,7 @@
 					<dt class="text-muted">Peak memory</dt>
 					<dd class="mono">{memory(run.maxMemoryMb)}</dd>
 				</dl>
+				<BlobPreviewList blobs={runInputBlobs} heading="INPUT FILES" />
 			</section>
 
 			{#if hasNarrowedPermissions && run.permissions}
@@ -1060,6 +1079,7 @@
 								run.outputs
 							)}</pre>
 					{/if}
+					<BlobPreviewList blobs={runOutputBlobs} heading="OUTPUT FILES" />
 				</section>
 			{/if}
 

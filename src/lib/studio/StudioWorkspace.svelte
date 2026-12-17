@@ -3,6 +3,9 @@
 	import { beforeNavigate, goto } from '$app/navigation';
 	import { core } from '#lib/api/client.js';
 	import type { RunStep, RunSummary } from '#lib/api/types.js';
+	import BlobUploadField from '#lib/blobs/BlobUploadField.svelte';
+	import DryRunDialog from '#lib/blobs/DryRunDialog.svelte';
+	import { isBlobRef } from '#lib/domain/blob-ref.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Dialog from '#lib/ui/Dialog.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
@@ -189,7 +192,9 @@
 	let warningDialogEl = $state<HTMLDialogElement | undefined>(undefined);
 
 	let runDialogOpen = $state(false);
+	let dryRunOpen = $state(false);
 	let runInputDrafts = $state<Record<string, string>>({});
+	let runFileInputs = $state<Record<string, unknown>>({});
 	// Test run's label: the record's key (16). Kept between runs, as the person typed it.
 	let runLabelDraft = $state('');
 	let runLabelError = $state<string | null>(null);
@@ -510,13 +515,18 @@
 		}
 		const seeded = seedWorkflowSampleData(activeFlowGraph!.config);
 		const drafts: Record<string, string> = {};
+		const fileInputs: Record<string, unknown> = {};
 		for (const k of keys) {
+			const kind = inputKind(inputSchema[k]);
+			if (kind === 'file') {
+				fileInputs[k] = null;
+				continue;
+			}
 			drafts[k] =
-				inputKind(inputSchema[k]) === 'onoff'
-					? String(seeded[k] === true)
-					: formatValueLiteralForClojure(seeded[k]);
+				kind === 'onoff' ? String(seeded[k] === true) : formatValueLiteralForClojure(seeded[k]);
 		}
 		runInputDrafts = drafts;
+		runFileInputs = fileInputs;
 		runInputErrors = {};
 		runError = null;
 		runDialogOpen = true;
@@ -534,12 +544,13 @@
 		}
 	}
 
-	/** A Test run input's control, from its schema type (number, on/off, text, JSON). */
-	function inputKind(rawField: unknown): 'number' | 'onoff' | 'json' | 'text' {
+	/** A Test run input's control, from its schema type (number, on/off, file, text, JSON). */
+	function inputKind(rawField: unknown): 'number' | 'onoff' | 'json' | 'file' | 'text' {
 		const rec =
 			rawField && typeof rawField === 'object' && !Array.isArray(rawField)
 				? (rawField as Record<string, unknown>)
 				: {};
+		if (rec.type === 'file' || rec.format === 'blob') return 'file';
 		switch (rec.type) {
 			case 'number':
 			case 'integer':
@@ -585,6 +596,16 @@
 		// Each input is checked against what the workflow says it takes, before anything is sent.
 		const errors: Record<string, string> = {};
 		for (const [k, rawField] of Object.entries(inputSchema)) {
+			if (inputKind(rawField) === 'file') {
+				const f = fieldOf(rawField);
+				const val = runFileInputs[k];
+				if (val === undefined || val === null) {
+					if (f.required) errors[k] = 'Upload a file.';
+				} else if (!isBlobRef(val)) {
+					errors[k] = 'Upload a valid file.';
+				}
+				continue;
+			}
 			const problem = runInputProblem(runInputDrafts[k] ?? '', rawField);
 			if (problem) errors[k] = problem;
 		}
@@ -595,6 +616,10 @@
 		}
 		const data: Record<string, unknown> = {};
 		for (const [k, rawField] of Object.entries(inputSchema)) {
+			if (inputKind(rawField) === 'file') {
+				if (isBlobRef(runFileInputs[k])) data[k] = runFileInputs[k];
+				continue;
+			}
 			data[k] = parseValueFromDraft(runInputDrafts[k] ?? '', fieldOf(rawField).type ?? 'string');
 		}
 		// The dialog stays open, with what was typed, until the run has started.
@@ -674,6 +699,7 @@
 			publishOpen ||
 			discardOpen ||
 			runDialogOpen ||
+			dryRunOpen ||
 			warningOpen
 		) {
 			return;
@@ -1154,16 +1180,27 @@
 			{:else if canRun}
 				<div class="shrink-0 border-t border-hairline bg-white">
 					<div class="flex items-center justify-between px-3 py-1.5">
-						<button
-							type="button"
-							aria-expanded={replSession.open}
-							onclick={() => (replSession.open = !replSession.open)}
-							class="rounded-control border border-hairline px-2.5 py-1 text-micro font-medium transition-colors {replSession.open
-								? 'bg-selected text-ink'
-								: 'bg-tint text-secondary hover:text-ink'}"
-						>
-							REPL
-						</button>
+						<div class="flex items-center gap-1.5">
+							<button
+								type="button"
+								aria-expanded={replSession.open}
+								onclick={() => (replSession.open = !replSession.open)}
+								class="rounded-control border border-hairline px-2.5 py-1 text-micro font-medium transition-colors {replSession.open
+									? 'bg-selected text-ink'
+									: 'bg-tint text-secondary hover:text-ink'}"
+							>
+								REPL
+							</button>
+							<button
+								type="button"
+								disabled={activeStore.hasErrorDiagnostics || activeStore.hasSyntaxError}
+								onclick={() => (dryRunOpen = true)}
+								data-testid="dry-run"
+								class="rounded-control border border-hairline bg-tint px-2.5 py-1 text-micro font-medium text-secondary transition-colors hover:text-ink disabled:opacity-50"
+							>
+								Dry run
+							</button>
+						</div>
 						{#if replSession.stdlibMode && !replSession.open}
 							<span class="mono text-2xs text-muted">{replSession.stdlibMode}</span>
 						{/if}
@@ -1333,7 +1370,18 @@
 							</label>
 							{#if !fieldOf(rawField).required}<span class="text-muted">· optional</span>{/if}
 						</div>
-						{#if kind === 'json'}
+						{#if kind === 'file'}
+							<BlobUploadField
+								id={`run-input-${key}`}
+								bind:value={runFileInputs[key]}
+								required={Boolean(fieldOf(rawField).required)}
+								invalid={Boolean(runInputErrors[key])}
+								describedBy={runInputErrors[key] ? `run-input-${key}-error` : undefined}
+								onblur={() => {
+									if (runInputErrors[key]) runInputErrors = { ...runInputErrors, [key]: '' };
+								}}
+							/>
+						{:else if kind === 'json'}
 							<textarea
 								id={`run-input-${key}`}
 								rows="3"
@@ -1395,6 +1443,14 @@
 			</div>
 		</form>
 	</Dialog>
+
+	<DryRunDialog
+		bind:open={dryRunOpen}
+		workflowId={activeStore.workflowId}
+		version={activeStore.version}
+		source={activeStore.lispSource}
+		initialData={activeFlowGraph ? seedWorkflowSampleData(activeFlowGraph.config) : {}}
+	/>
 
 	<PublishDialog
 		bind:open={publishOpen}

@@ -12,6 +12,8 @@
 		validateFormValues,
 		whenWords
 	} from '#lib/domain/decisions.js';
+	import BlobPreviewList from '#lib/blobs/BlobPreviewList.svelte';
+	import { collectBlobRefs, formatBytes, tryParseBlobRefString } from '#lib/domain/blob-ref.js';
 	import Button from '#lib/ui/Button.svelte';
 	import DecisionForm from './DecisionForm.svelte';
 
@@ -114,6 +116,7 @@
 	);
 	const mayAnswer = $derived(preview || can('workflow:execute'));
 	const activeChoiceIndex = $derived(choice ?? 0);
+	const factBlobs = $derived(collectBlobRefs(decision.facts.map((f) => f.value)));
 
 	function onOptionKeyDown(e: KeyboardEvent, index: number) {
 		if (!options.length) return;
@@ -182,18 +185,29 @@
 {#if decision.facts.length}
 	<h3 class="mt-6 text-micro font-semibold tracking-eyebrow text-muted">FACTS</h3>
 	<dl class="mt-2 grid grid-cols-kv-sm gap-x-4 gap-y-1.5 text-support sm:grid-cols-kv-md">
-		{#each decision.facts as f, i (i)}<dt class="text-muted">{f.label}</dt>
+		{#each decision.facts as f, i (i)}
+			{@const blobFact = tryParseBlobRefString(f.value)}
+			<dt class="text-muted">{f.label}</dt>
 			<dd class="min-w-0 break-words">
-				{#each factParts(f.value) as part, j (j)}{#if part.href}<a
-							class="link"
-							href={part.href}
-							target="_blank"
-							rel="noopener noreferrer"
-						>
-							{part.text}
-						</a>{:else}{part.text}{/if}{/each}
-			</dd>{/each}
+				{#if blobFact}
+					<span class="font-medium">{blobFact.filename || blobFact.$runtaraBlob}</span>
+					<span class="mono text-meta text-muted">
+						({blobFact.contentType} · {formatBytes(blobFact.sizeBytes)})
+					</span>
+				{:else}
+					{#each factParts(f.value) as part, j (j)}{#if part.href}<a
+								class="link"
+								href={part.href}
+								target="_blank"
+								rel="noopener noreferrer"
+							>
+								{part.text}
+							</a>{:else}{part.text}{/if}{/each}
+				{/if}
+			</dd>
+		{/each}
 	</dl>
+	<BlobPreviewList blobs={factBlobs} heading="ATTACHMENTS" />
 {/if}
 
 {#if error}
