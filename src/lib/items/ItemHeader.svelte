@@ -23,21 +23,18 @@
 	<div class="min-w-0">
 		<h1 class="workspace-heading" data-testid="item-name">{name}</h1>
 		<p
-			class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-secondary"
+			class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-secondary"
 			data-testid="item-line"
 		>
 			<Status tone={status.tone} text={status.text} />
-			<span>
-				{#each facts as f, i (i)}{#if i > 0}<span class="mx-1">
-							·
-						</span>{/if}{#if typeof f === 'string'}{f}{:else}<a
-							class="hover:underline"
-							href={f.href}
-							data-testid="item-fact-link"
-						>
-							{f.text}
-						</a>{/if}{/each}
-			</span>
+			{#each facts as f, i (i)}
+				<span class="text-muted" aria-hidden="true">·</span>
+				{#if typeof f === 'string'}
+					<span>{f}</span>
+				{:else}
+					<a class="hover:underline" href={f.href} data-testid="item-fact-link">{f.text}</a>
+				{/if}
+			{/each}
 		</p>
 	</div>
 	{#if actions}<div class="flex flex-wrap items-center gap-3">{@render actions()}</div>{/if}
