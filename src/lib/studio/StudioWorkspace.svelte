@@ -28,7 +28,7 @@
 	import { changeCountWords } from './draft-diff';
 	import PublishDialog from './PublishDialog.svelte';
 	import { createStudioStore, LispStudioState, type StudioViewMode } from './studio.svelte';
-	import StudioMoreMenu from './StudioMoreMenu.svelte';
+	import StudioToolbar from './StudioToolbar.svelte';
 	import { readStudioView, writeStudioView } from './view-pref';
 	import { readRunStep, runName, runReach, runStatusWords, runTook } from './run-words';
 	import { sentenceCase, stepName } from './words';
@@ -776,12 +776,41 @@
 	data-testid="studio-workspace"
 	class="flex h-full min-h-0 w-full flex-col overflow-hidden bg-tint"
 >
-	<!-- Header: state · Undo · Redo · Discard draft · ⋯ · Test run · Publish (spec 15, audit 3 + 7) -->
-	<header
-		data-testid="studio-toolbar"
-		class="flex flex-wrap items-center justify-between gap-2 border-b border-hairline bg-white px-3 py-2"
+	<StudioToolbar
+		canUndo={activeStore.canUndo}
+		canRedo={activeStore.canRedo}
+		{editLocked}
+		onUndo={() => void activeStore.undo()}
+		onRedo={() => void activeStore.redo()}
+		{editing}
+		discardDisabled={activeStore.publishing}
+		onDiscard={() => (discardOpen = true)}
+		viewMode={activeStore.viewMode}
+		showBindings={activeStore.showBindings}
+		showNotes={activeStore.showNotes}
+		onViewChange={setView}
+		onToggleBindings={() => void activeStore.toggleShowBindings()}
+		onToggleNotes={() => activeStore.toggleNotes()}
+		onFormat={() => void activeStore.format()}
+		onValidate={() => void handleValidate()}
+		onHelpers={() => (helpersOpen = !helpersOpen)}
+		{canRun}
+		runDisabled={activeStore.running ||
+			activeStore.saving ||
+			activeStore.publishing ||
+			activeStore.hasErrorDiagnostics ||
+			activeStore.conflict !== null}
+		running={activeStore.running}
+		onRun={handleRunClick}
+		publishDisabled={publishBlocked}
+		publishing={activeStore.publishing}
+		publishTitle={activeStore.hasErrorDiagnostics && editing
+			? 'Fix the problems before publishing'
+			: undefined}
+		onPublish={openPublish}
+		extra={toolbarExtra}
 	>
-		<div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+		{#snippet status()}
 			<div
 				class="flex min-w-0 flex-wrap items-center gap-x-1 text-support"
 				data-testid="studio-state"
@@ -862,7 +891,9 @@
 					</span>
 				{/if}
 			</div>
+		{/snippet}
 
+		{#snippet view()}
 			<Segmented
 				label="Show"
 				options={[
@@ -963,72 +994,8 @@
 					{/if}
 				</div>
 			{/if}
-		</div>
-
-		<div class="flex flex-wrap items-center gap-1.5">
-			<Button
-				variant="text"
-				disabled={editLocked || !activeStore.canUndo}
-				onclick={() => void activeStore.undo()}
-			>
-				Undo
-			</Button>
-			<Button
-				variant="text"
-				disabled={editLocked || !activeStore.canRedo}
-				onclick={() => void activeStore.redo()}
-			>
-				Redo
-			</Button>
-			{#if editing}
-				<Button
-					variant="text"
-					disabled={editLocked || activeStore.publishing}
-					onclick={() => (discardOpen = true)}
-				>
-					Discard draft
-				</Button>
-			{/if}
-			<StudioMoreMenu
-				viewMode={activeStore.viewMode}
-				showBindings={activeStore.showBindings}
-				showNotes={activeStore.showNotes}
-				readonly={editLocked}
-				onViewChange={setView}
-				onToggleBindings={() => void activeStore.toggleShowBindings()}
-				onToggleNotes={() => activeStore.toggleNotes()}
-				onFormat={() => void activeStore.format()}
-				onValidate={() => void handleValidate()}
-				onHelpers={() => (helpersOpen = !helpersOpen)}
-			/>
-			{#if canRun}<Button
-					variant="secondary"
-					disabled={activeStore.running ||
-						activeStore.saving ||
-						activeStore.publishing ||
-						activeStore.hasErrorDiagnostics ||
-						activeStore.conflict !== null}
-					aria-busy={activeStore.running}
-					onclick={handleRunClick}
-					testid="test-run"
-				>
-					{activeStore.running ? 'Starting…' : 'Test run'}
-				</Button>{/if}
-			<Button
-				variant="brand"
-				disabled={publishBlocked}
-				aria-busy={activeStore.publishing}
-				title={activeStore.hasErrorDiagnostics && editing
-					? 'Fix the problems before publishing'
-					: undefined}
-				onclick={openPublish}
-			>
-				Publish
-			</Button>
-
-			{@render toolbarExtra?.()}
-		</div>
-	</header>
+		{/snippet}
+	</StudioToolbar>
 
 	<!-- Validation, Conflict & Runtime Error Bar -->
 	{#if activeStore.lastError || (activeStore.conflict && !readonly)}
