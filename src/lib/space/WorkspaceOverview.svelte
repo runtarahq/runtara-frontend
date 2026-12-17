@@ -29,9 +29,9 @@
 	import LoadError from '#lib/ui/LoadError.svelte';
 	import Figure from '#lib/ui/Figure.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
-	import Status from '#lib/ui/Status.svelte';
 	import Attention from './Attention.svelte';
 	import GettingStartedBox from './GettingStarted.svelte';
+	import ConnectionRow from './ConnectionRow.svelte';
 	import SpaceCard from './SpaceCard.svelte';
 	import SpaceTableRow from './SpaceTableRow.svelte';
 	import Welcome from './Welcome.svelte';
@@ -381,13 +381,7 @@
 					</div>
 					<ul class="mt-3 rounded-container border border-hairline">
 						{#each cleanConns.shown as c (c.id)}
-							<li
-								class="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-row px-4 py-2.5 text-support first:border-t-0"
-							>
-								<a href="/connections/{c.id}" class="font-medium hover:underline">{c.title}</a>
-								<span class="text-muted">{c.app}</span>
-								<span class="ml-auto"><Status tone={c.health.tone} text={c.health.text} /></span>
-							</li>
+							<ConnectionRow connection={c} where={c.app} />
 						{/each}
 					</ul>
 				</section>
@@ -436,29 +430,7 @@
 					</div>
 					<ul class="mt-3 rounded-container border border-hairline">
 						{#each cleanConns.shown as c (c.id)}
-							<li
-								class="flex items-center gap-4 border-t border-row px-4 py-2.5 text-support first:border-t-0"
-								data-testid="connection-row"
-							>
-								<span class="min-w-0 flex-1 truncate">
-									<a
-										class="inline-flex min-h-7 items-center font-medium hover:underline"
-										href="/connections/{c.id}"
-									>
-										{c.title}
-									</a><span class="text-muted">
-										{` — used by ${c.usedBy} ${c.usedBy === 1 ? 'workflow' : 'workflows'}`}
-									</span>
-								</span>
-								{#if c.status === 'PENDING_CONFIRMATION' && can('connection:create')}
-									<Button href="/connect?app={encodeURIComponent(c.app)}&space={top.id}">
-										Connect
-									</Button>
-								{/if}
-								<span class="shrink-0 whitespace-nowrap sm:w-52.5">
-									<Status tone={c.health.tone} text={c.health.text} />
-								</span>
-							</li>
+							<ConnectionRow connection={c} connectSpace={top.id} />
 						{/each}
 					</ul>
 				</section>

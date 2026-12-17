@@ -8,6 +8,7 @@
 	import { topics } from '#lib/domain/topics.js';
 	import { REFETCH, useLive } from '#lib/live/use-live.svelte.js';
 	import Attention from '#lib/space/Attention.svelte';
+	import ConnectionRow from '#lib/space/ConnectionRow.svelte';
 	import AddToCutDialog from './AddToCutDialog.svelte';
 	import Button from '#lib/ui/Button.svelte';
 	import LoadError from '#lib/ui/LoadError.svelte';
@@ -183,29 +184,11 @@
 				</h2>
 				<ul class="mt-2 rounded-container border border-hairline">
 					{#each d.connections as c (c.id)}
-						<li
-							class="flex flex-wrap items-center gap-4 border-t border-row px-4 py-2.5 text-support first:border-t-0"
-							data-testid="connection-row"
-						>
-							<span class="min-w-0 flex-1 truncate">
-								<a
-									class="inline-flex min-h-7 items-center font-medium hover:underline"
-									href="/connections/{c.id}"
-								>
-									{c.title}
-								</a><span class="text-muted">
-									{` · ${c.spacePath || space.name} — used by ${c.usedBy} ${c.usedBy === 1 ? 'workflow' : 'workflows'}`}
-								</span>
-							</span>
-							{#if c.status === 'PENDING_CONFIRMATION' && can('connection:create')}
-								<Button href="/connect?app={encodeURIComponent(c.app)}&space={scope.spaceId}">
-									Connect
-								</Button>
-							{/if}
-							<span class="shrink-0 whitespace-nowrap sm:w-52.5">
-								<Status tone={c.health.tone} text={c.health.text} />
-							</span>
-						</li>
+						<ConnectionRow
+							connection={c}
+							where={c.spacePath || space.name}
+							connectSpace={scope.spaceId}
+						/>
 					{/each}
 				</ul>
 			</section>

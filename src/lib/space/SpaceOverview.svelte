@@ -30,11 +30,11 @@
 	import Monogram from '#lib/ui/Monogram.svelte';
 	import LoadError from '#lib/ui/LoadError.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
-	import Status from '#lib/ui/Status.svelte';
 	import Switch from '#lib/ui/Switch.svelte';
 	import Attention from './Attention.svelte';
 	import SpaceActions from './SpaceActions.svelte';
 	import EverythingInside from './EverythingInside.svelte';
+	import ConnectionRow from './ConnectionRow.svelte';
 	import SpaceRowItem from './SpaceRowItem.svelte';
 	import WorkflowRows from './WorkflowRows.svelte';
 	import AddToCutDialog from '#lib/cuts/AddToCutDialog.svelte';
@@ -337,29 +337,7 @@
 					</div>
 					<ul class="mt-2 rounded-container border border-hairline">
 						{#each conns.shown as c (c.id)}
-							<li
-								class="flex items-center gap-4 border-t border-row px-4 py-2.5 text-support first:border-t-0"
-								data-testid="connection-row"
-							>
-								<span class="min-w-0 flex-1 truncate">
-									<a
-										class="inline-flex min-h-7 items-center font-medium hover:underline"
-										href="/connections/{c.id}"
-									>
-										{c.title}
-									</a><span class="text-muted">
-										{` — used by ${c.usedBy} ${c.usedBy === 1 ? 'workflow' : 'workflows'} here and below`}
-									</span>
-								</span>
-								{#if c.status === 'PENDING_CONFIRMATION' && can('connection:create')}<Button
-										href="/connect?app={encodeURIComponent(c.app)}&space={spaceId}"
-									>
-										Connect
-									</Button>{/if}
-								<span class="shrink-0 whitespace-nowrap sm:w-52.5">
-									<Status tone={c.health.tone} text={c.health.text} />
-								</span>
-							</li>
+							<ConnectionRow connection={c} usedByScope="here and below" connectSpace={spaceId} />
 						{/each}
 					</ul>
 				</section>
