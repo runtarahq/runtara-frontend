@@ -299,6 +299,15 @@
 				</span>
 				<span data-testid="waiting-count">{waitingMe}</span>
 			</a>
+		{:else if !app.noSpaces}
+			<!-- Nothing waits on you: the way to decisions (and your teams') stays, quietly. -->
+			<a
+				href="/waiting"
+				class="hidden h-7 items-center rounded-full px-2.5 text-support text-secondary hover:bg-tint hover:text-ink sm:inline-flex"
+				data-testid="waiting-link"
+			>
+				Waiting
+			</a>
 		{/if}
 		{#if liveState.connection === 'reconnecting'}
 			<span
