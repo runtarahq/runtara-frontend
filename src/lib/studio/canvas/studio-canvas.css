@@ -73,10 +73,6 @@
 	opacity: 0.35;
 }
 
-.studio-flow.h-canvas {
-	height: var(--canvas-height);
-}
-
 .studio-flow .studio-slot-handle-anchor {
 	position: absolute;
 	left: var(--slot-x);
