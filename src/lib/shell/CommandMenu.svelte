@@ -3,7 +3,7 @@
 	import { goto } from '$app/navigation';
 	import { core } from '#lib/api/client.js';
 	import type { SearchResponse } from '#lib/api/types.js';
-	import { app, spaceHref, spaceTree } from '#lib/app/app.svelte.js';
+	import { app, scopeHref, spaceHref, spaceTree } from '#lib/app/app.svelte.js';
 	import { peopleMatching } from '#lib/app/people.svelte.js';
 	import { ago } from '#lib/domain/format.js';
 	import { statusHead } from '#lib/domain/run.js';
@@ -19,7 +19,8 @@
 	import Dialog from '#lib/ui/Dialog.svelte';
 	import { openNewSpace, shell } from './shell.svelte.js';
 
-	// ⌘K: jump to spaces, workflows, runs and people. The server answers at most this many of each.
+	// ⌘K: do the everyday things (new workflow, connect an app, Activity, Library, Settings)
+	// and jump to spaces, workflows, runs and people. The server answers at most this many of each.
 	const PER_KIND = 8;
 	let q = $state('');
 	let results = $state<SearchResponse>({ spaces: [], workflows: [], runs: [] });
@@ -131,6 +132,61 @@
 		action: () => void;
 	}
 
+	// The places and starts every page should reach: they stand in for the sidebar there is not.
+	// Activity and Library open for the space you are in, or the whole workspace at the top.
+	function navActions(): (Omit<CommandItem, 'mono'> & { words: string[] })[] {
+		const out: (Omit<CommandItem, 'mono'> & { words: string[] })[] = [];
+		const scope = shell.scope;
+		const inSpace = !!scope && scope.spaceId !== tree.top.id;
+		const where = inSpace ? `in ${here?.name ?? 'this space'}` : undefined;
+		if (can('workflow:create')) {
+			const newHref =
+				inSpace && scope
+					? `/new?space=${scope.spaceId}${scope.cut ? `&cut=${scope.cut}` : ''}`
+					: '/new';
+			out.push({
+				key: 'action:new-workflow',
+				label: 'New workflow…',
+				hint: where,
+				words: ['new workflow', 'create workflow', 'build'],
+				action: () => go(newHref)
+			});
+		}
+		if (!app.noSpaces && can('connection:create')) {
+			out.push({
+				key: 'action:connect',
+				label: 'Connect an app…',
+				hint: where,
+				words: ['connect an app', 'new connection', 'integration', 'credentials'],
+				action: () => go(inSpace && scope ? `/connect?space=${scope.spaceId}` : '/connect')
+			});
+		}
+		if (!app.noSpaces) {
+			out.push({
+				key: 'action:activity',
+				label: 'Activity',
+				hint: where ?? 'All runs',
+				words: ['activity', 'runs', 'history', 'recent'],
+				action: () => go(scope ? scopeHref(scope, 'activity') : spaceHref(tree.top.id, 'activity'))
+			});
+			out.push({
+				key: 'action:library',
+				label: 'Library',
+				hint: where ?? 'Workflows and connections',
+				words: ['library', 'workflows', 'connections', 'all workflows'],
+				action: () => go(scope ? scopeHref(scope, 'library') : spaceHref(tree.top.id, 'library'))
+			});
+		}
+		out.push({
+			key: 'action:settings',
+			label: 'Settings',
+			hint: 'Workspace, members, keys',
+			words: ['settings', 'members', 'people', 'invite', 'api keys', 'workspace'],
+			action: () => go('/settings')
+		});
+		return out;
+	}
+
 	const items = $derived.by<CommandItem[]>(() => {
 		const out: CommandItem[] = [];
 		const needle = q.trim().toLowerCase();
@@ -166,6 +222,11 @@
 				action: () => go(onlyTeam ? '/waiting?team=1' : '/waiting')
 			});
 		}
+		// With nothing typed the places lead; once you type, what you searched for comes first.
+		const places = navActions()
+			.filter((a) => !needle || a.words.some((w) => w.includes(needle)))
+			.map(({ key, label, hint, action }) => ({ key, label, hint, action }));
+		if (!needle) out.push(...places);
 		for (const s of results.spaces) {
 			out.push({
 				key: `space:${s.id}`,
@@ -200,6 +261,7 @@
 					action: () => go('/settings/members')
 				});
 			}
+			out.push(...places);
 		}
 		return out;
 	});
@@ -251,7 +313,7 @@
 		aria-label="Search spaces, workflows, runs and people"
 		aria-busy={searching}
 		class="mt-4 h-9 w-full rounded-control border border-hairline px-3 text-body focus:border-border-focus"
-		placeholder="Spaces, workflows, runs, people"
+		placeholder="Spaces, workflows, runs, people, or an action"
 		bind:value={q}
 		onkeydown={onInputKey}
 		data-testid="jump-input"

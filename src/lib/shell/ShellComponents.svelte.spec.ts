@@ -314,6 +314,39 @@ describe('Shell components (M2)', () => {
 		session.tenant = tenantBefore;
 	});
 
+	it('CommandMenu offers New workflow, Connect, Activity, Library and Settings, scoped to the space you are in', async () => {
+		vi.spyOn(core, 'decisions').mockResolvedValue({
+			data: { items: [], counts: { me: 0, team: 0 } },
+			cursor: '1'
+		});
+		vi.spyOn(core, 'search').mockResolvedValue({
+			data: { spaces: [], workflows: [], runs: [] },
+			cursor: '1'
+		});
+		setPage({ scope: { spaceId: 'sp_mkt' } });
+		shell.commandOpen = true;
+		const screen = await render(CommandMenu);
+		for (const name of [/New workflow…/, /Connect an app…/, /^Activity/, /^Library/, /^Settings/]) {
+			await expect.element(screen.getByRole('button', { name })).toBeVisible();
+		}
+		await screen.getByRole('button', { name: /New workflow…/ }).click();
+		expect(mockGoto).toHaveBeenCalledWith('/new?space=sp_mkt');
+
+		shell.commandOpen = true;
+		await screen.getByRole('button', { name: /^Activity/ }).click();
+		expect(mockGoto).toHaveBeenCalledWith('/s/marketing/activity');
+
+		// Typing narrows the places; with no search hits, Enter takes the place.
+		shell.commandOpen = true;
+		const input = screen.getByTestId('jump-input');
+		await input.fill('settings');
+		await expect.element(screen.getByRole('button', { name: /^Settings/ })).toBeVisible();
+		await expect.element(screen.getByRole('button', { name: /^Library/ })).not.toBeInTheDocument();
+		await userEvent.keyboard('{Enter}');
+		expect(mockGoto).toHaveBeenCalledWith('/settings');
+		await screen.unmount();
+	});
+
 	it('CommandMenu ignores a slow core.search() resolving after Cancel or Escape reset', async () => {
 		vi.spyOn(core, 'decisions').mockResolvedValue({
 			data: { items: [], counts: { me: 0, team: 0 } },
@@ -468,9 +501,10 @@ describe('Shell components (M2)', () => {
 		emitWaitingOptimistic(0, 0);
 		await expect.element(screen.getByTestId('waiting-count')).toHaveTextContent('3');
 
-		// Dropping to 0 hides the pill altogether
+		// Dropping to 0 hides the pill; a quiet Waiting link keeps the way there
 		emitWaitingOptimistic(-3, 0);
 		await expect.element(screen.getByTestId('waiting-pill')).not.toBeInTheDocument();
+		await expect.element(screen.getByTestId('waiting-link')).toHaveAttribute('href', '/waiting');
 
 		// Settling when connection !== 'live' clears delta and refreshes from core.decisions
 		liveState.connection = 'reconnecting';

@@ -7,6 +7,7 @@
 	import type { LayoutProps } from './$types';
 
 	// No sidebar: location is the breadcrumb; movement is the breadcrumb, tabs, cards and ⌘K (03).
+	// ⌘K also carries the places and starts a sidebar would (New workflow, Connect, Activity…).
 	let { children }: LayoutProps = $props();
 
 	afterNavigate(() => {
