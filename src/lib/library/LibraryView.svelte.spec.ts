@@ -505,7 +505,7 @@ describe('LibraryView (M2)', () => {
 	});
 
 	it('pins connections in no space above the top Library connections list, and hides them once Everything inside is off', async () => {
-		const cn = (id: string, title: string, spaceId: string): ConnectionSummary => ({
+		const connection = (id: string, title: string, spaceId: string): ConnectionSummary => ({
 			id,
 			title,
 			app: title,
@@ -521,8 +521,8 @@ describe('LibraryView (M2)', () => {
 			status: 'ACTIVE',
 			validUntil: null
 		});
-		const root = cn('cn_root', 'Slack', 'sp_top');
-		const inMkt = cn('cn_mkt', 'HubSpot', 'sp_mkt');
+		const root = connection('cn_root', 'Slack', 'sp_top');
+		const inMkt = connection('cn_mkt', 'HubSpot', 'sp_mkt');
 		vi.spyOn(core, 'workflows').mockResolvedValue({ data: emptyPage(), cursor: '1' });
 		const conns = vi.spyOn(core, 'connections').mockImplementation((q: LibraryQuery) =>
 			Promise.resolve({
