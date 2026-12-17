@@ -176,7 +176,7 @@ describe('RunNowDialog', () => {
 		await page.getByLabelText('SKU').nth(1).fill('B-2');
 		await page.getByLabelText('Qty').nth(1).fill('5');
 
-		await page.getByRole('button', { name: /More options/ }).click();
+		await page.getByTestId('run-inputs-more').click();
 		await page.getByLabelText('Email').fill('ap@acme.example');
 		await page.getByLabelText('Due').fill('2026-12-31');
 		await page.getByLabelText('Count').fill('3');
@@ -244,9 +244,7 @@ describe('RunNowDialog', () => {
 		});
 		await expect.element(page.getByText(/Everything here is optional/)).toBeVisible();
 		await expect.element(page.getByLabelText('Model')).toBeVisible();
-		await expect
-			.element(page.getByRole('button', { name: /More options/ }))
-			.not.toBeInTheDocument();
+		await expect.element(page.getByTestId('run-inputs-more')).not.toBeInTheDocument();
 	});
 
 	it('asks for a label when the workflow needs one, and sends it', async () => {

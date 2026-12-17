@@ -4,9 +4,7 @@
 	import { beforeNavigate, goto } from '$app/navigation';
 	import { core } from '#lib/api/client.js';
 	import type { RunStep, RunSummary } from '#lib/api/types.js';
-	import BlobUploadField from '#lib/blobs/BlobUploadField.svelte';
 	import DryRunDialog from '#lib/blobs/DryRunDialog.svelte';
-	import { isBlobRef } from '#lib/domain/blob-ref.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Dialog from '#lib/ui/Dialog.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
@@ -17,11 +15,7 @@
 	import NodeContextMenu from './inspector/NodeContextMenu.svelte';
 	import StepPickerDialog from './inspector/StepPickerDialog.svelte';
 	import StudioInspector from './inspector/StudioInspector.svelte';
-	import {
-		formatValueLiteralForClojure,
-		parseValueFromDraft,
-		seedWorkflowSampleData
-	} from './inspector/inspector-helpers';
+	import { seedWorkflowSampleData } from './inspector/inspector-helpers';
 	import ReplDrawer from './repl/ReplDrawer.svelte';
 	import { ReplSessionState } from './repl/repl.svelte';
 	import { RunOverlayController } from './repl/run-overlay.svelte';
@@ -30,9 +24,19 @@
 	import PublishDialog from './PublishDialog.svelte';
 	import { createStudioStore, LispStudioState, type StudioViewMode } from './studio.svelte';
 	import StudioToolbar from './StudioToolbar.svelte';
+	import type { SchemaField } from '#lib/api/types.js';
+	import { spaceTree } from '#lib/app/app.svelte.js';
+	import {
+		focusFirstProblem,
+		loadConnectionOptions,
+		usesConnections,
+		type ConnectionOption
+	} from '#lib/run/connection-options.js';
+	import { checkInputs, draftOf, isNeeded, payloadOf, type Drafts } from '#lib/run/run-inputs.js';
+	import RunInputsForm from '#lib/run/RunInputsForm.svelte';
 	import { readStudioView, writeStudioView } from './view-pref';
 	import { readRunStep, runName, runReach, runStatusWords, runTook } from './run-words';
-	import { sentenceCase, stepName } from './words';
+	import { stepName } from './words';
 	import { runLabelFromDraft, testRunLabel } from './inspector/records-words';
 	import './studio-workspace.css';
 	import type {
@@ -194,8 +198,10 @@
 
 	let runDialogOpen = $state(false);
 	let dryRunOpen = $state(false);
-	let runInputDrafts = $state<Record<string, string>>({});
-	let runFileInputs = $state<Record<string, unknown>>({});
+	// Test run's inputs: the same form as Run now (run-inputs.ts), one control per type.
+	let runDrafts = $state<Drafts>({});
+	let runMoreOpen = $state(false);
+	let runConnections = $state<ConnectionOption[]>([]);
 	// Test run's label: the record's key (16). Kept between runs, as the person typed it.
 	let runLabelDraft = $state('');
 	let runLabelError = $state<string | null>(null);
@@ -505,32 +511,41 @@
 		}
 	}
 
+	/** The inputs the workflow on the canvas declares, as runtara's schema fields. */
+	const runInputSchema = $derived(
+		(activeFlowGraph?.config.inputs ?? {}) as Record<string, SchemaField>
+	);
+
 	function handleRunClick() {
 		statusBanner = null;
-		const inputSchema = activeFlowGraph?.config.inputs ?? {};
-		const keys = Object.keys(inputSchema);
+		const inputSchema = runInputSchema;
 		runLabelError = null;
-		if (keys.length === 0 && !runLabelAsk.asks) {
+		if (Object.keys(inputSchema).length === 0 && !runLabelAsk.asks) {
 			void executeWorkflowWithData({});
 			return;
 		}
-		const seeded = seedWorkflowSampleData(activeFlowGraph!.config);
-		const drafts: Record<string, string> = {};
-		const fileInputs: Record<string, unknown> = {};
-		for (const k of keys) {
-			const kind = inputKind(inputSchema[k]);
-			if (kind === 'file') {
-				fileInputs[k] = null;
-				continue;
-			}
-			drafts[k] =
-				kind === 'onoff' ? String(seeded[k] === true) : formatValueLiteralForClojure(seeded[k]);
-		}
-		runInputDrafts = drafts;
-		runFileInputs = fileInputs;
+		// Filled with each input's example, else its default: something real to try it with.
+		const drafts: Drafts = {};
+		for (const [k, f] of Object.entries(inputSchema))
+			drafts[k] = draftOf(f, f.example ?? f.default);
+		runDrafts = drafts;
+		runMoreOpen = false;
 		runInputErrors = {};
 		runError = null;
 		runDialogOpen = true;
+		if (usesConnections(inputSchema))
+			void loadConnectionOptions(spaceTree().top.id).then(
+				(c) => (runConnections = c),
+				() => (runConnections = [])
+			);
+	}
+
+	function onRunInputEdit(path: string) {
+		runError = null;
+		if (!Object.keys(runInputErrors).some((k) => k === path || k.startsWith(`${path}.`))) return;
+		runInputErrors = Object.fromEntries(
+			Object.entries(runInputErrors).filter(([k]) => k !== path && !k.startsWith(`${path}.`))
+		);
 	}
 
 	async function executeWorkflowWithData(data: Record<string, unknown>, runLabel?: string) {
@@ -545,45 +560,6 @@
 		}
 	}
 
-	/** A Test run input's control, from its schema type (number, on/off, file, text, JSON). */
-	function inputKind(rawField: unknown): 'number' | 'onoff' | 'json' | 'file' | 'text' {
-		const rec =
-			rawField && typeof rawField === 'object' && !Array.isArray(rawField)
-				? (rawField as Record<string, unknown>)
-				: {};
-		if (rec.type === 'file' || rec.format === 'blob') return 'file';
-		switch (rec.type) {
-			case 'number':
-			case 'integer':
-				return 'number';
-			case 'boolean':
-				return 'onoff';
-			case 'array':
-			case 'object':
-				return 'json';
-			default:
-				return 'text';
-		}
-	}
-
-	/** A Test run input's label: what the author called it, else its name in words. */
-	function inputLabel(key: string, rawField: unknown): string {
-		const rec =
-			rawField && typeof rawField === 'object' && !Array.isArray(rawField)
-				? (rawField as Record<string, unknown>)
-				: {};
-		const label = typeof rec.label === 'string' ? rec.label.trim() : '';
-		return label || sentenceCase(key);
-	}
-
-	function inputHint(rawField: unknown): string {
-		const rec =
-			rawField && typeof rawField === 'object' && !Array.isArray(rawField)
-				? (rawField as Record<string, unknown>)
-				: {};
-		return typeof rec.description === 'string' ? rec.description : '';
-	}
-
 	async function handleRunDialogSubmit(e: SubmitEvent) {
 		e.preventDefault();
 		const labelled = runLabelFromDraft(runLabelDraft, runLabelAsk.required);
@@ -593,38 +569,21 @@
 		}
 		runLabelError = null;
 		runError = null;
-		const inputSchema = activeFlowGraph?.config.inputs ?? {};
 		// Each input is checked against what the workflow says it takes, before anything is sent.
-		const errors: Record<string, string> = {};
-		for (const [k, rawField] of Object.entries(inputSchema)) {
-			if (inputKind(rawField) === 'file') {
-				const f = fieldOf(rawField);
-				const val = runFileInputs[k];
-				if (val === undefined || val === null) {
-					if (f.required) errors[k] = 'Upload a file.';
-				} else if (!isBlobRef(val)) {
-					errors[k] = 'Upload a valid file.';
-				}
-				continue;
-			}
-			const problem = runInputProblem(runInputDrafts[k] ?? '', rawField);
-			if (problem) errors[k] = problem;
-		}
-		runInputErrors = errors;
-		if (Object.keys(errors).length) {
-			document.getElementById(`run-input-${Object.keys(errors)[0]}`)?.focus();
+		const inputSchema = runInputSchema;
+		runInputErrors = checkInputs(inputSchema, runDrafts);
+		const firstBad = Object.keys(runInputErrors)[0];
+		if (firstBad) {
+			const top = inputSchema[firstBad.split('.')[0]];
+			if (top && !isNeeded(top, inputSchema, runDrafts)) runMoreOpen = true;
+			focusFirstProblem(firstBad);
 			return;
 		}
-		const data: Record<string, unknown> = {};
-		for (const [k, rawField] of Object.entries(inputSchema)) {
-			if (inputKind(rawField) === 'file') {
-				if (isBlobRef(runFileInputs[k])) data[k] = runFileInputs[k];
-				continue;
-			}
-			data[k] = parseValueFromDraft(runInputDrafts[k] ?? '', fieldOf(rawField).type ?? 'string');
-		}
 		// The dialog stays open, with what was typed, until the run has started.
-		const instanceId = await activeStore.run({ data, runLabel: labelled.runLabel });
+		const instanceId = await activeStore.run({
+			data: payloadOf(inputSchema, runDrafts),
+			runLabel: labelled.runLabel
+		});
 		if (!instanceId) {
 			runError = activeStore.lastError ?? 'The run could not be started.';
 			return;
@@ -633,46 +592,6 @@
 		runModeOn = true;
 		onSelectRun?.(instanceId);
 		void loadRecentRuns();
-	}
-
-	function fieldOf(rawField: unknown): {
-		type?: string;
-		required?: boolean;
-		enum?: unknown[];
-	} {
-		return rawField && typeof rawField === 'object' && !Array.isArray(rawField) ? rawField : {};
-	}
-
-	/** What is wrong with a typed input for its field, or null. */
-	function runInputProblem(raw: string, rawField: unknown): string | null {
-		const f = fieldOf(rawField);
-		const t = raw.trim();
-		if (!t) return f.required && f.type !== 'boolean' ? 'Required.' : null;
-		switch (f.type) {
-			case 'number':
-				return Number.isFinite(Number(t)) ? null : 'Enter a number.';
-			case 'integer':
-				return Number.isInteger(Number(t)) ? null : 'Enter a whole number.';
-			case 'array':
-			case 'object': {
-				let v: unknown;
-				try {
-					v = JSON.parse(t);
-				} catch {
-					return f.type === 'array'
-						? 'Enter a JSON list, e.g. [{"sku": "A-1", "qty": 2}].'
-						: 'Enter a JSON object, e.g. {"key": "value"}.';
-				}
-				if (f.type === 'array' && !Array.isArray(v)) return 'Enter a list: [ … ].';
-				if (f.type === 'object' && (v === null || typeof v !== 'object' || Array.isArray(v)))
-					return 'Enter an object: { … }.';
-				return null;
-			}
-			default:
-				if (Array.isArray(f.enum) && f.enum.length && !f.enum.map(String).includes(t))
-					return `Use one of: ${f.enum.map(String).join(', ')}.`;
-				return null;
-		}
 	}
 
 	function handleSplitterPointerDown(e: PointerEvent) {
@@ -1274,7 +1193,7 @@
 	<!-- Test run: the workflow's inputs, each with the control its type needs -->
 	<Dialog bind:open={runDialogOpen} title="Test run" width={460}>
 		<form
-			class="mt-4 space-y-3"
+			class="mt-4 flex flex-col gap-4"
 			onsubmit={handleRunDialogSubmit}
 			novalidate
 			data-testid="studio-run-dialog"
@@ -1312,94 +1231,15 @@
 					{runLabelError ?? runLabelAsk.hint}
 				</p>
 			</div>
-			{#each Object.entries(activeFlowGraph?.config.inputs ?? {}) as [key, rawField] (key)}
-				{@const kind = inputKind(rawField)}
-				{@const hint = inputHint(rawField)}
-				<div>
-					{#if kind === 'onoff'}
-						<label class="flex items-center gap-2 text-support text-ink">
-							<input
-								id={`run-input-${key}`}
-								type="checkbox"
-								role="switch"
-								checked={runInputDrafts[key] === 'true'}
-								onchange={(e) => {
-									runInputDrafts = {
-										...runInputDrafts,
-										[key]: String(e.currentTarget.checked)
-									};
-								}}
-								class="size-4 accent-ink"
-							/>
-							{inputLabel(key, rawField)}
-						</label>
-					{:else}
-						<div class="mb-1 flex items-baseline gap-1 text-support">
-							<label for={`run-input-${key}`} class="font-medium text-ink">
-								{inputLabel(key, rawField)}
-							</label>
-							{#if !fieldOf(rawField).required}<span class="text-muted">· optional</span>{/if}
-						</div>
-						{#if kind === 'file'}
-							<BlobUploadField
-								id={`run-input-${key}`}
-								bind:value={runFileInputs[key]}
-								required={Boolean(fieldOf(rawField).required)}
-								invalid={Boolean(runInputErrors[key])}
-								describedBy={runInputErrors[key] ? `run-input-${key}-error` : undefined}
-								onblur={() => {
-									if (runInputErrors[key]) runInputErrors = { ...runInputErrors, [key]: '' };
-								}}
-							/>
-						{:else if kind === 'json'}
-							<textarea
-								id={`run-input-${key}`}
-								rows="3"
-								value={runInputDrafts[key] ?? ''}
-								aria-invalid={runInputErrors[key] ? 'true' : undefined}
-								aria-describedby={runInputErrors[key] ? `run-input-${key}-error` : undefined}
-								oninput={(e) => {
-									runInputDrafts = { ...runInputDrafts, [key]: e.currentTarget.value };
-									if (runInputErrors[key]) runInputErrors = { ...runInputErrors, [key]: '' };
-								}}
-								class="w-full rounded-control border bg-white px-2.5 py-1.5 mono text-meta text-ink {runInputErrors[
-									key
-								]
-									? 'border-failed'
-									: 'border-line'}"></textarea>
-						{:else}
-							<input
-								id={`run-input-${key}`}
-								type={kind === 'number' ? 'number' : 'text'}
-								step={kind === 'number' ? 'any' : undefined}
-								value={runInputDrafts[key] ?? ''}
-								aria-invalid={runInputErrors[key] ? 'true' : undefined}
-								aria-describedby={runInputErrors[key] ? `run-input-${key}-error` : undefined}
-								oninput={(e) => {
-									runInputDrafts = { ...runInputDrafts, [key]: e.currentTarget.value };
-									if (runInputErrors[key]) runInputErrors = { ...runInputErrors, [key]: '' };
-								}}
-								class="h-8 w-full rounded-control border bg-white px-2.5 text-support text-ink {runInputErrors[
-									key
-								]
-									? 'border-failed'
-									: 'border-line'}"
-							/>
-						{/if}
-					{/if}
-					{#if runInputErrors[key]}
-						<p
-							id={`run-input-${key}-error`}
-							class="mt-1 text-meta text-failed-text"
-							data-testid="run-input-error"
-						>
-							{runInputErrors[key]}
-						</p>
-					{:else if hint}
-						<p class="mt-1 text-meta text-muted">{hint}</p>
-					{/if}
-				</div>
-			{/each}
+			<RunInputsForm
+				schema={runInputSchema}
+				bind:drafts={runDrafts}
+				errors={runInputErrors}
+				connections={runConnections}
+				disabled={activeStore.running}
+				bind:moreOpen={runMoreOpen}
+				onedit={onRunInputEdit}
+			/>
 			{#if runError}
 				<p class="text-support text-failed-text" role="alert" data-testid="run-error">{runError}</p>
 			{/if}

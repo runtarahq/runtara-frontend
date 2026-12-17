@@ -1,18 +1,7 @@
-<script lang="ts" module>
-	/** A connection Run now can offer for a `connection` input. */
-	export interface ConnectionOption {
-		id: string;
-		title: string;
-		/** The app's name, as Library shows it. */
-		app: string;
-		/** Its integration id, when known: a field's `integration` names one. */
-		integrationId?: string;
-	}
-</script>
-
 <script lang="ts">
 	import type { SchemaField } from '#lib/api/types.js';
 	import BlobUploadField from '#lib/blobs/BlobUploadField.svelte';
+	import type { ConnectionOption } from './connection-options';
 	import {
 		blankItem,
 		fieldLabel,

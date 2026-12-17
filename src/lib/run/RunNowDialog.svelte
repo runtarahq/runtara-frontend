@@ -1,22 +1,19 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { ApiRequestError, core } from '#lib/api/client.js';
-	import type { SchemaField } from '#lib/api/types.js';
 	import { spaceTree } from '#lib/app/app.svelte.js';
 	import { runLabelFromDraft } from '#lib/studio/inspector/records-words.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Dialog from '#lib/ui/Dialog.svelte';
 	import {
-		checkInputs,
-		initialDrafts,
-		isNeeded,
-		isShown,
-		orderedFields,
-		payloadOf,
-		type Drafts
-	} from './run-inputs';
+		focusFirstProblem,
+		loadConnectionOptions,
+		usesConnections,
+		type ConnectionOption
+	} from './connection-options';
+	import { checkInputs, initialDrafts, isNeeded, payloadOf, type Drafts } from './run-inputs';
 	import type { RunPlan } from './run-plan';
-	import RunInputField, { type ConnectionOption } from './RunInputField.svelte';
+	import RunInputsForm from './RunInputsForm.svelte';
 
 	// Run now, for a workflow that takes inputs (audit H1): a form from what it says it takes,
 	// checked before anything is sent. What it must have comes first; the rest waits under
@@ -58,45 +55,18 @@
 		if (!open) lastPlan = null;
 	});
 
-	function usesConnections(schema: Record<string, SchemaField>): boolean {
-		return Object.values(schema).some(
-			(f) =>
-				f.type === 'connection' ||
-				(!!f.properties && usesConnections(f.properties)) ||
-				(!!f.items && usesConnections({ item: f.items }))
-		);
-	}
-
 	// The connections a `connection` input can take: every one in the workspace.
 	$effect(() => {
 		if (!open || !usesConnections(plan.inputs)) return;
-		const top = spaceTree().top.id;
-		void Promise.all([
-			core.connections({ spaceId: top, deep: true, size: 200 }),
-			core.connectionTypes().catch(() => null)
-		]).then(
-			([c, t]) => {
-				const ids = new Map(
-					(t?.connectionTypes ?? []).map((x) => [x.displayName, x.integrationId] as const)
-				);
-				connections = c.data.content.map((x) => ({
-					id: x.id,
-					title: x.title,
-					app: x.app,
-					integrationId: ids.get(x.app)
-				}));
-			},
+		void loadConnectionOptions(spaceTree().top.id).then(
+			(c) => (connections = c),
 			() => (connections = [])
 		);
 	});
 
-	const fields = $derived(
-		orderedFields(plan.inputs).filter(([, f]) => isShown(f, plan.inputs, drafts))
+	const neededCount = $derived(
+		Object.values(plan.inputs).filter((f) => isNeeded(f, plan.inputs, drafts)).length
 	);
-	const needed = $derived(fields.filter(([, f]) => isNeeded(f, plan.inputs, drafts)));
-	const optional = $derived(fields.filter(([, f]) => !isNeeded(f, plan.inputs, drafts)));
-	// With nothing it must have, the options are the form: shown, not folded away.
-	const showOptional = $derived(moreOpen || needed.length === 0);
 
 	function onedit(path: string) {
 		serverError = null;
@@ -126,14 +96,9 @@
 		const firstBad = Object.keys(errors)[0];
 		if (firstBad) {
 			// An error inside the folded options opens them, so it can be seen.
-			if (optional.some(([k]) => firstBad === k || firstBad.startsWith(`${k}.`))) moreOpen = true;
-			queueMicrotask(() =>
-				document
-					.querySelector<HTMLElement>(
-						`[data-path="${CSS.escape(firstBad)}"] :is(input, select, textarea, button)`
-					)
-					?.focus()
-			);
+			const top = plan.inputs[firstBad.split('.')[0]];
+			if (top && !isNeeded(top, plan.inputs, drafts)) moreOpen = true;
+			focusFirstProblem(firstBad);
 			return;
 		}
 		if (labelError) {
@@ -169,8 +134,8 @@
 <Dialog bind:open title="Run {workflowName}" width={520}>
 	<form class="mt-4 flex flex-col gap-4" onsubmit={start} novalidate data-testid="run-now-dialog">
 		<p class="text-support text-secondary">
-			{needed.length
-				? `${workflowName} needs ${needed.length === 1 ? 'this' : 'these'} to start.`
+			{neededCount
+				? `${workflowName} needs ${neededCount === 1 ? 'this' : 'these'} to start.`
 				: `Everything here is optional: ${workflowName} uses its own defaults for what you leave empty.`}
 		</p>
 
@@ -202,60 +167,15 @@
 			</div>
 		{/if}
 
-		{#each needed as [key, f] (key)}
-			<RunInputField
-				name={key}
-				field={f}
-				value={drafts[key]}
-				onset={(v) => {
-					drafts[key] = v;
-				}}
-				path={key}
-				needed={true}
-				{errors}
-				{connections}
-				disabled={sending}
-				{onedit}
-			/>
-		{/each}
-
-		{#if optional.length}
-			{#if needed.length}
-				<button
-					type="button"
-					class="flex items-center gap-1.5 self-start text-support text-secondary hover:text-ink"
-					aria-expanded={showOptional}
-					onclick={() => (moreOpen = !moreOpen)}
-					data-testid="run-now-more"
-				>
-					<span aria-hidden="true">{showOptional ? '▾' : '▸'}</span>
-					More options · {optional.length}
-				</button>
-			{/if}
-			{#if showOptional}
-				<div
-					class="flex flex-col gap-4 {needed.length ? 'border-l border-hairline pl-4' : ''}"
-					data-testid="run-now-optional"
-				>
-					{#each optional as [key, f] (key)}
-						<RunInputField
-							name={key}
-							field={f}
-							value={drafts[key]}
-							onset={(v) => {
-								drafts[key] = v;
-							}}
-							path={key}
-							needed={false}
-							{errors}
-							{connections}
-							disabled={sending}
-							{onedit}
-						/>
-					{/each}
-				</div>
-			{/if}
-		{/if}
+		<RunInputsForm
+			schema={plan.inputs}
+			bind:drafts
+			{errors}
+			{connections}
+			disabled={sending}
+			bind:moreOpen
+			{onedit}
+		/>
 
 		{#if serverError}
 			<p class="text-support text-failed-text" role="alert" data-testid="run-now-error">

@@ -2024,11 +2024,11 @@ describe('StudioWorkspace.svelte (Chromium browser)', () => {
 			const { screen } = await mountWorkspace(source);
 			await userEvent.click(page.getByRole('button', { name: /^Test run$/ }));
 			const dialog = page.getByRole('dialog', { name: 'Test run' });
-			await userEvent.fill(dialog.getByLabelText('Sku'), 'SKU-9');
+			await userEvent.fill(dialog.getByLabelText('SKU'), 'SKU-9');
 			await userEvent.click(dialog.getByRole('button', { name: /^Run$/ }));
 			await expect.poll(() => executeSpy.mock.calls.length).toBe(1);
 			await expect.element(dialog.getByTestId('run-error')).toBeVisible();
-			await expect.element(dialog.getByLabelText('Sku')).toHaveValue('SKU-9');
+			await expect.element(dialog.getByLabelText('SKU')).toHaveValue('SKU-9');
 			await screen.unmount();
 
 			const { session } = await import('#lib/app/session.svelte.js');
@@ -2050,7 +2050,7 @@ describe('StudioWorkspace.svelte (Chromium browser)', () => {
 			session.me = before;
 		});
 
-		it('Test run asks for inputs in words with a control per type, and starts with typed values', async () => {
+		it('Test run asks for inputs in words with a control per type, and starts with typed values (the Run now form)', async () => {
 			const executeSpy = vi
 				.spyOn(core, 'executeWorkflow')
 				.mockResolvedValue({ instanceId: 'run_typed', status: 'running' });
@@ -2075,14 +2075,18 @@ describe('StudioWorkspace.svelte (Chromium browser)', () => {
 			expect(el.textContent).not.toMatch(/\((integer|number|boolean|string|array)\)/);
 			expect(el.querySelector('.bg-brand')).toBeNull();
 
+			// What it must have comes first; the optional inputs wait under More options.
 			const qty = dialog.getByLabelText('Qty');
+			await expect.element(dialog.getByLabelText('Unit price')).not.toBeInTheDocument();
+			await userEvent.click(dialog.getByTestId('run-inputs-more'));
 			const price = dialog.getByLabelText('Unit price');
 			const rush = dialog.getByLabelText('Rush');
-			const sku = dialog.getByLabelText('Sku');
+			const sku = dialog.getByLabelText('SKU');
 			const tags = dialog.getByLabelText('Tags');
 			expect(qty.element().getAttribute('type')).toBe('number');
 			expect(price.element().getAttribute('type')).toBe('number');
-			expect(rush.element().getAttribute('type')).toBe('checkbox');
+			// An optional yes/no can be left to the workflow.
+			expect(rush.element().tagName).toBe('SELECT');
 			expect(sku.element().getAttribute('type')).toBe('text');
 			expect(tags.element().tagName).toBe('TEXTAREA');
 
@@ -2091,17 +2095,17 @@ describe('StudioWorkspace.svelte (Chromium browser)', () => {
 			await userEvent.fill(tags, '[{sku: 1');
 			await userEvent.click(dialog.getByRole('button', { name: /^Run$/ }));
 			await expect.element(dialog).toBeVisible();
-			await expect.element(dialog.getByText('Required.', { exact: true })).toBeVisible();
-			await expect.element(dialog.getByText(/Enter a JSON list/)).toBeVisible();
+			await expect.element(dialog.getByText('Fill this in.', { exact: true })).toBeVisible();
+			await expect.element(dialog.getByText(/as a JSON list/)).toBeVisible();
 			expect(executeSpy).not.toHaveBeenCalled();
 			await userEvent.fill(tags, '{"a": 1}');
 			await userEvent.click(dialog.getByRole('button', { name: /^Run$/ }));
-			await expect.element(dialog.getByText('Enter a list: [ … ].')).toBeVisible();
+			await expect.element(dialog.getByText('Write a list: [ … ].')).toBeVisible();
 			expect(executeSpy).not.toHaveBeenCalled();
 
 			await userEvent.fill(qty, '7');
 			await userEvent.fill(price, '2.5');
-			await userEvent.click(rush);
+			await userEvent.selectOptions(rush, 'Yes');
 			await userEvent.fill(sku, 'SKU-1');
 			await userEvent.fill(tags, '["a","b"]');
 			await userEvent.click(dialog.getByRole('button', { name: /^Run$/ }));
