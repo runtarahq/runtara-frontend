@@ -1576,7 +1576,10 @@ describe('StudioWorkspace.svelte (Chromium browser)', () => {
 			await expect.poll(stateText).toContain('Editing draft of v1 · 1 change');
 			await expect.poll(() => saveSpy.mock.calls.length).toBe(1);
 			await expect.poll(stateText).toContain('Saved');
-			await expect.element(page.getByRole('button', { name: /Discard draft/i })).toBeVisible();
+			// Discard draft lives in ⋯ while a draft is open.
+			await userEvent.click(page.getByTestId('studio-more'));
+			await expect.element(page.getByRole('menuitem', { name: /Discard draft/i })).toBeVisible();
+			await userEvent.keyboard('{Escape}');
 			await expect.element(page.getByRole('button', { name: /^Publish$/ })).toBeEnabled();
 
 			await store.setSource('(ns broken\n(defn run [data] (wf/log :info "unclosed"');
@@ -1630,7 +1633,8 @@ describe('StudioWorkspace.svelte (Chromium browser)', () => {
 		it('Discard draft asks first, then returns to the live version', async () => {
 			const { store, screen } = await mountWorkspace(SMOKE_SOURCE);
 			await store.setSource(SMOKE_SOURCE.replace('" total="', '" sum="'));
-			await userEvent.click(page.getByRole('button', { name: /^Discard draft$/ }));
+			await userEvent.click(page.getByTestId('studio-more'));
+			await userEvent.click(page.getByRole('menuitem', { name: /Discard draft/ }));
 			await expect.element(page.getByRole('heading', { name: 'Discard the draft?' })).toBeVisible();
 			const dialogs = page.getByRole('dialog', { name: 'Discard the draft?' });
 			await userEvent.click(dialogs.getByRole('button', { name: /^Discard draft$/ }));

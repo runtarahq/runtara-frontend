@@ -2,7 +2,8 @@
 	import type { StudioViewMode } from './studio.svelte';
 
 	// The editor's ⋯ menu (audit item 7): the tools that are not the main path. The canvas
-	// toggles only show where there is a canvas.
+	// toggles only show where there is a canvas. Discard draft is here, not in the header: it is
+	// rare and cannot be undone, so it should not sit one slip away from Undo.
 	let {
 		viewMode,
 		showBindings,
@@ -13,7 +14,9 @@
 		onToggleNotes,
 		onFormat,
 		onValidate,
-		onHelpers
+		onHelpers,
+		onDiscard,
+		discardDisabled = false
 	}: {
 		viewMode: StudioViewMode;
 		showBindings: boolean;
@@ -25,6 +28,9 @@
 		onFormat: () => void;
 		onValidate: () => void;
 		onHelpers: () => void;
+		/** Given while a draft is open: Discard draft sits last, apart, in the failed tone. */
+		onDiscard?: () => void;
+		discardDisabled?: boolean;
 	} = $props();
 
 	let open = $state(false);
@@ -184,6 +190,20 @@
 				>
 					Notes
 					{#if showNotes}<span aria-hidden="true">✓</span>{/if}
+				</button>
+			{/if}
+
+			{#if onDiscard}
+				<div class="my-1 border-t border-hairline" role="separator"></div>
+				<button
+					type="button"
+					role="menuitem"
+					class="{itemClass} text-failed-text"
+					disabled={readonly || discardDisabled}
+					data-testid="studio-discard-draft"
+					onclick={() => pick(onDiscard, false)}
+				>
+					Discard draft…
 				</button>
 			{/if}
 		</div>
