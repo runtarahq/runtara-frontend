@@ -1,4 +1,16 @@
 <script lang="ts">
+	import type { Component } from 'svelte';
+	import Activity from '@lucide/svelte/icons/activity';
+	import Folder from '@lucide/svelte/icons/folder';
+	import FolderPlus from '@lucide/svelte/icons/folder-plus';
+	import Inbox from '@lucide/svelte/icons/inbox';
+	import Library from '@lucide/svelte/icons/library';
+	import CirclePlay from '@lucide/svelte/icons/circle-play';
+	import Plug from '@lucide/svelte/icons/plug';
+	import Plus from '@lucide/svelte/icons/plus';
+	import Settings from '@lucide/svelte/icons/settings';
+	import User from '@lucide/svelte/icons/user';
+	import Workflow from '@lucide/svelte/icons/workflow';
 	import { can } from '#lib/app/session.svelte.js';
 	import { goto } from '$app/navigation';
 	import { core } from '#lib/api/client.js';
@@ -129,6 +141,8 @@
 		label: string;
 		hint?: string;
 		mono?: boolean;
+		/** A small, quiet icon before the label, so kinds of row read at a glance. */
+		icon?: Component;
 		action: () => void;
 	}
 
@@ -146,6 +160,7 @@
 					: '/new';
 			out.push({
 				key: 'action:new-workflow',
+				icon: Plus,
 				label: 'New workflow…',
 				hint: where,
 				words: ['new workflow', 'create workflow', 'build'],
@@ -155,6 +170,7 @@
 		if (!app.noSpaces && can('connection:create')) {
 			out.push({
 				key: 'action:connect',
+				icon: Plug,
 				label: 'Connect an app…',
 				hint: where,
 				words: ['connect an app', 'new connection', 'integration', 'credentials'],
@@ -164,6 +180,7 @@
 		if (!app.noSpaces) {
 			out.push({
 				key: 'action:activity',
+				icon: Activity,
 				label: 'Activity',
 				hint: where ?? 'All runs',
 				words: ['activity', 'runs', 'history', 'recent'],
@@ -171,6 +188,7 @@
 			});
 			out.push({
 				key: 'action:library',
+				icon: Library,
 				label: 'Library',
 				hint: where ?? 'Workflows and connections',
 				words: ['library', 'workflows', 'connections', 'all workflows'],
@@ -179,6 +197,7 @@
 		}
 		out.push({
 			key: 'action:settings',
+			icon: Settings,
 			label: 'Settings',
 			hint: 'Workspace, members, keys',
 			words: ['settings', 'members', 'people', 'invite', 'api keys', 'workspace'],
@@ -197,6 +216,7 @@
 		) {
 			out.push({
 				key: 'action:new-space',
+				icon: FolderPlus,
 				label: 'New space…',
 				hint,
 				action: () => {
@@ -213,6 +233,7 @@
 			const onlyTeam = waitingMe === 0 && waitingTeam > 0;
 			out.push({
 				key: 'action:waiting',
+				icon: Inbox,
 				label: 'Waiting on me',
 				hint: onlyTeam
 					? `My teams · ${waitingTeam}`
@@ -225,11 +246,12 @@
 		// With nothing typed the places lead; once you type, what you searched for comes first.
 		const places = navActions()
 			.filter((a) => !needle || a.words.some((w) => w.includes(needle)))
-			.map(({ key, label, hint, action }) => ({ key, label, hint, action }));
+			.map(({ key, label, hint, icon, action }) => ({ key, label, hint, icon, action }));
 		if (!needle) out.push(...places);
 		for (const s of results.spaces) {
 			out.push({
 				key: `space:${s.id}`,
+				icon: Folder,
 				label: s.name,
 				hint: '· Space',
 				action: () => go(spaceHref(s.id))
@@ -238,6 +260,7 @@
 		for (const w of results.workflows) {
 			out.push({
 				key: `wf:${w.id}`,
+				icon: Workflow,
 				label: w.name,
 				hint: '· Workflow',
 				action: () => go(`/workflows/${w.id}`)
@@ -246,6 +269,7 @@
 		for (const r of results.runs) {
 			out.push({
 				key: `run:${r.id}`,
+				icon: CirclePlay,
 				label: r.runLabel || starterColumn(r),
 				// The server sends no status text for most runs: the status's own words then.
 				hint: `· ${r.workflowName} · ${r.statusText ? statusHead(r.statusText) : runStatusLabel(r.status).text} · ${ago(r.startedAt)}`,
@@ -256,6 +280,7 @@
 			for (const m of peopleMatching(needle)) {
 				out.push({
 					key: `person:${m.id}`,
+					icon: User,
 					label: m.name ?? m.email,
 					hint: m.name ? `· ${m.email}` : '· Person',
 					action: () => go('/settings/members')
@@ -336,7 +361,12 @@
 					data-active={enterIndex === idx ? 'true' : undefined}
 					onclick={item.action}
 				>
-					<span>
+					<span class="flex min-w-0 items-center gap-2">
+						{#if item.icon}<item.icon
+								class="size-4 shrink-0 text-muted"
+								strokeWidth={1.5}
+								aria-hidden="true"
+							/>{/if}
 						<span class={item.mono ? 'mono' : ''}>{item.label}</span>
 						{#if item.hint && !item.key.startsWith('action:')}
 							<span class="ml-1 text-muted">{item.hint}</span>

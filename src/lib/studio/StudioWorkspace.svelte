@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import { tick, untrack, type Snippet } from 'svelte';
 	import { beforeNavigate, goto } from '$app/navigation';
 	import { core } from '#lib/api/client.js';
@@ -909,9 +910,11 @@
 						{:else}
 							<span class="text-secondary">Pick a run</span>
 						{/if}
-						<svg viewBox="0 0 12 12" class="size-3 shrink-0 text-muted" aria-hidden="true">
-							<path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" stroke-width="1.4" />
-						</svg>
+						<ChevronDown
+							class="size-3.5 shrink-0 text-muted"
+							strokeWidth={1.5}
+							aria-hidden="true"
+						/>
 					</button>
 					{#if runPickerOpen}
 						<button

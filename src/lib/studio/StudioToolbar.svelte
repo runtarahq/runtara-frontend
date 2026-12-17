@@ -1,5 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import Redo2 from '@lucide/svelte/icons/redo-2';
+	import Undo2 from '@lucide/svelte/icons/undo-2';
 	import Button from '#lib/ui/Button.svelte';
 	import type { StudioViewMode } from './studio.svelte';
 	import StudioMoreMenu from './StudioMoreMenu.svelte';
@@ -107,19 +109,7 @@
 				onclick={onUndo}
 				data-testid="studio-undo"
 			>
-				<svg
-					viewBox="0 0 16 16"
-					class="size-4"
-					aria-hidden="true"
-					fill="none"
-					stroke="currentColor"
-					stroke-width="1.5"
-					stroke-linecap="round"
-					stroke-linejoin="round"
-				>
-					<path d="M5.5 3.5 2.5 6.5l3 3" />
-					<path d="M2.5 6.5h7a4 4 0 0 1 0 8H7" />
-				</svg>
+				<Undo2 class="size-4" strokeWidth={1.5} aria-hidden="true" />
 			</button>
 			<span class="h-5 w-px bg-hairline" aria-hidden="true"></span>
 			<button
@@ -132,19 +122,7 @@
 				onclick={onRedo}
 				data-testid="studio-redo"
 			>
-				<svg
-					viewBox="0 0 16 16"
-					class="size-4"
-					aria-hidden="true"
-					fill="none"
-					stroke="currentColor"
-					stroke-width="1.5"
-					stroke-linecap="round"
-					stroke-linejoin="round"
-				>
-					<path d="M10.5 3.5l3 3-3 3" />
-					<path d="M13.5 6.5h-7a4 4 0 0 0 0 8H9" />
-				</svg>
+				<Redo2 class="size-4" strokeWidth={1.5} aria-hidden="true" />
 			</button>
 		</div>
 

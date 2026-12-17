@@ -1,5 +1,9 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
+	import Ellipsis from '@lucide/svelte/icons/ellipsis';
+	import FolderInput from '@lucide/svelte/icons/folder-input';
+	import Pencil from '@lucide/svelte/icons/pencil';
+	import Trash from '@lucide/svelte/icons/trash';
 	import { ApiRequestError, core } from '#lib/api/client.js';
 	import type { Id, Space, SpaceRemoval } from '#lib/api/types.js';
 	import { reloadSpaces, spaceHref, spaceTree } from '#lib/app/app.svelte.js';
@@ -149,7 +153,8 @@
 	});
 
 	const itemClass =
-		'flex min-h-8 w-full items-center rounded-control px-2.5 py-1.5 text-left hover:bg-tint';
+		'flex min-h-8 w-full items-center gap-2 rounded-control px-2.5 py-1.5 text-left hover:bg-tint';
+	const iconClass = 'size-4 shrink-0 text-muted';
 	const inputClass =
 		'h-9 w-full min-w-0 rounded-control border border-hairline px-3 focus:border-border-focus';
 </script>
@@ -165,13 +170,7 @@
 		data-testid="space-more"
 		onclick={() => (menuOpen = !menuOpen)}
 	>
-		<svg viewBox="0 0 16 16" class="size-4" aria-hidden="true" fill="currentColor">
-			<circle cx="3" cy="8" r="1.4" /><circle cx="8" cy="8" r="1.4" /><circle
-				cx="13"
-				cy="8"
-				r="1.4"
-			/>
-		</svg>
+		<Ellipsis class="size-4" strokeWidth={1.5} aria-hidden="true" />
 	</button>
 	{#if menuOpen}
 		<button
@@ -191,10 +190,10 @@
 			data-testid="space-more-menu"
 		>
 			<button type="button" role="menuitem" class={itemClass} onclick={() => open('rename')}>
-				Rename…
+				<Pencil class={iconClass} strokeWidth={1.5} aria-hidden="true" />Rename…
 			</button>
 			<button type="button" role="menuitem" class={itemClass} onclick={() => open('move')}>
-				Move…
+				<FolderInput class={iconClass} strokeWidth={1.5} aria-hidden="true" />Move…
 			</button>
 			<button
 				type="button"
@@ -202,7 +201,7 @@
 				class="{itemClass} text-failed-text"
 				onclick={() => open('remove')}
 			>
-				Remove…
+				<Trash class="size-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />Remove…
 			</button>
 		</div>
 	{/if}
