@@ -7,12 +7,14 @@
 	import type {
 		CapabilitySummary,
 		CatalogAgentSummary,
-		ConnectionSummary
+		ConnectionSummary,
+		ConnectionType
 	} from '#lib/api/types.js';
 	import { loadCapabilities } from '../catalog';
 	import type { FlowGraphView, FlowNode, UiEdit, WasmCapabilityInfo } from '../types';
 	import { getCapabilitySchemaFromWasm } from '../wasm';
 	import ConnectionPicker from './ConnectionPicker.svelte';
+	import { stepConnectionChoice } from './connection-match';
 	import IfItFails from './IfItFails.svelte';
 	import KeyValueEditor from './KeyValueEditor.svelte';
 	import PanelMore from './PanelMore.svelte';
@@ -65,6 +67,7 @@
 	/** `agent/capability` the loaded schema is of. */
 	let selectedKey = $state('');
 	let connections = $state<ConnectionSummary[]>([]);
+	let knownConnectionTypes = $state.raw<ConnectionType[]>([]);
 
 	let idDraft = $state('');
 	/** A changed reference that can't be a step id: said under the field, never applied. */
@@ -96,6 +99,17 @@
 	);
 	/** The kinds of connection the action takes, when it says (its `connection:` tags). */
 	const connectionTypes = $derived(connectionTypesWords(currentCapability?.tags));
+	/** The chosen app, when the loaded catalog pages have it. */
+	const chosenApp = $derived(apps.find((a) => a.id === agentIdDraft) ?? null);
+	/** Only the chosen app's connections: by its integrations, or its action's `connection:` tags. */
+	const connectionChoice = $derived(
+		stepConnectionChoice(connections, {
+			integrationIds: chosenApp?.integrationIds,
+			tags: currentCapability?.tags,
+			types: knownConnectionTypes,
+			appName: chosenApp?.name
+		})
+	);
 	const schemaFieldNames = $derived(new Set((currentCapability?.inputs ?? []).map((f) => f.name)));
 	/** The apps to choose from, the step's own first when the loaded pages do not have it. */
 	const appChoices = $derived.by(() => {
@@ -156,13 +170,29 @@
 		});
 	});
 
-	$effect(() => {
+	function loadConnections() {
 		core
 			.connections({})
 			.then((res) => {
 				connections = res.data.content ?? [];
 			})
 			.catch(() => undefined);
+	}
+
+	$effect(() => {
+		loadConnections();
+		core
+			.connectionTypes()
+			.then((res) => {
+				knownConnectionTypes = res.connectionTypes ?? [];
+			})
+			.catch(() => undefined);
+		// A connection made in another tab (from "Connect …" below) shows up on coming back.
+		const onVisible = () => {
+			if (document.visibilityState === 'visible') loadConnections();
+		};
+		document.addEventListener('visibilitychange', onVisible);
+		return () => document.removeEventListener('visibilitychange', onVisible);
 	});
 
 	const auto = createAutoApply(commit);
@@ -420,7 +450,9 @@
 			<ConnectionPicker
 				id="agent-connection"
 				bind:value={connectionDraft}
-				{connections}
+				connections={connectionChoice.connections}
+				all={connections}
+				connect={connectionChoice.connect}
 				{readonly}
 				oninput={typed}
 				oncommit={chosen}
