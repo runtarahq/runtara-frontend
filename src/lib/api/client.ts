@@ -604,6 +604,72 @@ export const core = {
 			)
 		).then((r) => r.data),
 	replEval: (body: T.ReplEvalRequest) => plain<T.ReplEvalResponse>('POST', `${RT}/repl/eval`, body),
+	// Dry runs (with optional in-memory blobFixtures)
+	dryRunPrepare: (body: T.DryRunPrepareRequest) =>
+		plain<T.DryRunPrepareResponse>('POST', `${RT}/workflows/dry-run/prepare`, body),
+	dryRunWorkflow: (body: T.DryRunRequest) =>
+		plain<T.DryRunResponse>('POST', `${RT}/workflows/dry-run`, body),
+	// BlobRef direct upload, metadata, safe preview URLs, and workspace BYO blob storage
+	initBlobUpload: (body: T.BlobUploadInitRequest) =>
+		plain<T.BlobUploadInitResponse>('POST', `${RT}/blobs/upload-init`, body),
+	uploadBlobContent: async (
+		init: Pick<T.BlobUploadInitResponse, 'blobId' | 'uploadMode' | 'uploadUrl'>,
+		file: Blob,
+		contentType: string
+	): Promise<void> => {
+		const isPresigned = init.uploadMode === 'presigned_put' && /^https?:\/\//i.test(init.uploadUrl);
+		const res = isPresigned
+			? await fetch(init.uploadUrl, {
+					method: 'PUT',
+					headers: { 'Content-Type': contentType || 'application/octet-stream' },
+					body: file
+				})
+			: await dispatchFetch(url(init.uploadUrl), async () => ({
+					method: 'PUT',
+					headers: {
+						'Content-Type': contentType || 'application/octet-stream',
+						...(await authHeaders())
+					},
+					body: file
+				}));
+		if (!res.ok) {
+			const body = (await res.json().catch(() => null)) as {
+				error?: string;
+				message?: string;
+			} | null;
+			throw new ApiRequestError(
+				res.status,
+				body?.error ?? 'BLOB_UPLOAD_FAILED',
+				body?.message ?? `File upload failed (${res.status}).`
+			);
+		}
+	},
+	commitBlobUpload: (blobId: string) =>
+		plain<T.BlobRef>('POST', `${RT}/blobs/${enc(blobId)}/commit`),
+	uploadBlob: async (file: File, opts?: { idempotencyKey?: string }): Promise<T.BlobRef> => {
+		const contentType = file.type || 'application/octet-stream';
+		const init = await core.initBlobUpload({
+			filename: file.name || null,
+			contentType,
+			sizeBytes: file.size,
+			idempotencyKey: opts?.idempotencyKey ?? null
+		});
+		if (init.maxBytes > 0 && file.size > init.maxBytes) {
+			throw new ApiRequestError(
+				413,
+				'BLOB_QUOTA_EXCEEDED',
+				`File exceeds the maximum allowed size (${init.maxBytes} bytes).`
+			);
+		}
+		await core.uploadBlobContent(init, file, contentType);
+		return core.commitBlobUpload(init.blobId);
+	},
+	getBlobMeta: (blobId: string) => plain<T.BlobRef>('GET', `${RT}/blobs/${enc(blobId)}/meta`),
+	getBlobPreviewUrl: (blobId: string) =>
+		plain<T.BlobPreviewUrlResponse>('GET', `${RT}/blobs/${enc(blobId)}/preview-url`),
+	getTenantBlobConfig: () => plain<T.TenantBlobConfig>('GET', `${RT}/workspace/blob-storage`),
+	putTenantBlobConfig: (body: T.TenantBlobConfig) =>
+		plain<T.TenantBlobConfig>('PUT', `${RT}/workspace/blob-storage`, body),
 	// Connecting an app: the existing connection endpoints (plain JSON).
 	connectionTypes: () =>
 		callGeneratedPlain<T.ConnectionTypesResponse>(runtimeApi.api.listConnectionTypesHandler()),

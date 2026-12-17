@@ -8,6 +8,7 @@ export interface RuntimeConfig {
 	oidcClientId?: string;
 	oidcAudience?: string;
 	apiBaseUrl?: string;
+	blobPreviewOrigin?: string;
 	tenantId?: string;
 	stripOrgId?: string;
 	version?: string;
@@ -39,6 +40,8 @@ export function resolveConfig(runtime: RuntimeConfig, env: Record<string, string
 			audience: pick(runtime.oidcAudience, env.VITE_OIDC_AUDIENCE)
 		},
 		apiBaseUrl: (pick(runtime.apiBaseUrl, env.VITE_API_BASE) ?? '').replace(/\/$/, ''),
+		blobPreviewOrigin:
+			pick(runtime.blobPreviewOrigin, env.VITE_BLOB_PREVIEW_ORIGIN)?.replace(/\/+$/, '') ?? null,
 		tenantId: pick(runtime.tenantId, env.VITE_RUNTARA_TENANT_ID) ?? null,
 		stripOrgId: pick(runtime.stripOrgId, env.VITE_STRIP_ORG_ID) === 'true',
 		version: pick(runtime.version, env.VITE_RUNTARA_VERSION) ?? 'dev',

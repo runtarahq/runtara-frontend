@@ -52,6 +52,26 @@ describe('SettingsView (M3.2)', () => {
 			data: { spaces: [], dimensions: [] },
 			cursor: '1'
 		});
+		vi.spyOn(core, 'getTenantBlobConfig').mockResolvedValue({
+			storageMode: 'platform_scratch',
+			connectionId: null,
+			bucket: null,
+			prefix: null,
+			ttlPolicy: 'ephemeral'
+		});
+		vi.spyOn(core, 'connections').mockResolvedValue({
+			data: {
+				content: [],
+				number: 0,
+				size: 200,
+				totalElements: 0,
+				totalPages: 0,
+				first: true,
+				last: true,
+				numberOfElements: 0
+			},
+			cursor: '1'
+		});
 	});
 
 	it('uses page-heading, links to /welcome?page=7, and does not wipe cleared Name (P0-16)', async () => {
