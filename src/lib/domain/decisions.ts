@@ -8,6 +8,7 @@ import type {
 	FieldCondition,
 	SchemaField
 } from '#lib/api/types.js';
+import { isBlobRef } from './blob-ref.js';
 
 /** `approve` → "Approve", `send_replacement` → "Send replacement". */
 export function humanise(value: unknown): string {
@@ -180,7 +181,11 @@ export function validateFormValues(
 			if (isRequired(f, values)) errors[key] = `${label} is required.`;
 			continue;
 		}
-		if (f.type === 'number' || f.type === 'integer') {
+		if (f.type === 'file') {
+			if (!isBlobRef(v)) {
+				errors[key] = `${label} must be an uploaded file.`;
+			}
+		} else if (f.type === 'number' || f.type === 'integer') {
 			if (typeof v !== 'number' || Number.isNaN(v)) {
 				errors[key] = `${label} must be a number.`;
 			} else if (f.type === 'integer' && !Number.isInteger(v)) {

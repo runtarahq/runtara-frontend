@@ -108,8 +108,10 @@ async function withLispWorkflow(
 		await openStudio(page, `/workflows/${encodeURIComponent(id)}/edit`);
 		await fn(id);
 	} finally {
-		await deleteWorkflowViaApi(page, id);
+		// Stop listening first: the studio is still open, and any refetch after the
+		// workflow is gone logs a browser 404 that is not the test's doing.
 		listener.dispose();
+		await deleteWorkflowViaApi(page, id);
 	}
 	expect(listener.errors).toEqual([]);
 }

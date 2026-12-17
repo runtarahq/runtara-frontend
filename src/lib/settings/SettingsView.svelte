@@ -1,9 +1,16 @@
 <script lang="ts">
 	import { personName } from '#lib/app/people.svelte.js';
 	import { ApiRequestError, core, management, onboarding } from '#lib/api/client.js';
-	import type { AiToolState, ApiKey, People } from '#lib/api/types.js';
+	import type {
+		AiToolState,
+		ApiKey,
+		ConnectionSummary,
+		People,
+		TenantBlobConfig
+	} from '#lib/api/types.js';
 	import { app, reloadSpaces } from '#lib/app/app.svelte.js';
 	import { can, canManageWorkspace } from '#lib/app/session.svelte.js';
+	import { isBlobStorageConnectionApp } from '#lib/domain/blob-ref.js';
 	import { ago, plural } from '#lib/domain/format.js';
 	import SectionHead from '#lib/items/SectionHead.svelte';
 	import { setPage } from '#lib/shell/shell.svelte.js';
@@ -187,6 +194,91 @@
 			keyError = null;
 		} else {
 			keyError = 'Could not copy automatically. Select and copy the key instead.';
+		}
+	}
+
+	// --- file storage (BYO blob store)
+	let blobConfig = $state<TenantBlobConfig | null>(null);
+	let blobLoadError = $state(false);
+	let blobConnections = $state<ConnectionSummary[]>([]);
+	let storageMode = $state<'platform_scratch' | 'byo_connection'>('platform_scratch');
+	let blobConnectionId = $state('');
+	let blobBucket = $state('');
+	let blobPrefix = $state('');
+	let blobTtlPolicy = $state<'retain' | 'ephemeral'>('ephemeral');
+	let blobSaving = $state(false);
+	let blobSaved = $state(false);
+	let blobError = $state<string | null>(null);
+
+	function hydrateBlobForm(cfg: TenantBlobConfig) {
+		blobConfig = cfg;
+		storageMode = cfg.storageMode;
+		blobConnectionId = cfg.connectionId ?? '';
+		blobBucket = cfg.bucket ?? '';
+		blobPrefix = cfg.prefix ?? '';
+		blobTtlPolicy = cfg.ttlPolicy;
+	}
+
+	function loadBlobStorage() {
+		blobLoadError = false;
+		void core.getTenantBlobConfig().then(
+			(cfg) => hydrateBlobForm(cfg),
+			() => {
+				blobLoadError = true;
+			}
+		);
+		if (canManageWorkspace()) {
+			void core.connections({ spaceId: ws.topSpaceId, deep: true, size: 200 }).then(
+				(page) => {
+					blobConnections = page.data.content.filter((c) => isBlobStorageConnectionApp(c.app));
+				},
+				() => {
+					blobConnections = [];
+				}
+			);
+		}
+	}
+	loadBlobStorage();
+
+	const blobChanged = $derived.by(() => {
+		if (!blobConfig) return false;
+		const curConn = storageMode === 'byo_connection' ? blobConnectionId.trim() || null : null;
+		const curBucket = storageMode === 'byo_connection' ? blobBucket.trim() || null : null;
+		const curPrefix = storageMode === 'byo_connection' ? blobPrefix.trim() || null : null;
+		const curTtl = storageMode === 'byo_connection' ? blobTtlPolicy : 'ephemeral';
+		return (
+			storageMode !== blobConfig.storageMode ||
+			curConn !== (blobConfig.connectionId ?? null) ||
+			curBucket !== (blobConfig.bucket ?? null) ||
+			curPrefix !== (blobConfig.prefix ?? null) ||
+			curTtl !== blobConfig.ttlPolicy
+		);
+	});
+	const blobInvalid = $derived(
+		storageMode === 'byo_connection' && (!blobConnectionId.trim() || !blobBucket.trim())
+	);
+
+	async function saveBlobStorage(e: SubmitEvent) {
+		e.preventDefault();
+		if (!admin || !blobChanged || blobInvalid || blobSaving) return;
+		blobSaving = true;
+		blobError = null;
+		try {
+			const updated = await core.putTenantBlobConfig({
+				storageMode,
+				connectionId: storageMode === 'byo_connection' ? blobConnectionId.trim() : null,
+				bucket: storageMode === 'byo_connection' ? blobBucket.trim() : null,
+				prefix: storageMode === 'byo_connection' ? blobPrefix.trim() || null : null,
+				ttlPolicy: storageMode === 'byo_connection' ? blobTtlPolicy : 'ephemeral'
+			});
+			hydrateBlobForm(updated);
+			blobSaved = true;
+			setTimeout(() => (blobSaved = false), 3000);
+		} catch (err) {
+			blobError =
+				err instanceof ApiRequestError ? err.message : 'File storage settings could not be saved.';
+		} finally {
+			blobSaving = false;
 		}
 	}
 
@@ -439,6 +531,127 @@
 						</span>{/if}
 				</form>
 			{/if}
+		{/if}
+	</section>
+
+	<section class="mt-8" aria-label="File storage" data-testid="settings-blob-storage">
+		<SectionHead title="FILE STORAGE" />
+		{#if blobLoadError}
+			<LoadError what="File storage settings" onretry={loadBlobStorage} />
+		{:else if blobConfig}
+			<form
+				class="mt-2 flex flex-col gap-4 rounded-container border border-hairline p-4"
+				onsubmit={saveBlobStorage}
+			>
+				<p class="text-support text-secondary">
+					Choose where uploaded files, PDFs, and connector attachments are stored for this
+					workspace.
+				</p>
+				<label class={row}>
+					<span class="text-support font-medium">Storage backend</span>
+					<select
+						class="{field} bg-white"
+						bind:value={storageMode}
+						disabled={!admin}
+						data-testid="blob-storage-mode"
+					>
+						<option value="platform_scratch">Platform scratch (ephemeral)</option>
+						<option value="byo_connection">Your own bucket (BYO storage)</option>
+					</select>
+				</label>
+				{#if storageMode === 'byo_connection'}
+					<label class={row}>
+						<span class="text-support font-medium">Storage connection</span>
+						{#if blobConnections.length > 0}
+							<select
+								class="{field} bg-white"
+								bind:value={blobConnectionId}
+								disabled={!admin}
+								data-testid="blob-storage-connection"
+							>
+								<option value="">Select a storage connection…</option>
+								{#each blobConnections as conn (conn.id)}
+									<option value={conn.id}>{conn.title} ({conn.app})</option>
+								{/each}
+							</select>
+						{:else}
+							<input
+								class="{field} mono"
+								bind:value={blobConnectionId}
+								disabled={!admin}
+								placeholder="Connection ID (e.g. conn_…)"
+								data-testid="blob-storage-connection"
+							/>
+						{/if}
+					</label>
+					{#if admin && blobConnections.length === 0}
+						<div class={row}>
+							<span aria-hidden="true"></span>
+							<p class="-mt-2 text-meta text-muted">
+								No S3, GCS, or Azure Blob Storage connections found yet.
+								<a class="link" href="/connect">Connect one</a> first, or enter its connection ID.
+							</p>
+						</div>
+					{/if}
+					<label class={row}>
+						<span class="text-support font-medium">Bucket / container</span>
+						<input
+							class={field}
+							bind:value={blobBucket}
+							disabled={!admin}
+							placeholder="my-company-documents"
+							data-testid="blob-storage-bucket"
+						/>
+					</label>
+					<label class={row}>
+						<span class="text-support font-medium">Key prefix (optional)</span>
+						<input
+							class={field}
+							bind:value={blobPrefix}
+							disabled={!admin}
+							placeholder="runtara/blobs"
+							data-testid="blob-storage-prefix"
+						/>
+					</label>
+					<label class={row}>
+						<span class="text-support font-medium">Retention</span>
+						<select
+							class="{field} bg-white"
+							bind:value={blobTtlPolicy}
+							disabled={!admin}
+							data-testid="blob-storage-ttl"
+						>
+							<option value="retain">Retain in your bucket</option>
+							<option value="ephemeral">Delete when run TTL expires</option>
+						</select>
+					</label>
+				{:else}
+					<p class="text-meta text-muted">
+						Files in platform scratch storage are isolated to this workspace and expire
+						automatically after runs finish.
+					</p>
+				{/if}
+				{#if admin}
+					<div class="flex items-center justify-end gap-3">
+						{#if blobError}
+							<span class="text-support text-failed-text" role="alert">{blobError}</span>
+						{/if}
+						{#if blobSaved}
+							<span class="text-support text-secondary" data-testid="blob-storage-saved">
+								Saved.
+							</span>
+						{/if}
+						<Button
+							variant="primary"
+							type="submit"
+							disabled={!blobChanged || blobInvalid || blobSaving}
+							testid="save-blob-storage"
+						>
+							{blobSaving ? 'Saving…' : 'Save'}
+						</Button>
+					</div>
+				{/if}
+			</form>
 		{/if}
 	</section>
 

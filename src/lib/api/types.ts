@@ -1525,6 +1525,111 @@ export interface ReplEvalResponse {
 	stdlibMode?: string;
 }
 
+// ---------------------------------------------------------------- BlobRef & workspace blob storage
+
+/** Canonical opaque BlobRef sentinel handle (`crates/runtara-dsl/src/blob_ref.rs`). */
+export interface BlobRef {
+	$runtaraBlob: string;
+	filename?: string | null;
+	contentType: string;
+	sizeBytes: number;
+	sha256?: string | null;
+}
+
+export interface BlobUploadInitRequest {
+	filename?: string | null;
+	contentType: string;
+	sizeBytes?: number | null;
+	idempotencyKey?: string | null;
+}
+
+export interface BlobUploadInitResponse {
+	blobId: string;
+	uploadMode: 'presigned_put' | 'engine_proxy';
+	uploadUrl: string;
+	maxBytes: number;
+	expiresAt: string;
+}
+
+export interface BlobPreviewUrlResponse {
+	url: string;
+	mode: string;
+	expiresAt: string;
+	contentType: string;
+	filename?: string | null;
+	activeMime: boolean;
+}
+
+export interface TenantBlobConfig {
+	storageMode: 'platform_scratch' | 'byo_connection';
+	connectionId?: string | null;
+	bucket?: string | null;
+	prefix?: string | null;
+	ttlPolicy: 'retain' | 'ephemeral';
+}
+
+export interface DryRunBlobFixture {
+	filename?: string | null;
+	contentType: string;
+	sizeBytes?: number | null;
+	sha256?: string | null;
+	contentText?: string | null;
+	contentBase64?: string | null;
+}
+
+export type DryRunUnmockedMode = 'error' | 'synthesize' | 'real';
+
+export interface DryRunPrepareRequest {
+	workflowId?: string | null;
+	version?: number | null;
+	source?: string | null;
+}
+
+export interface DryRunPrepareResponse {
+	effects?: Array<{
+		key: string;
+		kind: string;
+		capability?: string | null;
+		line?: number | null;
+	}>;
+	mocks?: Record<string, unknown>;
+}
+
+export interface DryRunRequest {
+	workflowId?: string | null;
+	version?: number | null;
+	source?: string | null;
+	data?: unknown;
+	mocks?: Record<string, unknown>;
+	clock?: number | null;
+	unmocked?: DryRunUnmockedMode;
+	variables?: Record<string, unknown>;
+	state?: Record<string, unknown>;
+	timeoutSecs?: number | null;
+	blobFixtures?: Record<string, DryRunBlobFixture>;
+}
+
+export interface DryRunTraceEntry {
+	key: string;
+	kind: string;
+	iteration?: number | null;
+	line?: number | null;
+	input: unknown;
+	inputCheck?: string[];
+	output?: unknown;
+	outputCheck?: string[];
+	mocked: string;
+}
+
+export interface DryRunResponse {
+	outcome: string;
+	output?: unknown;
+	error?: { code?: string; message?: string } | null;
+	trace: DryRunTraceEntry[];
+	compileMs?: number;
+	execMs?: number;
+}
+
 // ---------------------------------------------------------------- starts and versions of a workflow
 
 export type {
