@@ -364,28 +364,6 @@
 			{#if overview.data.attention.length}
 				<Attention items={overview.data.attention} />
 			{/if}
-			{#if cleanConns && cleanConns.total}
-				<section class="mt-10" aria-labelledby="loose-conns-title" data-testid="loose-connections">
-					<div class="flex items-baseline justify-between">
-						<h2 id="loose-conns-title" class="text-lead font-semibold">
-							Connections not in a space · {num(cleanConns.total)}
-						</h2>
-						{#if cleanConns.hasMore}
-							<a
-								class="inline-flex min-h-7 items-center text-support link"
-								href={scopeHref(topScope, 'library', 'connections')}
-							>
-								All {num(cleanConns.total)} →
-							</a>
-						{/if}
-					</div>
-					<ul class="mt-3 rounded-container border border-hairline">
-						{#each cleanConns.shown as c (c.id)}
-							<ConnectionRow connection={c} where={c.app} />
-						{/each}
-					</ul>
-				</section>
-			{/if}
 		{:else}
 			<!-- Start clean: no Spaces section; attention, workflows and connections live directly at top level (05). -->
 			{#if overview.data.attention.length}

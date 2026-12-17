@@ -504,6 +504,60 @@ describe('LibraryView (M2)', () => {
 		await screen.unmount();
 	});
 
+	it('pins connections in no space above the top Library connections list, and hides them once Everything inside is off', async () => {
+		const cn = (id: string, title: string, spaceId: string): ConnectionSummary => ({
+			id,
+			title,
+			app: title,
+			spaceId,
+			spacePath: spaceId === 'sp_top' ? '' : 'Marketing',
+			tags: [],
+			shares: [],
+			owner: null,
+			usedBy: 2,
+			credentials: 'API key',
+			health: { tone: 'ok', text: 'Connected' },
+			needsAttention: false,
+			status: 'ACTIVE',
+			validUntil: null
+		});
+		const root = cn('cn_root', 'Slack', 'sp_top');
+		const inMkt = cn('cn_mkt', 'HubSpot', 'sp_mkt');
+		vi.spyOn(core, 'workflows').mockResolvedValue({ data: emptyPage(), cursor: '1' });
+		const conns = vi.spyOn(core, 'connections').mockImplementation((q: LibraryQuery) =>
+			Promise.resolve({
+				data: pageOf(q?.deep === false ? [root] : [root, inMkt]),
+				cursor: '1'
+			})
+		);
+
+		const screen = await render(LibraryView, { scope: { spaceId: 'sp_top' }, kind: 'connections' });
+		const section = screen.getByTestId('loose-connections');
+		await expect
+			.element(section.getByRole('heading', { name: 'NOT IN A SPACE · 1' }))
+			.toBeVisible();
+		await expect
+			.element(section.getByRole('link', { name: 'Slack' }))
+			.toHaveAttribute('href', '/connections/cn_root');
+		await expect.element(section.getByText('· Slack — used by 2 workflows')).toBeVisible();
+		expect(conns).toHaveBeenCalledWith(
+			expect.objectContaining({ spaceId: 'sp_top', deep: false, size: 200 })
+		);
+
+		await userEvent.click(screen.getByRole('switch', { name: 'Everything inside' }));
+		await expect.element(screen.getByTestId('loose-connections')).not.toBeInTheDocument();
+		await screen.unmount();
+	});
+
+	it('shows no pinned connections in a space below the top', async () => {
+		vi.spyOn(core, 'workflows').mockResolvedValue({ data: emptyPage(), cursor: '1' });
+		vi.spyOn(core, 'connections').mockResolvedValue({ data: emptyPage(), cursor: '1' });
+		const screen = await render(LibraryView, { scope: { spaceId: 'sp_mkt' }, kind: 'connections' });
+		await expect.element(screen.getByTestId('library-empty')).toBeVisible();
+		await expect.element(screen.getByTestId('loose-connections')).not.toBeInTheDocument();
+		await screen.unmount();
+	});
+
 	it('renders Connections columns including usedBy, credentials, and health', async () => {
 		vi.spyOn(core, 'workflows').mockResolvedValue({ data: emptyPage(), cursor: '1' });
 		vi.spyOn(core, 'connections').mockResolvedValue({
