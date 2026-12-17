@@ -555,10 +555,14 @@ export const core = {
 		callGeneratedPlain<T.CapabilitySchemasResponse>(
 			runtimeApi.api.capabilitySchemasHandler({ capabilities })
 		),
-	workflowDetail: (id: string) =>
-		callGeneratedEnvelope<T.WorkflowDetail>(runtimeApi.api.getWorkflowHandler(enc(id))).then(
-			(r) => r.data
-		),
+	/** A workflow and one version of it: the latest, unless `versionNumber` is given. */
+	workflowDetail: (id: string, versionNumber?: number) =>
+		callGeneratedEnvelope<T.WorkflowDetail>(
+			runtimeApi.api.getWorkflowHandler(
+				enc(id),
+				versionNumber !== undefined ? { versionNumber } : undefined
+			)
+		).then((r) => r.data),
 	createWorkflow: (body: T.CreateWorkflowRequest) =>
 		callGeneratedEnvelope<T.WorkflowDetail>(
 			runtimeApi.api.createWorkflowHandler({

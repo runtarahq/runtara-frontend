@@ -22,6 +22,8 @@
 	import { ask, stateSchemaOf } from '#lib/records/ask.js';
 	import { recordCountQuery } from '#lib/records/query.js';
 	import RecordsView from '#lib/records/RecordsView.svelte';
+	import RunNowDialog from '#lib/run/RunNowDialog.svelte';
+	import { asksFirst, loadRunPlan, type RunPlan } from '#lib/run/run-plan.js';
 	import ItemHeader from './ItemHeader.svelte';
 	import ItemMissing from './ItemMissing.svelte';
 	import SectionHead from './SectionHead.svelte';
@@ -122,12 +124,38 @@
 
 	let placing = $state(false);
 	// Deleting: confirmed, then back to where it lived. Its runs and their history go with it.
+	// Run now: a workflow that takes inputs (or a label) asks for them first; one that takes
+	// nothing starts at once. Either way it is the live version that runs.
 	let runningNow = $state(false);
+	let runPlan = $state<RunPlan | null>(null);
+	let runDialogOpen = $state(false);
 	async function runNow() {
 		if (!w || runningNow) return;
 		runningNow = true;
+		let plan: RunPlan;
 		try {
-			const res = await core.executeWorkflow(w.id, { inputs: { data: {}, variables: {} } });
+			plan = await loadRunPlan(w.id);
+		} catch {
+			runningNow = false;
+			notify({
+				tone: 'error',
+				title: `${w.name} could not be started`,
+				text: 'Its inputs could not be read just now. Try again in a moment.'
+			});
+			return;
+		}
+		if (asksFirst(plan)) {
+			runPlan = plan;
+			runDialogOpen = true;
+			runningNow = false;
+			return;
+		}
+		try {
+			const res = await core.executeWorkflow(
+				w.id,
+				{ inputs: { data: {}, variables: {} } },
+				plan.version
+			);
 			void goto(`/runs/${encodeURIComponent(res.instanceId)}`);
 		} catch (e) {
 			notify({
@@ -379,6 +407,10 @@
 			{/if}
 		{/if}
 	</div>
+{/if}
+
+{#if runPlan && w}
+	<RunNowDialog bind:open={runDialogOpen} workflowId={w.id} workflowName={w.name} plan={runPlan} />
 {/if}
 
 {#if placing && w}

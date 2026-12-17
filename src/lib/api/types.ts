@@ -783,9 +783,22 @@ export interface SchemaField {
 	/** NEW: a name and an effect per enum value. */
 	enumOptions?: { value: unknown; label: string; description?: string | null }[] | null;
 	default?: unknown;
+	/** An example value, for documentation and placeholders. */
+	example?: unknown;
+	/** string: textarea, date, datetime, email, url, tel, color, password, markdown; numbers: currency. */
 	format?: string | null;
 	placeholder?: string | null;
 	order?: number | null;
+	/** The smallest number, or the shortest text. */
+	min?: number | null;
+	/** The largest number, or the longest text. */
+	max?: number | null;
+	/** A regular expression text must match. */
+	pattern?: string | null;
+	/** For `connection`: the integration id the connection must belong to (e.g. `s3_compatible`). */
+	integration?: string | null;
+	/** An explicit null is accepted in place of the declared type. */
+	nullable?: boolean | null;
 	/** Sub-fields of an object (records read them as columns, 16). */
 	properties?: Record<string, SchemaField> | null;
 	/** What a list holds. */
@@ -1386,6 +1399,8 @@ export interface WorkflowDetail {
 	notes?: WorkflowNote[];
 	spaceId?: Id;
 	version?: number;
+	/** The compiled plan: its label settings say whether a start needs a label (16). */
+	executionGraph?: ExecutionPlan | string | null;
 }
 
 export interface UpdateWorkflowPayload {

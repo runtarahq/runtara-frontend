@@ -100,6 +100,26 @@
 
 	const run = $derived(live.data?.run);
 	const steps = $derived(live.data?.steps ?? []);
+
+	// A run that was just started can be a moment from being listed: look again a few times
+	// before saying it does not exist.
+	const NOT_FOUND_RETRIES = 6;
+	let notFoundTries = $state(0);
+	const notFound = $derived(
+		!run && live.error instanceof ApiRequestError && live.error.status === 404
+	);
+	$effect(() => {
+		void runId;
+		notFoundTries = 0;
+	});
+	$effect(() => {
+		if (!notFound || notFoundTries >= NOT_FOUND_RETRIES) return;
+		const t = setTimeout(() => {
+			notFoundTries += 1;
+			void live.refresh();
+		}, 500);
+		return () => clearTimeout(t);
+	});
 	let selectedId = $state<string | null>(null);
 	let showNotRun = $state(false);
 	$effect(() => {
@@ -450,6 +470,8 @@
 	<div class="mx-auto max-w-page px-4 sm:px-8">
 		<LoadError what="This run" onretry={() => void live.refresh()} />
 	</div>
+{:else if notFound && notFoundTries < NOT_FOUND_RETRIES}
+	<!-- Looking again: a run just started may not be listed yet. -->
 {:else if live.error && !run}
 	<Placeholder
 		title="This run does not exist."
