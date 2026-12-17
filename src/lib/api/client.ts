@@ -686,7 +686,20 @@ export const core = {
 	removeConnection: (id: string) =>
 		callGeneratedPlain<void>(runtimeApi.api.deleteConnectionHandler(enc(id))),
 	createConnection: (req: T.CreateConnectionRequest) =>
-		callGeneratedPlain<T.CreateConnectionResponse>(runtimeApi.api.createConnectionHandler(req))
+		callGeneratedPlain<T.CreateConnectionResponse>(runtimeApi.api.createConnectionHandler(req)),
+	/** One connection with its edit projection: values, which secrets are set, and its version. */
+	connection: (id: string) =>
+		callGeneratedPlain<T.ConnectionDetailResponse>(runtimeApi.api.getConnectionHandler(enc(id))),
+	/** What to seal the secrets an update enters under. Send the same request to updateConnection. */
+	connectionUpdateOffer: (id: string, req: T.UpdateConnectionRequest) =>
+		callGeneratedPlain<T.ConnectionOfferResponse>(
+			runtimeApi.api.offerForUpdateHandler(enc(id), req)
+		),
+	/** Changes a connection in place: its id, and every workflow bound to it, stay the same. */
+	updateConnection: (id: string, req: T.UpdateConnectionRequest) =>
+		callGeneratedPlain<T.ConnectionDetailResponse>(
+			runtimeApi.api.updateConnectionHandler(enc(id), req)
+		)
 };
 
 /** The stored source a save collided with, when `err` is a 409 source_conflict. */

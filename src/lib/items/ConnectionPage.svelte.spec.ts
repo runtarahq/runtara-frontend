@@ -165,13 +165,61 @@ describe('ConnectionPage removal', () => {
 		await screen.unmount();
 	});
 
-	it('offers no removal to a viewer', async () => {
+	it('offers no removal and no editing to a viewer', async () => {
 		session.me = { ...session.me!, role: 'viewer', permissions: { 'connection:read': 'allow' } };
 		vi.spyOn(core, 'connectionOverview').mockResolvedValue({ data: overview([]), cursor: '1' });
 
 		const screen = await render(ConnectionPage, { id: 'cn_1' });
 		await expect.element(screen.getByText('HubSpot').first()).toBeVisible();
 		expect(screen.getByTestId('remove-connection').query()).toBeNull();
+		expect(screen.getByTestId('edit-connection').query()).toBeNull();
+		await screen.unmount();
+	});
+
+	it('reconnects a broken connection in place, not by making a new one', async () => {
+		const broken = overview([]);
+		broken.connection.status = 'INVALID_CREDENTIALS';
+		vi.spyOn(core, 'connectionOverview').mockResolvedValue({ data: broken, cursor: '1' });
+		const load = vi.spyOn(core, 'connection').mockResolvedValue({
+			connection: {
+				id: 'cn_1',
+				title: 'HubSpot',
+				integrationId: 'hubspot',
+				status: 'INVALID_CREDENTIALS',
+				updatedAt: 'v1',
+				editProjection: {
+					values: {},
+					secretState: { api_key: { configured: true, clearable: false } },
+					version: 'v1'
+				}
+			},
+			success: true
+		});
+		vi.spyOn(core, 'connectionTypes').mockResolvedValue({
+			connectionTypes: [
+				{
+					integrationId: 'hubspot',
+					displayName: 'HubSpot',
+					formDefinition: {
+						fields: {
+							api_key: { type: 'string', label: 'API key', required: true, secret: true }
+						}
+					},
+					sealedFields: ['api_key']
+				}
+			],
+			count: 1,
+			success: true
+		});
+
+		const screen = await render(ConnectionPage, { id: 'cn_1' });
+		const reconnect = screen.getByTestId('reconnect-connection');
+		await expect.element(reconnect).toBeVisible();
+		// A button that edits this connection, not a link to the create flow.
+		expect(reconnect.element().tagName).toBe('BUTTON');
+		await reconnect.click();
+		await expect.element(screen.getByTestId('secret-api_key')).toBeVisible();
+		expect(load).toHaveBeenCalledWith('cn_1');
 		await screen.unmount();
 	});
 });

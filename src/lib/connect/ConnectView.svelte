@@ -7,7 +7,6 @@
 		ConnectionFormField,
 		ConnectionSummary,
 		ConnectionType,
-		FormConditionExpr,
 		SshKeyscanKey
 	} from '#lib/api/types.js';
 	import { safePath } from '#lib/app/access.js';
@@ -19,6 +18,7 @@
 	import Button from '#lib/ui/Button.svelte';
 	import LoadError from '#lib/ui/LoadError.svelte';
 	import Status from '#lib/ui/Status.svelte';
+	import { evalCondition, primitiveStr, strVal } from './form-conditions';
 	import { sealSecrets } from './seal';
 
 	// Connecting an app (08, "Connect an app"): pick the app, use a connection the workspace
@@ -82,45 +82,6 @@
 			([, a], [, b]) => (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER)
 		)
 	);
-
-	function strVal(v: string | number | undefined | null): string {
-		return v === undefined || v === null ? '' : String(v);
-	}
-
-	function primitiveStr(v: unknown): string {
-		if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') {
-			return String(v);
-		}
-		return '';
-	}
-
-	function evalCondition(
-		expr: FormConditionExpr | null | undefined,
-		vals: Record<string, string | number>
-	): boolean {
-		if (!expr) return true;
-		const op = expr.op ?? '';
-		if (op === 'eq' && expr.field) {
-			return strVal(vals[expr.field]) === primitiveStr(expr.value);
-		}
-		if (op === 'ne' && expr.field) {
-			return strVal(vals[expr.field]) !== primitiveStr(expr.value);
-		}
-		if (op === 'in' && expr.field && Array.isArray(expr.values)) {
-			const cur = strVal(vals[expr.field]);
-			return expr.values.some((v) => primitiveStr(v) === cur);
-		}
-		if (op === 'and' && Array.isArray(expr.conditions)) {
-			return expr.conditions.every((c) => evalCondition(c, vals));
-		}
-		if (op === 'or' && Array.isArray(expr.conditions)) {
-			return expr.conditions.some((c) => evalCondition(c, vals));
-		}
-		if (op === 'not' && expr.condition) {
-			return !evalCondition(expr.condition, vals);
-		}
-		return true;
-	}
 
 	let title = $state('');
 	let spaceId = $state('');

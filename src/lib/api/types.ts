@@ -163,6 +163,10 @@ export interface ConnectionFormField {
 		visible?: FormConditionExpr | null;
 		required?: FormConditionExpr | null;
 	} | null;
+	/** `read_write`: shown and changed with `set`; `write`: replaced with `write`, never read back; `read`: shown only. */
+	access?: 'read' | 'read_write' | 'write' | null;
+	format?: string | null;
+	section?: string | null;
 }
 
 export interface SshKeyscanRequest {
@@ -219,6 +223,56 @@ export interface ConnectionOfferResponse {
 	fields?: Record<string, string>;
 	notAfter?: number | null;
 	offer: SealOffer;
+}
+
+/** Whether a secret is set, without its value. */
+export interface ConnectionSecretState {
+	configured: boolean;
+	clearable: boolean;
+}
+
+/** What an editor may show of a connection, and the version an update must name. */
+export interface ConnectionEditProjection {
+	/** Current values of the fields that are not secrets. */
+	values: Record<string, unknown>;
+	secretState: Record<string, ConnectionSecretState>;
+	/** The concurrency token: every update sends it, and a stale one is a 409. */
+	version: string;
+}
+
+/** A single connection, as `GET /connections/{id}` gives it. */
+export interface ConnectionDetail {
+	id: string;
+	title: string;
+	integrationId?: string | null;
+	status: ConnectionStatus;
+	spaceId?: string | null;
+	updatedAt: string;
+	editProjection?: ConnectionEditProjection | null;
+}
+
+export interface ConnectionDetailResponse {
+	connection: ConnectionDetail;
+	success: boolean;
+}
+
+/** Changes to a connection's parameters. A blank string never clears a field. */
+export interface ConnectionParameterPatch {
+	/** New values for fields that are not secrets. */
+	set?: Record<string, unknown>;
+	/** Replaced secrets: each holds `{ "$entered": true }`; its value goes sealed. */
+	write?: Record<string, unknown>;
+	/** Fields cleared on purpose, only those the projection says are clearable. */
+	clear?: string[];
+}
+
+/** Existing UpdateConnectionRequest, the parts the console sends. */
+export interface UpdateConnectionRequest {
+	version: string;
+	title?: string | null;
+	connectionParameterPatch?: ConnectionParameterPatch | null;
+	/** Present only on the save (PUT), never on the offer. */
+	sealedSecrets?: Record<string, unknown> | null;
 }
 
 /** Existing CreateConnectionRequest, the parts the console sends. */

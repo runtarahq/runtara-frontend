@@ -1,10 +1,11 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { ApiRequestError, core } from '#lib/api/client.js';
-	import type { ConnectionOverview } from '#lib/api/types.js';
+	import type { ConnectionDetail, ConnectionOverview, ConnectionStatus } from '#lib/api/types.js';
 	import { app, spaceHref, spaceTree } from '#lib/app/app.svelte.js';
 	import { notify } from '#lib/app/notices.svelte.js';
 	import { can } from '#lib/app/session.svelte.js';
+	import EditConnectionDialog from '#lib/connect/EditConnectionDialog.svelte';
 	import { topics } from '#lib/domain/topics.js';
 	import { REFETCH, useLive } from '#lib/live/use-live.svelte.js';
 	import { setPage } from '#lib/shell/shell.svelte.js';
@@ -60,6 +61,27 @@
 		}
 	}
 
+	// Editing it in place: the same id, so every workflow bound to it keeps it (credentials brief).
+	let editing = $state(false);
+	let reconnecting = $state(false);
+	const BROKEN: ConnectionStatus[] = ['INVALID_CREDENTIALS', 'REQUIRES_RECONNECTION'];
+	function edit(reconnect: boolean) {
+		reconnecting = reconnect;
+		editing = true;
+	}
+	function saved(conn: ConnectionDetail, before: ConnectionStatus) {
+		// A new key does not by itself clear a broken status: say how to confirm it works.
+		const stillBroken = BROKEN.includes(conn.status) || BROKEN.includes(before);
+		notify({
+			tone: 'plain',
+			title: `${conn.title} saved`,
+			text: stillBroken
+				? 'Run a workflow that uses it to confirm the new key works.'
+				: 'Workflows that use it get the change from their next run.'
+		});
+		void overview.refresh();
+	}
+
 	$effect(() => {
 		if (c) setPage({ scope: { spaceId: c.spaceId }, extra: [{ label: c.title }] });
 	});
@@ -94,13 +116,21 @@
 		{#if d && c}
 			<ItemHeader name={c.title} status={c.health} {facts}>
 				{#snippet actions()}
-					{#if (c.status === 'PENDING_CONFIRMATION' || c.status === 'INVALID_CREDENTIALS' || c.status === 'REQUIRES_RECONNECTION') && can('connection:create')}
+					{#if BROKEN.includes(c.status) && can('connection:update')}
+						<!-- Reconnect puts the new key into this connection, not into a new one. -->
+						<Button variant="primary" onclick={() => edit(true)} testid="reconnect-connection">
+							Reconnect
+						</Button>
+					{:else if c.status === 'PENDING_CONFIRMATION' && can('connection:create')}
 						<Button
 							variant="primary"
 							href="/connect?app={encodeURIComponent(c.app)}&space={encodeURIComponent(c.spaceId)}"
 						>
-							{c.status === 'PENDING_CONFIRMATION' ? 'Connect' : 'Reconnect'}
+							Connect
 						</Button>
+					{/if}
+					{#if can('connection:update')}
+						<Button onclick={() => edit(false)} testid="edit-connection">Edit…</Button>
 					{/if}
 					{#if can('connection:delete')}
 						<Button
@@ -127,6 +157,15 @@
 			</section>
 		{/if}
 	</div>
+{/if}
+
+{#if c && can('connection:update')}
+	<EditConnectionDialog
+		bind:open={editing}
+		connectionId={c.id}
+		reconnect={reconnecting}
+		onsaved={saved}
+	/>
 {/if}
 
 {#if removing && c && d}
