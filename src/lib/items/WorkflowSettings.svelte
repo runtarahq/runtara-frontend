@@ -9,6 +9,7 @@
 	import Dialog from '#lib/ui/Dialog.svelte';
 	import LoadError from '#lib/ui/LoadError.svelte';
 	import AddStartDialog from './AddStartDialog.svelte';
+	import Status from '#lib/ui/Status.svelte';
 	import SectionHead from './SectionHead.svelte';
 	import StartDialog from './StartDialog.svelte';
 	import StartRow from './StartRow.svelte';
@@ -160,7 +161,12 @@
 			STARTS · {starts?.length ?? '…'}
 		</h2>
 		{#if canAdd}
-			<Button variant="text" onclick={() => (adding = true)} testid="add-start">
+			<Button
+				variant="text"
+				class="-my-0.5 -mr-1.5"
+				onclick={() => (adding = true)}
+				testid="add-start"
+			>
 				+ Add a start
 			</Button>
 		{/if}
@@ -217,12 +223,11 @@
 							Saved {ago(v.createdAt)}{versionState(v) ? ` · ${versionState(v)}` : ''}
 						</span>
 						{#if v.isActive}
-							<span class="text-meta font-medium text-ok-text" data-testid="live-version">
-								Live
-							</span>
+							<span data-testid="live-version"><Status tone="ok" text="Live" /></span>
 						{:else if canOn('workflow:update', owner) && v.compiled && v.compilationStatus !== 'failed'}
 							<Button
 								variant="text"
+								class="-my-1.5 -mr-1.5"
 								disabled={busy}
 								onclick={() => void makeLive(v)}
 								testid="make-live"

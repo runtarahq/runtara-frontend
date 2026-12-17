@@ -253,27 +253,27 @@
 									<li class="relative border-t border-row first:border-t-0 hover:bg-tint">
 										<a
 											href={runHref(r)}
-											class="flex items-center gap-4 px-4 py-2.5 text-support"
+											class="flex items-center gap-4 px-4 py-2 text-support"
 											data-testid="recent-run"
 										>
+											<span class="w-24 shrink-0 whitespace-nowrap">
+												<Status
+													tone={label.tone}
+													text={r.status === 'failed' || !r.statusText ? label.text : r.statusText}
+												/>
+											</span>
 											<span class="w-22 shrink-0 text-secondary">{ago(r.startedAt)}</span>
 											<span class="min-w-0 flex-1 truncate text-muted">
 												{r.runLabel ?? starterColumn(r)}
 											</span>
 											<span
-												class="hidden w-16 shrink-0 text-right text-secondary tabular-nums sm:block"
+												class="hidden shrink-0 text-right whitespace-nowrap text-secondary tabular-nums sm:block"
 											>
 												{r.status === 'running' ||
 												r.status === 'suspended' ||
 												r.status === 'retrying'
 													? '—'
 													: duration(r.durationMs)}
-											</span>
-											<span class="shrink-0 whitespace-nowrap sm:w-37.5">
-												<Status
-													tone={label.tone}
-													text={r.status === 'failed' ? label.text : r.statusText}
-												/>
 											</span>
 										</a>
 									</li>
@@ -293,9 +293,11 @@
 										<li
 											class="flex items-center gap-3 border-t border-row px-4 py-2 text-support first:border-t-0"
 										>
-											<span class="w-5 shrink-0 mono text-muted">{s.number}</span>
-											<span class="min-w-0 truncate font-medium">{s.name}</span>
-											<span class="min-w-0 truncate text-muted">{s.kindLabel}</span>
+											<span class="w-6 shrink-0 text-right text-muted tabular-nums">
+												{s.number}
+											</span>
+											<span class="min-w-0 flex-1 truncate font-medium">{s.name}</span>
+											<span class="shrink-0 text-muted">{s.kindLabel}</span>
 										</li>
 									{/each}
 								</ol>
@@ -371,7 +373,7 @@
 						{/if}
 					</div>
 				</div>
-				<div class="mt-10 grid grid-cols-1 gap-8 lg:grid-cols-2">
+				<div class="mt-10 grid grid-cols-1 gap-8 lg:grid-cols-split">
 					<WorkflowSettings workflow={w} onchange={() => void overview.refresh()} />
 				</div>
 			{/if}

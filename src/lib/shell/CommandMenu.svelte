@@ -7,6 +7,8 @@
 	import { peopleMatching } from '#lib/app/people.svelte.js';
 	import { ago } from '#lib/domain/format.js';
 	import { statusHead } from '#lib/domain/run.js';
+	import { runStatusLabel } from '#lib/domain/status.js';
+	import { starterColumn } from '#lib/run/run-label.js';
 	import {
 		WAITING_OPTIMISTIC_EVENT,
 		WAITING_OPTIMISTIC_SETTLED_EVENT
@@ -183,9 +185,9 @@
 		for (const r of results.runs) {
 			out.push({
 				key: `run:${r.id}`,
-				label: r.runLabel || r.id.slice(0, 8),
-				hint: `· ${r.workflowName} · ${statusHead(r.statusText)} · ${ago(r.startedAt)}`,
-				mono: !r.runLabel,
+				label: r.runLabel || starterColumn(r),
+				// The server sends no status text for most runs: the status's own words then.
+				hint: `· ${r.workflowName} · ${r.statusText ? statusHead(r.statusText) : runStatusLabel(r.status).text} · ${ago(r.startedAt)}`,
 				action: () => go(`/runs/${r.id}`)
 			});
 		}

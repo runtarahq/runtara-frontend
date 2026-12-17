@@ -267,7 +267,21 @@ describe('Shell components (M2)', () => {
 								workflows: [],
 								runs: []
 							}
-						: { spaces: [SPACES[1]], workflows: [], runs: [run] },
+						: query.trim() === 'plain'
+							? {
+									spaces: [],
+									workflows: [],
+									runs: [
+										{
+											...run,
+											id: '11f5db98-0000-4000-8000-000000000000',
+											status: 'completed',
+											statusText: null,
+											runLabel: null
+										} as unknown as SearchResponse['runs'][number]
+									]
+								}
+							: { spaces: [SPACES[1]], workflows: [], runs: [run] },
 				cursor: '1'
 			})
 		);
@@ -282,6 +296,15 @@ describe('Shell components (M2)', () => {
 		await input.fill('mark');
 		await expect.element(screen.getByText('Coastal Yard')).toBeVisible();
 		await expect.element(screen.getByText(/Reconcile payments · Failed · 5 min ago/)).toBeVisible();
+		await input.fill('plain');
+		await expect
+			.element(screen.getByText(/Reconcile payments · Finished · 5 min ago/))
+			.toBeVisible();
+		await expect.element(screen.getByText('By hand')).toBeVisible();
+		expect(screen.container.textContent).not.toContain('null');
+		expect(screen.container.textContent).not.toContain('11f5db98');
+		await input.fill('mark');
+		await expect.element(screen.getByText('Coastal Yard')).toBeVisible();
 		await userEvent.keyboard('{Enter}');
 		expect(mockGoto).toHaveBeenCalledWith('/s/marketing');
 		shell.commandOpen = true;
