@@ -6,9 +6,11 @@
 	import type { ConnectionSummary, Page, Scope, WorkflowSummary } from '#lib/api/types.js';
 	import { scopeHref, spaceTree } from '#lib/app/app.svelte.js';
 	import { ago, num } from '#lib/domain/format.js';
+	import { capSection } from '#lib/domain/sections.js';
 	import { topics } from '#lib/domain/topics.js';
 	import { minCursor } from '#lib/live/resource.js';
 	import { REFETCH, useLive } from '#lib/live/use-live.svelte.js';
+	import ConnectionRow from '#lib/space/ConnectionRow.svelte';
 	import Button from '#lib/ui/Button.svelte';
 	import LoadError from '#lib/ui/LoadError.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
@@ -243,6 +245,31 @@
 			? `/new?space=${encodeURIComponent(scope.spaceId)}${scope.cut ? `&cut=${encodeURIComponent(scope.cut)}` : ''}`
 			: `/connect?space=${encodeURIComponent(scope.spaceId)}`
 	);
+	// Connections in the top space itself, in no space below it: pinned above the
+	// connections list while it shows everything inside, so they are not lost among the rest.
+	const showLoose = $derived(
+		isTop &&
+			!scope.cut &&
+			kind === 'connections' &&
+			(tree.children.get(tree.top.id)?.length ?? 0) > 0
+	);
+	const loose = useLive<ConnectionSummary[]>(() => {
+		const top = tree.top.id;
+		return {
+			active: showLoose && deep,
+			topics: [topics.contents({ spaceId: top })],
+			load: async () => {
+				const r = await core.connections({ spaceId: top, deep: false, size: 200 });
+				return { data: r.data.content, cursor: r.cursor };
+			},
+			apply: (d, e) => (e.type === 'connection.changed' ? REFETCH : d)
+		};
+	});
+	const looseConns = $derived(
+		loose.data
+			? capSection(loose.data, { isProblem: (c) => c.needsAttention, activeAt: () => null })
+			: null
+	);
 	const currentList = $derived(list.data?.kind === kind ? list.data.page : null);
 	const rows = $derived(currentList?.content ?? []);
 	const filtered = $derived(!!debounced || flag !== 'all');
@@ -282,6 +309,29 @@
 	</div>
 
 	<div id="library-panel" role="tabpanel" aria-labelledby="library-tab-{kind}">
+		{#if showLoose && deep && !filtered && looseConns && looseConns.total}
+			<section class="mt-4" aria-labelledby="loose-conns-title" data-testid="loose-connections">
+				<div class="flex items-baseline justify-between">
+					<h2 id="loose-conns-title" class="text-micro font-semibold tracking-eyebrow text-muted">
+						NOT IN A SPACE · {num(looseConns.total)}
+					</h2>
+					{#if looseConns.hasMore}
+						<button
+							type="button"
+							class="inline-flex min-h-7 items-center text-support link"
+							onclick={() => (deep = false)}
+						>
+							All {num(looseConns.total)} →
+						</button>
+					{/if}
+				</div>
+				<ul class="mt-2 rounded-container border border-hairline">
+					{#each looseConns.shown as cn (cn.id)}
+						<ConnectionRow connection={cn} where={cn.app} />
+					{/each}
+				</ul>
+			</section>
+		{/if}
 		<div class="mt-4 flex flex-wrap items-center gap-3">
 			<input
 				class="h-8 w-full rounded-control border border-hairline px-3 text-support focus:border-border-focus sm:w-65"
