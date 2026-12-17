@@ -11,7 +11,6 @@ import {
 	getAgentFromWasm,
 	getAgentsFromWasm,
 	getCapabilitySchemaFromWasm,
-	getPublicRuntimeVariables,
 	isAgentCatalogLoaded,
 	isWasmLoaded,
 	normalizeLayoutSidecar,
@@ -87,10 +86,6 @@ describe('runtara-validation-wasm bridge (Node)', () => {
 
 		const cap = await getCapabilitySchemaFromWasm('http', 'http-request');
 		expect(cap?.id).toBe('http-request');
-
-		const runtimeVars = await getPublicRuntimeVariables();
-		expect(Array.isArray(runtimeVars)).toBe(true);
-		expect(runtimeVars.length).toBeGreaterThan(0);
 	});
 
 	it('validates workflows, attaches nodeId to E135 diagnostics, and omits flowGraph on syntax errors', async () => {

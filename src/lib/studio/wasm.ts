@@ -11,7 +11,6 @@ import initWasm, {
 	getAgentJson,
 	getAgentsJson,
 	getCapabilitySchemaJson,
-	getPublicRuntimeVariablesJson,
 	initAgentCatalog,
 	initSync,
 	projectLispFlowGraphJson,
@@ -240,15 +239,6 @@ export async function getCapabilitySchemaFromWasm(
 ): Promise<WasmCapabilityInfo | null> {
 	await ensureWasmLoaded();
 	return parseJson<WasmCapabilityInfo | null>(getCapabilitySchemaJson(agentId, capabilityId));
-}
-
-export async function getPublicRuntimeVariables(): Promise<
-	Array<{ name: string; description: string }>
-> {
-	await ensureWasmLoaded();
-	return parseJson<{ variables: Array<{ name: string; description: string }> }>(
-		getPublicRuntimeVariablesJson()
-	).variables;
 }
 
 // ---------------------------------------------------------------------------
