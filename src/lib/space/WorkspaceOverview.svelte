@@ -29,9 +29,9 @@
 	import LoadError from '#lib/ui/LoadError.svelte';
 	import Figure from '#lib/ui/Figure.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
-	import Status from '#lib/ui/Status.svelte';
 	import Attention from './Attention.svelte';
 	import GettingStartedBox from './GettingStarted.svelte';
+	import ConnectionRow from './ConnectionRow.svelte';
 	import SpaceCard from './SpaceCard.svelte';
 	import SpaceTableRow from './SpaceTableRow.svelte';
 	import Welcome from './Welcome.svelte';
@@ -364,34 +364,6 @@
 			{#if overview.data.attention.length}
 				<Attention items={overview.data.attention} />
 			{/if}
-			{#if cleanConns && cleanConns.total}
-				<section class="mt-10" aria-labelledby="loose-conns-title" data-testid="loose-connections">
-					<div class="flex items-baseline justify-between">
-						<h2 id="loose-conns-title" class="text-lead font-semibold">
-							Connections not in a space · {num(cleanConns.total)}
-						</h2>
-						{#if cleanConns.hasMore}
-							<a
-								class="inline-flex min-h-7 items-center text-support link"
-								href={scopeHref(topScope, 'library', 'connections')}
-							>
-								All {num(cleanConns.total)} →
-							</a>
-						{/if}
-					</div>
-					<ul class="mt-3 rounded-container border border-hairline">
-						{#each cleanConns.shown as c (c.id)}
-							<li
-								class="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-row px-4 py-2.5 text-support first:border-t-0"
-							>
-								<a href="/connections/{c.id}" class="font-medium hover:underline">{c.title}</a>
-								<span class="text-muted">{c.app}</span>
-								<span class="ml-auto"><Status tone={c.health.tone} text={c.health.text} /></span>
-							</li>
-						{/each}
-					</ul>
-				</section>
-			{/if}
 		{:else}
 			<!-- Start clean: no Spaces section; attention, workflows and connections live directly at top level (05). -->
 			{#if overview.data.attention.length}
@@ -436,29 +408,7 @@
 					</div>
 					<ul class="mt-3 rounded-container border border-hairline">
 						{#each cleanConns.shown as c (c.id)}
-							<li
-								class="flex items-center gap-4 border-t border-row px-4 py-2.5 text-support first:border-t-0"
-								data-testid="connection-row"
-							>
-								<span class="min-w-0 flex-1 truncate">
-									<a
-										class="inline-flex min-h-7 items-center font-medium hover:underline"
-										href="/connections/{c.id}"
-									>
-										{c.title}
-									</a><span class="text-muted">
-										{` — used by ${c.usedBy} ${c.usedBy === 1 ? 'workflow' : 'workflows'}`}
-									</span>
-								</span>
-								{#if c.status === 'PENDING_CONFIRMATION' && can('connection:create')}
-									<Button href="/connect?app={encodeURIComponent(c.app)}&space={top.id}">
-										Connect
-									</Button>
-								{/if}
-								<span class="shrink-0 whitespace-nowrap sm:w-52.5">
-									<Status tone={c.health.tone} text={c.health.text} />
-								</span>
-							</li>
+							<ConnectionRow connection={c} connectSpace={top.id} />
 						{/each}
 					</ul>
 				</section>
