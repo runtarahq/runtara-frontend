@@ -367,4 +367,18 @@ describe('TeamView (M3.2)', () => {
 		expect(offered).not.toContain('owner');
 		await screen.unmount();
 	});
+
+	it('explains local sign-in mode when members list is empty for local user (SYN-966, SYN-988)', async () => {
+		session.me = { ...session.me!, user_id: 'local', name: 'Local User' };
+		vi.spyOn(management, 'people').mockResolvedValue({ members: [], invitations: [] });
+
+		const screen = await render(TeamView);
+		await expect
+			.element(screen.getByTestId('team-line'))
+			.toHaveTextContent('Local sign-in mode · 1 local user');
+		await expect
+			.element(screen.getByTestId('local-auth-notice'))
+			.toMatchTextContent(/Local sign-in mode is active \(Local User\)/);
+		await screen.unmount();
+	});
 });

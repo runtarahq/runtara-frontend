@@ -9,7 +9,7 @@
 		TenantBlobConfig
 	} from '#lib/api/types.js';
 	import { app, reloadSpaces } from '#lib/app/app.svelte.js';
-	import { can, canManageWorkspace } from '#lib/app/session.svelte.js';
+	import { can, canManageWorkspace, session, sessionConfig } from '#lib/app/session.svelte.js';
 	import { isBlobStorageConnectionApp } from '#lib/domain/blob-ref.js';
 	import { ago, plural } from '#lib/domain/format.js';
 	import SectionHead from '#lib/items/SectionHead.svelte';
@@ -25,6 +25,9 @@
 	// One page with sections; changing things needs user_management:access.
 	setPage({ plain: [{ label: 'Settings' }] });
 	const admin = $derived(canManageWorkspace());
+	const isLocalAuth = $derived(
+		sessionConfig()?.authMode === 'local' || session.me?.user_id === 'local'
+	);
 	const ws = $derived(app.workspace!);
 
 	// --- workspace
@@ -430,9 +433,15 @@
 			>
 				{#if people}
 					<span>
-						{plural(people.members.length, 'member')}{people.invitations.length
-							? ` · ${plural(people.invitations.length, 'invitation')} waiting`
-							: ''}
+						{#if people.members.length === 0 && isLocalAuth}
+							Local sign-in mode · 1 local user{people.invitations.length
+								? ` · ${plural(people.invitations.length, 'invitation')} waiting`
+								: ''}
+						{:else}
+							{plural(people.members.length, 'member')}{people.invitations.length
+								? ` · ${plural(people.invitations.length, 'invitation')} waiting`
+								: ''}
+						{/if}
 					</span>
 				{:else}<span class="text-muted">…</span>{/if}
 				<Button href="/settings/members" testid="open-team">
