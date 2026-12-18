@@ -17,6 +17,7 @@
 	import { toolName } from '#lib/setup/copy.js';
 	import { setPage } from '#lib/shell/shell.svelte.js';
 	import ScheduleFields from '#lib/items/ScheduleFields.svelte';
+	import { validCron } from '#lib/items/starts.js';
 	import Button from '#lib/ui/Button.svelte';
 
 	// New workflow (06): where it starts → its address (live) → received.
@@ -184,12 +185,12 @@
 
 	// The schedule as written (cron): what the person edits; the page shows it in words.
 	let cron = $state<string | null>(null);
-	const CRON_LIKE = /^\S+(\s+\S+){4,5}$/;
 
 	function openScheduleEdit() {
 		if (!start) return;
 		const [first] = start.value.split(' · ');
-		cronInput = cron ?? (CRON_LIKE.test(first.trim()) ? first.trim() : '0 9 * * *');
+		const candidate = first.trim().replace(/\s+/g, ' ');
+		cronInput = cron ?? (validCron(candidate) ? candidate : '0 9 * * *');
 		scheduleTimeZone = app.workspace?.timeZone || 'UTC';
 		scheduleError = null;
 		editingSchedule = true;
@@ -199,7 +200,7 @@
 	async function saveSchedule() {
 		if (!start || savingSchedule) return;
 		const trimmed = cronInput.trim().replace(/\s+/g, ' ');
-		if (!/^\S+(\s+\S+){4}$/.test(trimmed)) {
+		if (!validCron(trimmed)) {
 			scheduleError = 'Enter a 5-part cron schedule, e.g. 0 6 * * *.';
 			return;
 		}

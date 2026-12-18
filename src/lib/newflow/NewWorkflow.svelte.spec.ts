@@ -365,7 +365,8 @@ describe('NewWorkflow (M2)', () => {
 	});
 
 	it('lets non-technical users pick a friendly schedule preset on /new without typing raw cron (SYN-971)', async () => {
-		const listeningStart = makeStart();
+		// Real backend returns a 5-word human summary ("Every day at 09:00 UTC"), not raw cron.
+		const listeningStart = makeStart({ value: 'Every day at 09:00 UTC' });
 		vi.spyOn(core, 'issueStart').mockResolvedValue({ data: listeningStart, cursor: '1' });
 		const saveSpy = vi
 			.spyOn(core, 'updateStart')
@@ -375,6 +376,8 @@ describe('NewWorkflow (M2)', () => {
 		await screen.getByTestId('source-schedule').click();
 		await screen.getByTestId('edit-schedule').click();
 
+		// Human sentence must not be treated as a 5-part cron expression
+		await expect.element(screen.getByTestId('schedule-cron-input')).toHaveValue('0 9 * * *');
 		// Friendly preset buttons & live next runs preview are visible
 		await expect.element(screen.getByTestId('schedule-next')).toBeVisible();
 		await screen.getByRole('radio', { name: 'Every hour' }).click();
