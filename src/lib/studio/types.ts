@@ -15,6 +15,21 @@ export interface SourceSpanView {
 
 export type DiagnosticSeverity = 'error' | 'warning';
 
+export interface RelatedView {
+	span: SourceSpanView;
+	nodeId?: string;
+	role: string;
+}
+
+export type FixKind =
+	| 'rename-step'
+	| 'declare-variable'
+	| 'add-input'
+	| 'close-form'
+	| 'remove-delimiter'
+	| 'complete-map'
+	| (string & {});
+
 export interface DiagnosticView {
 	code: string;
 	severity: DiagnosticSeverity;
@@ -22,6 +37,50 @@ export interface DiagnosticView {
 	hint?: string;
 	span: SourceSpanView;
 	nodeId?: string;
+	related?: RelatedView[];
+	params?: Record<string, unknown>;
+	fix?: FixKind;
+}
+
+export type ConditionOp =
+	| 'eq'
+	| 'neq'
+	| 'gt'
+	| 'gte'
+	| 'lt'
+	| 'lte'
+	| 'contains'
+	| 'blank'
+	| 'truthy'
+	| 'falsy';
+
+export type ConditionSpec =
+	| {
+			kind: 'compare';
+			fieldPath: string[];
+			op: ConditionOp;
+			value?: unknown;
+	  }
+	| { kind: 'all'; rules: ConditionSpec[] }
+	| { kind: 'any'; rules: ConditionSpec[] }
+	| { kind: 'raw'; expr: string };
+
+export interface ReturnFieldSpec {
+	key: string;
+	expr: string;
+}
+
+export type ReturnPayloadSpec =
+	| { kind: 'fields'; fields: ReturnFieldSpec[] }
+	| { kind: 'raw'; expr: string };
+
+export interface ValidateLispExprResult {
+	success: boolean;
+	valid: boolean;
+	diagnostics: DiagnosticView[];
+	errors: string[];
+	warnings: string[];
+	error?: string;
 }
 
 export interface TerminalErrorInfo {
@@ -180,6 +239,7 @@ export type FlowNodeDetail =
 	| {
 			kind: 'finish';
 			returnExpr: string;
+			returnSpec?: ReturnPayloadSpec;
 	  }
 	| {
 			kind: 'binding';
@@ -267,6 +327,7 @@ export type FlowNodeDetail =
 			kind: 'if';
 			condExpr: string;
 			hasElse: boolean;
+			conditionSpec?: ConditionSpec;
 	  }
 	| {
 			kind: 'cond';
@@ -528,9 +589,11 @@ export type UiEdit =
 			op: 'updateControlExpr';
 			nodeId: string;
 			condExpr?: string;
+			conditionSpec?: ConditionSpec;
 			scrutineeExpr?: string;
 			caseMatchValues?: unknown[];
 			armTests?: string[];
+			armConditionSpecs?: ConditionSpec[];
 			errorVar?: string;
 			catchConds?: string[];
 			branchNames?: string[];
@@ -554,7 +617,7 @@ export type UiEdit =
 			pattern?: string | null;
 			exprSource?: string | null;
 	  }
-	| { op: 'updateReturnExpr'; exprSource: string }
+	| { op: 'updateReturnExpr'; exprSource?: string; returnSpec?: ReturnPayloadSpec }
 	| {
 			op: 'wrapInIf';
 			nodeId: string;

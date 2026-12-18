@@ -81,6 +81,8 @@
 	let ctxParamDraft = $state('');
 
 	let returnExprDraft = $state('');
+	let returnMode = $state<'fields' | 'expr'>('expr');
+	let returnFieldsDraft = $state<Array<{ key: string; expr: string }>>([]);
 
 	let varValueDrafts = $state<Record<string, string>>({});
 	let addingVariable = $state(false);
@@ -125,6 +127,16 @@
 		dataParamDraft = startDetail?.dataParam ?? 'data';
 		ctxParamDraft = startDetail?.ctxParam ?? '';
 		returnExprDraft = finishDetail?.returnExpr ?? '';
+		if (finishDetail?.returnSpec?.kind === 'fields') {
+			returnMode = 'fields';
+			returnFieldsDraft = finishDetail.returnSpec.fields.map((f) => ({
+				key: f.key,
+				expr: f.expr
+			}));
+		} else {
+			returnMode = 'expr';
+			returnFieldsDraft = [];
+		}
 		const nextVars: Record<string, string> = {};
 		for (const [vKey, vMeta] of Object.entries(config.variables ?? {})) {
 			nextVars[vKey] = formatValueLiteralForClojure(vMeta.value);
@@ -228,6 +240,19 @@
 				? 'That return value could not be used. Check what was typed.'
 				: 'That setting could not be changed.';
 		}
+	}
+
+	async function applyReturnFields() {
+		if (readonly || !isFinish) return;
+		const cleaned = returnFieldsDraft
+			.map((f) => ({ key: f.key.trim(), expr: f.expr.trim() || 'nil' }))
+			.filter((f) => f.key.length > 0);
+		errorMsg = null;
+		const ok = await onApplyEdit({
+			op: 'updateReturnExpr',
+			returnSpec: { kind: 'fields', fields: cleaned }
+		});
+		if (!ok) errorMsg = 'That return map could not be saved. Check the field expressions.';
 	}
 
 	async function commitVariable(vKey: string) {
@@ -513,17 +538,93 @@
 {#if isFinish && finishDetail}
 	<div data-testid="inspector-finish-form">
 		<PanelSection title="What it returns">
-			<div>
-				<label for="finish-return-expr" class={LABEL_CLASS}>What the workflow returns</label>
-				<textarea
-					id="finish-return-expr"
-					rows={4}
-					disabled={readonly}
-					bind:value={returnExprDraft}
-					oninput={typed}
-					onblur={settle}
-					class={CODE_AREA_CLASS}></textarea>
+			<div class="flex items-center justify-between gap-2">
+				<span class={LABEL_CLASS}>What the workflow returns</span>
+				{#if !readonly}
+					<button
+						type="button"
+						class="text-meta text-link hover:text-link-hover"
+						data-testid="finish-toggle-mode"
+						onclick={() => {
+							if (returnMode === 'fields') {
+								returnMode = 'expr';
+							} else {
+								if (returnFieldsDraft.length === 0) {
+									returnFieldsDraft = [{ key: 'result', expr: returnExprDraft || 'nil' }];
+								}
+								returnMode = 'fields';
+							}
+						}}
+					>
+						{returnMode === 'fields' ? 'Edit as expression' : 'Edit as fields'}
+					</button>
+				{/if}
 			</div>
+			{#if returnMode === 'fields'}
+				<div class="space-y-1.5" data-testid="finish-return-fields">
+					{#each returnFieldsDraft as row, idx (idx)}
+						<div class="flex items-center gap-1.5" data-testid="finish-return-field-row">
+							<input
+								type="text"
+								aria-label="Return field name"
+								placeholder="field"
+								disabled={readonly}
+								bind:value={row.key}
+								onblur={() => void applyReturnFields()}
+								data-testid="finish-return-key"
+								class="{FIELD_CLASS} w-28"
+							/>
+							<input
+								type="text"
+								aria-label="Return field value"
+								placeholder="value or expression"
+								disabled={readonly}
+								bind:value={row.expr}
+								onblur={() => void applyReturnFields()}
+								data-testid="finish-return-val"
+								class="{CODE_FIELD_CLASS} flex-1"
+							/>
+							{#if !readonly}
+								<button
+									type="button"
+									aria-label="Remove return field"
+									class="text-muted hover:text-failed-text"
+									onclick={() => {
+										returnFieldsDraft = returnFieldsDraft.filter((_, i) => i !== idx);
+										void applyReturnFields();
+									}}
+								>
+									×
+								</button>
+							{/if}
+						</div>
+					{/each}
+					{#if !readonly}
+						<button
+							type="button"
+							class={ADD_CLASS}
+							data-testid="finish-return-add"
+							onclick={() => {
+								returnFieldsDraft = [...returnFieldsDraft, { key: '', expr: '' }];
+							}}
+						>
+							+ Add return field
+						</button>
+					{/if}
+				</div>
+			{:else}
+				<div>
+					<textarea
+						id="finish-return-expr"
+						aria-label="What the workflow returns"
+						rows={4}
+						disabled={readonly}
+						bind:value={returnExprDraft}
+						oninput={typed}
+						onblur={settle}
+						class={CODE_AREA_CLASS}></textarea>
+				</div>
+			{/if}
 			{#if errorMsg}
 				<p
 					role="alert"

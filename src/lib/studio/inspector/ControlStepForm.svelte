@@ -6,6 +6,8 @@
 	import Button from '#lib/ui/Button.svelte';
 	import { stepIdProblem } from '#lib/domain/step-id.js';
 	import type {
+		ConditionOp,
+		ConditionSpec,
 		ErrorCategory,
 		ErrorSeverity,
 		FlowGraphView,
@@ -118,6 +120,96 @@
 
 	// If / Cond / Case / Parallel / Split / Loop / Try
 	let condExprDraft = $state('');
+	let ifCondMode = $state<'builder' | 'expr'>('expr');
+	let ifCombinator = $state<'all' | 'any'>('all');
+	type VisualRule = { fieldPath: string; op: ConditionOp; value: string };
+	let ifRulesDraft = $state<VisualRule[]>([]);
+
+	const CONDITION_OPS: Array<{ op: ConditionOp; label: string; unary?: boolean }> = [
+		{ op: 'eq', label: 'equals' },
+		{ op: 'neq', label: 'does not equal' },
+		{ op: 'gt', label: 'is greater than' },
+		{ op: 'gte', label: 'is at least' },
+		{ op: 'lt', label: 'is less than' },
+		{ op: 'lte', label: 'is at most' },
+		{ op: 'contains', label: 'contains' },
+		{ op: 'blank', label: 'is empty', unary: true },
+		{ op: 'truthy', label: 'is true / set', unary: true },
+		{ op: 'falsy', label: 'is false / not set', unary: true }
+	];
+
+	function parseConditionValue(raw: string): unknown {
+		const trimmed = raw.trim();
+		if (trimmed === 'true') return true;
+		if (trimmed === 'false') return false;
+		if (trimmed === 'null' || trimmed === 'nil') return null;
+		if (trimmed !== '' && !Number.isNaN(Number(trimmed))) return Number(trimmed);
+		return raw;
+	}
+
+	function formatConditionValue(val: unknown): string {
+		if (val === null || val === undefined) return '';
+		return String(val);
+	}
+
+	function extractVisualRules(
+		spec?: ConditionSpec
+	): { mode: 'builder' | 'expr'; combinator: 'all' | 'any'; rules: VisualRule[] } {
+		if (!spec || spec.kind === 'raw') {
+			return { mode: 'expr', combinator: 'all', rules: [] };
+		}
+		if (spec.kind === 'compare') {
+			return {
+				mode: 'builder',
+				combinator: 'all',
+				rules: [
+					{
+						fieldPath: spec.fieldPath.join('.'),
+						op: spec.op,
+						value: formatConditionValue(spec.value)
+					}
+				]
+			};
+		}
+		const rules: VisualRule[] = [];
+		for (const r of spec.rules) {
+			if (r.kind !== 'compare') return { mode: 'expr', combinator: 'all', rules: [] };
+			rules.push({
+				fieldPath: r.fieldPath.join('.'),
+				op: r.op,
+				value: formatConditionValue(r.value)
+			});
+		}
+		return { mode: 'builder', combinator: spec.kind, rules };
+	}
+
+	function buildConditionSpec(): ConditionSpec {
+		const parsed: ConditionSpec[] = ifRulesDraft.map((r) => {
+			const isUnary = CONDITION_OPS.find((o) => o.op === r.op)?.unary ?? false;
+			const path = r.fieldPath
+				.split('.')
+				.map((s) => s.trim())
+				.filter(Boolean);
+			return {
+				kind: 'compare',
+				fieldPath: path.length > 0 ? path : ['data'],
+				op: r.op,
+				...(isUnary ? {} : { value: parseConditionValue(r.value) })
+			};
+		});
+		if (parsed.length === 0) return { kind: 'raw', expr: 'true' };
+		if (parsed.length === 1) return parsed[0];
+		return { kind: ifCombinator, rules: parsed };
+	}
+
+	async function applyVisualIfCondition() {
+		if (readonly || detail.kind !== 'if') return;
+		await onApplyEdit({
+			op: 'updateControlExpr',
+			nodeId: node.id,
+			conditionSpec: buildConditionSpec()
+		});
+	}
 	let scrutineeExprDraft = $state('');
 	let armStringsDraft = $state<string[]>([]);
 	let itemVarDraft = $state('');
@@ -246,9 +338,14 @@
 				deadlineMsDraft = detail.deadlineMs ?? '';
 				breakpointDraft = detail.breakpoint;
 				break;
-			case 'if':
+			case 'if': {
 				condExprDraft = detail.condExpr;
+				const parsed = extractVisualRules(detail.conditionSpec);
+				ifCondMode = parsed.mode;
+				ifCombinator = parsed.combinator;
+				ifRulesDraft = parsed.rules;
 				break;
+			}
 			case 'cond':
 				armStringsDraft = (detail.arms ?? []).map((a) => a.testExpr);
 				break;
@@ -1126,18 +1223,132 @@
 		</PanelSection>
 	{:else if detail.kind === 'if'}
 		<PanelSection title="What it does">
-			<div>
-				<label for="if-cond" class={LABEL_CLASS}>Goes Yes when</label>
-				<textarea
-					id="if-cond"
-					rows={2}
-					disabled={readonly}
-					bind:value={condExprDraft}
-					oninput={typed}
-					onblur={settle}
-					class={CODE_AREA_CLASS}></textarea>
-				<p class={HINT_CLASS}>Otherwise it goes No.</p>
+			<div class="flex items-center justify-between gap-2">
+				<span class={LABEL_CLASS}>Goes Yes when</span>
+				{#if !readonly}
+					<button
+						type="button"
+						class="text-meta text-link hover:text-link-hover"
+						data-testid="if-toggle-mode"
+						onclick={() => {
+							if (ifCondMode === 'builder') {
+								ifCondMode = 'expr';
+							} else {
+								if (ifRulesDraft.length === 0) {
+									ifRulesDraft = [{ fieldPath: 'data.status', op: 'eq', value: 'approved' }];
+								}
+								ifCondMode = 'builder';
+							}
+						}}
+					>
+						{ifCondMode === 'builder' ? 'Edit as expression' : 'Use rule builder'}
+					</button>
+				{/if}
 			</div>
+			{#if ifCondMode === 'builder'}
+				<div class="space-y-2" data-testid="if-condition-builder">
+					{#if ifRulesDraft.length > 1}
+						<div class="flex items-center gap-2 text-meta text-secondary">
+							<span>Match</span>
+							<select
+								aria-label="Rule combinator"
+								disabled={readonly}
+								bind:value={ifCombinator}
+								onchange={() => void applyVisualIfCondition()}
+								class="h-7 rounded-control border border-line bg-white px-2 text-meta"
+							>
+								<option value="all">all rules (AND)</option>
+								<option value="any">any rule (OR)</option>
+							</select>
+						</div>
+					{/if}
+					{#each ifRulesDraft as rule, idx (idx)}
+						{@const isUnary = CONDITION_OPS.find((o) => o.op === rule.op)?.unary ?? false}
+						<div
+							class="space-y-1.5 rounded-control border border-hairline bg-tint p-2"
+							data-testid="if-rule-row"
+						>
+							<div class="flex items-center gap-1.5">
+								<input
+									type="text"
+									aria-label="Field path"
+									placeholder="e.g. data.amount"
+									disabled={readonly}
+									bind:value={rule.fieldPath}
+									onblur={() => void applyVisualIfCondition()}
+									data-testid="if-rule-field"
+									class="{FIELD_CLASS} flex-1"
+								/>
+								{#if !readonly && ifRulesDraft.length > 1}
+									<button
+										type="button"
+										aria-label="Remove rule"
+										class="text-muted hover:text-failed-text"
+										onclick={() => {
+											ifRulesDraft = ifRulesDraft.filter((_, i) => i !== idx);
+											void applyVisualIfCondition();
+										}}
+									>
+										×
+									</button>
+								{/if}
+							</div>
+							<div class="flex gap-1.5">
+								<select
+									aria-label="Comparison operator"
+									disabled={readonly}
+									bind:value={rule.op}
+									onchange={() => void applyVisualIfCondition()}
+									data-testid="if-rule-op"
+									class="h-8 rounded-control border border-line bg-white px-2 text-support"
+								>
+									{#each CONDITION_OPS as opt (opt.op)}
+										<option value={opt.op}>{opt.label}</option>
+									{/each}
+								</select>
+								{#if !isUnary}
+									<input
+										type="text"
+										aria-label="Comparison value"
+										placeholder="Value"
+										disabled={readonly}
+										bind:value={rule.value}
+										onblur={() => void applyVisualIfCondition()}
+										data-testid="if-rule-value"
+										class="{FIELD_CLASS} flex-1"
+									/>
+								{/if}
+							</div>
+						</div>
+					{/each}
+					{#if !readonly}
+						<button
+							type="button"
+							class={ADD_CLASS}
+							data-testid="if-rule-add"
+							onclick={() => {
+								ifRulesDraft = [...ifRulesDraft, { fieldPath: 'data.', op: 'eq', value: '' }];
+							}}
+						>
+							+ Add rule
+						</button>
+					{/if}
+					<p class={HINT_CLASS}>Otherwise it goes No.</p>
+				</div>
+			{:else}
+				<div>
+					<textarea
+						id="if-cond"
+						aria-label="Goes Yes when"
+						rows={2}
+						disabled={readonly}
+						bind:value={condExprDraft}
+						oninput={typed}
+						onblur={settle}
+						class={CODE_AREA_CLASS}></textarea>
+					<p class={HINT_CLASS}>Otherwise it goes No.</p>
+				</div>
+			{/if}
 		</PanelSection>
 	{:else if detail.kind === 'cond'}
 		<PanelSection title="What it does">
