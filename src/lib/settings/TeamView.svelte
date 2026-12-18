@@ -22,7 +22,13 @@
 	setPage({ plain: [{ label: 'Settings', href: '/settings' }, { label: 'Your team' }] });
 	const admin = $derived(canManageWorkspace());
 	const isLocalAuth = $derived(
-		sessionConfig()?.authMode === 'local' || session.me?.user_id === 'local'
+		people?.authMode === 'local' ||
+			session.me?.auth_provider === 'local' ||
+			sessionConfig()?.authMode === 'local' ||
+			session.me?.user_id === 'local'
+	);
+	const invitationsSupported = $derived(
+		people?.invitationsSupported ?? session.me?.invitations_supported ?? !isLocalAuth
 	);
 	// Only an owner may make, change or remove an owner (the server's rule): an admin is not
 	// offered it. With roles not enforced, everything is offered.
@@ -305,6 +311,17 @@
 	{#if admin}
 		<section class="mt-8" aria-label="Invite" data-testid="invite">
 			<SectionHead title="INVITE" />
+			{#if !invitationsSupported}
+				<p
+					class="mt-2 rounded-container border border-waiting-border bg-waiting-surface px-4 py-3 text-body text-waiting-text"
+					role="status"
+					data-testid="invite-unavailable-local"
+				>
+					Email invitations aren't available in local single-user sign-in mode. Configure an
+					identity provider (<code>AUTH_PROVIDER=oidc</code>) to invite teammates and enforce
+					multi-user roles.
+				</p>
+			{:else}
 			<form
 				class="mt-2 flex flex-col gap-3 rounded-container border border-hairline p-4"
 				onsubmit={invite}
@@ -394,6 +411,7 @@
 					leave this page, the link isn't shown again — use New link to issue a replacement.
 				</p>
 			</form>
+			{/if}
 		</section>
 	{/if}
 
@@ -508,7 +526,7 @@
 							<span class="hidden w-32 text-muted sm:block">joined {ago(m.joinedAt)}</span>
 							<!-- One width for the action, so every row's role lines up. -->
 							<span class="flex w-18 shrink-0 justify-end">
-								{#if m.you}<Button variant="text" onclick={leave} testid="leave-workspace">
+								{#if m.you && !isLocalAuth}<Button variant="text" onclick={leave} testid="leave-workspace">
 										Leave
 									</Button>{:else if mayChange(m)}<Button
 										variant="text"

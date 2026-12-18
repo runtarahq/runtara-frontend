@@ -89,6 +89,8 @@ export interface Me {
 	role: string | null;
 	scope: string;
 	permissions: Partial<Record<Permission, 'allow' | 'own'>>;
+	auth_provider?: string | null;
+	invitations_supported?: boolean;
 }
 
 export interface MyTenants {
@@ -352,6 +354,8 @@ export interface AcceptedInvitation {
 export interface People {
 	members: Member[];
 	invitations: Invitation[];
+	authMode?: string;
+	invitationsSupported?: boolean;
 }
 
 export interface InviteRequest {

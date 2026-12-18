@@ -61,16 +61,24 @@
 	let adding = $state<Record<string, string>>({});
 	// The workspace's open invitations: each is sent at once, as Your team sends them.
 	let invitations = $state<Invitation[]>([]);
+	let peopleInvitationsSupported = $state<boolean | null>(null);
+	const invitationsSupported = $derived(
+		peopleInvitationsSupported ?? session.me?.invitations_supported ?? true
+	);
 	let invitationsLoaded = false;
 	$effect(() => {
 		if (page !== 6 || invitationsLoaded) return;
 		invitationsLoaded = true;
 		void management.people().then(
-			(p) =>
-				(invitations = [
+			(p) => {
+				if (typeof p.invitationsSupported === 'boolean') {
+					peopleInvitationsSupported = p.invitationsSupported;
+				}
+				invitations = [
 					...invitations.filter((i) => i.link),
 					...p.invitations.filter((o) => !invitations.some((i) => i.id === o.id))
-				]),
+				];
+			},
 			() => {}
 		);
 	});
@@ -856,6 +864,36 @@
 			<h1 bind:this={headingEl} tabindex="-1" class="flex min-h-two-lines items-end setup-heading">
 				Invite your team.
 			</h1>
+			{#if !invitationsSupported}
+				<p
+					class="mt-6 rounded-container border border-waiting-border bg-waiting-surface px-4 py-3 text-body text-waiting-text"
+					role="status"
+					data-testid="setup-invite-unavailable-local"
+				>
+					This workspace is running in local single-user sign-in mode, so email invitations aren't
+					available here. Configure an identity provider (<code>AUTH_PROVIDER=oidc</code>) whenever
+					you're ready to invite teammates.
+				</p>
+				<div class="sticky bottom-0 -mx-6 mt-8 flex items-center gap-2 bg-white px-6 py-4">
+					<Button
+						size="lg"
+						variant="primary"
+						disabled={busy}
+						onclick={() => go(7)}
+						testid="setup-primary"
+					>
+						Next
+					</Button>
+					<Button
+						size="lg"
+						variant="text"
+						onclick={() => go(structure === 'clean' ? 4 : 5)}
+						testid="setup-back"
+					>
+						Back
+					</Button>
+				</div>
+			{:else}
 			<p class="mt-3 text-intro text-secondary">
 				Each one gets a link that works for 7 days, for the email it was sent to.
 			</p>
@@ -1025,6 +1063,7 @@
 					Back
 				</Button>
 			</div>
+			{/if}
 		{:else}
 			<h1 bind:this={headingEl} tabindex="-1" class="flex min-h-two-lines items-end setup-heading">
 				Connect your AI tools.
