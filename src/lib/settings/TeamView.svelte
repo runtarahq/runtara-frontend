@@ -21,6 +21,7 @@
 	// admin) changing roles and removing people. The server holds the rules.
 	setPage({ plain: [{ label: 'Settings', href: '/settings' }, { label: 'Your team' }] });
 	const admin = $derived(canManageWorkspace());
+	let people = $state<People | null>(null);
 	const isLocalAuth = $derived(
 		people?.authMode === 'local' ||
 			session.me?.auth_provider === 'local' ||
@@ -36,7 +37,6 @@
 	const roles = $derived(owner ? INVITE_ROLES : INVITE_ROLES.filter((r) => r.id !== 'owner'));
 	const mayChange = (m: Member) => admin && !m.you && (owner || m.role !== 'owner');
 
-	let people = $state<People | null>(null);
 	let loadError = $state(false);
 	function load() {
 		loadError = false;

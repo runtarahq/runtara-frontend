@@ -581,7 +581,7 @@
 				{/each}
 			</div>{/if}
 		{#if !back && !setup.finished && !setup.skipped}
-			<Button size="sm" variant="text" onclick={() => void skipSetup()} disabled={busy} testid="setup-skip">
+			<Button size="md" variant="text" onclick={() => void skipSetup()} disabled={busy} testid="setup-skip">
 				Skip for now
 			</Button>
 		{:else}
