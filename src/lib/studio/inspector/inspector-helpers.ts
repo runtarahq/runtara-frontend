@@ -39,6 +39,41 @@ export function toPatchBoolean(
 	return draft;
 }
 
+const SIMPLE_LISP_SYMBOL = /^[a-zA-Z_*+!?<>-][a-zA-Z0-9_*+!?'<>.-]*$/;
+const NUMBER_LITERAL = /^-?\d+(\.\d+)?$/;
+
+/**
+ * Quote plain text/URL values typed into a `string` app-step input so non-developers can enter
+ * `https://example.com/orders` or `Order received` without Clojure `[L013]` syntax errors, while
+ * keeping Clojure expressions (`(:url data)`, `(str ...)`, `"..."`, `my-var`) untouched.
+ */
+export function normalizeStringInputExpr(raw: string): string {
+	const trimmed = raw.trim();
+	if (!trimmed) return '';
+	const first = trimmed[0];
+	if (
+		first === '"' ||
+		first === '(' ||
+		first === '[' ||
+		first === '{' ||
+		first === ':' ||
+		first === '#' ||
+		first === "'"
+	) {
+		return trimmed;
+	}
+	if (
+		trimmed === 'true' ||
+		trimmed === 'false' ||
+		trimmed === 'nil' ||
+		NUMBER_LITERAL.test(trimmed) ||
+		SIMPLE_LISP_SYMBOL.test(trimmed)
+	) {
+		return trimmed;
+	}
+	return JSON.stringify(trimmed);
+}
+
 export function parseHelperParams(raw: string): string[] {
 	const trimmed = raw.trim();
 	const inner = trimmed.startsWith('[') && trimmed.endsWith(']') ? trimmed.slice(1, -1) : trimmed;

@@ -22,6 +22,7 @@
 	import {
 		type KvEntry,
 		buildExpressionSuggestions,
+		normalizeStringInputExpr,
 		toPatchNumber,
 		toPatchString
 	} from './inspector-helpers';
@@ -110,7 +111,10 @@
 			appName: chosenApp?.name
 		})
 	);
-	const schemaFieldNames = $derived(new Set((currentCapability?.inputs ?? []).map((f) => f.name)));
+	const schemaFieldTypes = $derived(
+		new Map((currentCapability?.inputs ?? []).map((f) => [f.name, f.type]))
+	);
+	const schemaFieldNames = $derived(new Set(schemaFieldTypes.keys()));
 	/** The apps to choose from, the step's own first when the loaded pages do not have it. */
 	const appChoices = $derived.by(() => {
 		if (!agentIdDraft || apps.some((a) => a.id === agentIdDraft)) return apps;
@@ -319,7 +323,10 @@
 		if (!detail) return null;
 		const mergedInputs: Record<string, string> = {};
 		for (const [k, v] of Object.entries(schemaInputsDraft)) {
-			if (v.trim() !== '') mergedInputs[k] = v;
+			if (v.trim() !== '') {
+				mergedInputs[k] =
+					schemaFieldTypes.get(k) === 'string' ? normalizeStringInputExpr(v) : v;
+			}
 		}
 		for (const entry of extraInputsDraft) {
 			const k = entry.key.trim();
