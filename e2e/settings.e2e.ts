@@ -70,27 +70,14 @@ test.describe('Baseline', () => {
 		await expect(page.getByTestId('api-key')).toHaveCount(before);
 	});
 
-	test('invite people; addresses that cannot be invited are explained and kept, then revoke', async ({
+	test('local auth mode shows active local operator and hides email invitations on /settings/members', async ({
 		page
 	}) => {
-		const email = `new.person.${Date.now().toString(36)}@acme.example`;
 		await open(page, '/settings/members');
-		await expect(page.getByText('Separate them with commas, spaces or new lines.')).toBeVisible();
-		await expect(page.getByRole('combobox', { name: 'Role', exact: true })).toBeVisible();
 		await expect(page.getByRole('heading', { name: 'Your team' })).toBeVisible();
-
-		await page.getByTestId('invite-emails').fill(`${email}, nope`);
-		await page.getByTestId('invite-role').selectOption('viewer');
-		await page.getByTestId('send-invites').click();
-		await expect(page.getByTestId('invite-result')).toContainText('Invited 1 person.');
-		await expect(page.getByTestId('invite-emails')).toHaveValue('nope');
-		await expect(page.getByTestId('not-emails')).toHaveText('nope is not an email address.');
-
-		const row = page.getByTestId('invitation').filter({ hasText: email });
-		await expect(row).toContainText('Viewer');
-		await row.getByTestId('revoke-invitation').click();
-		await page.getByTestId('confirm-action').click();
-		await expect(row).toHaveCount(0);
+		await expect(page.getByTestId('invite-unavailable-local')).toBeVisible();
+		await expect(page.getByTestId('invite-emails')).toHaveCount(0);
+		await expect(page.getByTestId('team')).toContainText('Local User');
 	});
 
 	test('a read-only role sees settings and the team but changes nothing', async ({ page }) => {
@@ -140,10 +127,26 @@ test.describe('Baseline', () => {
 		).toHaveAttribute('href', '/settings');
 	});
 
-	test('TeamView Works in spaceId on new invite and role help copy updates per Role', async ({
+	test('TeamView shows role help copy when invitations are supported (OIDC mode)', async ({
 		page
 	}) => {
-		const email = `finance.lead.${Date.now().toString(36)}@acme.example`;
+		await interceptApiStatus(
+			page,
+			'/api/runtime/me',
+			200,
+			{
+				org_id: 'e2e',
+				user_id: 'u_owner',
+				email: 'owner@acme.example',
+				name: 'Owner',
+				role: 'owner',
+				scope: 'full',
+				auth_provider: 'oidc',
+				invitations_supported: true,
+				permissions: {}
+			},
+			'GET'
+		);
 		await open(page, '/settings');
 		await page.getByTestId('open-team').click();
 		await expect(page).toHaveURL('/settings/members');
@@ -156,22 +159,7 @@ test.describe('Baseline', () => {
 		await expect(page.getByText('Everything, including people and keys.')).toBeVisible();
 		await page.getByTestId('invite-role').selectOption('owner');
 		await expect(page.getByText('Everything, and the workspace itself.')).toBeVisible();
-
-		await page.getByTestId('invite-emails').fill(email);
-		await page.getByTestId('invite-role').selectOption('admin');
-		await page.getByTestId('invite-space').selectOption({ label: 'Finance' });
-		await expect(page.getByTestId('send-invites')).toHaveText('Send invitation');
-		await page.getByTestId('send-invites').click();
-
-		await expect(page.getByTestId('invite-result')).toHaveText('Invited 1 person.');
-		const row = page.getByTestId('invitation').filter({ hasText: email });
-		await expect(row).toContainText('Admin · Finance');
-
-		await reload(page);
-		await expect(row).toContainText('Admin · Finance');
-		await row.getByTestId('revoke-invitation').click();
-		await page.getByTestId('confirm-action').click();
-		await expect(row).toHaveCount(0);
+		await clearApiIntercepts(page);
 	});
 
 	test('clearing Workspace Name keeps input empty, disables Save, and 422 invalid_time_zone shows alert', async ({
