@@ -26,6 +26,7 @@
 	} from '#lib/domain/run-permissions.js';
 	import { can } from '#lib/app/session.svelte.js';
 	import { aiStepView, formatAiTokens } from '#lib/domain/ai-step.js';
+	import { logStepView } from '#lib/studio/run-words.js';
 	import BlobPreviewList from '#lib/blobs/BlobPreviewList.svelte';
 	import { collectBlobRefs, formatBytes, isBlobRef } from '#lib/domain/blob-ref.js';
 	import { humanise } from '#lib/domain/decisions.js';
@@ -936,18 +937,43 @@
 								{/if}
 							</div>
 						{/if}
-						<h3 class="mt-5 text-micro font-semibold tracking-eyebrow text-muted">INPUT</h3>
-						<!-- Scrollable content must be reachable by keyboard (WCAG scrollable-region-focusable). -->
-						<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-						<pre
-							tabindex="0"
-							role="region"
-							aria-label="Input"
-							class="mt-2 max-h-55 overflow-auto rounded-control bg-tint p-3 mono">{stepInputs(
-								selected
-							) === null || stepInputs(selected) === undefined
-								? '—'
-								: json(stepInputs(selected))}</pre>
+						{#if selected.stepType === 'Log' && logStepView(selected)}
+							{@const logEntry = logStepView(selected)!}
+							<div
+								class="mt-5 rounded-control border border-hairline bg-tint p-3.5 text-support"
+								data-testid="step-log-output"
+							>
+								<div class="flex items-center gap-2">
+									<h3 class="text-micro font-semibold tracking-eyebrow text-muted">LOG</h3>
+									<span class="rounded bg-white px-1.5 py-0.5 text-micro font-semibold uppercase text-secondary border border-hairline">
+										{logEntry.level}
+									</span>
+								</div>
+								<p class="mt-2 break-words whitespace-pre-wrap text-ink">{logEntry.message}</p>
+								{#if logEntry.context !== undefined}
+									<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+									<pre
+										tabindex="0"
+										role="region"
+										aria-label="Log context"
+										class="mt-2 max-h-40 overflow-auto rounded-control bg-white p-2.5 mono text-meta">{json(logEntry.context)}</pre>
+								{/if}
+							</div>
+						{:else}
+						{#if !(selected.stepType === 'Error' && (stepInputs(selected) === null || stepInputs(selected) === undefined))}
+							<h3 class="mt-5 text-micro font-semibold tracking-eyebrow text-muted">INPUT</h3>
+							<!-- Scrollable content must be reachable by keyboard (WCAG scrollable-region-focusable). -->
+							<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+							<pre
+								tabindex="0"
+								role="region"
+								aria-label="Input"
+								class="mt-2 max-h-55 overflow-auto rounded-control bg-tint p-3 mono">{stepInputs(
+									selected
+								) === null || stepInputs(selected) === undefined
+									? '—'
+									: json(stepInputs(selected))}</pre>
+						{/if}
 						{#if shownStatus(selected) === 'failed'}
 							{@render stepErrorBlock(selected)}
 						{:else}
@@ -963,6 +989,7 @@
 								) === null || stepOutputs(selected) === undefined
 									? '—'
 									: json(stepOutputs(selected))}</pre>
+						{/if}
 						{/if}
 					{/if}
 					{#if selected.connection}
