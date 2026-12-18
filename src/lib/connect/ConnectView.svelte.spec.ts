@@ -239,7 +239,9 @@ describe('ConnectView (M2)', () => {
 		await search.fill('zzz-none');
 		await expect
 			.element(
-				screen.getByText('No app like that. Try "Another API" for any HTTP API that takes a key.')
+				screen.getByText(
+					'No app like that. Try "HTTP API Key" or "HTTP Bearer Token" for any HTTP API that takes a key.'
+				)
 			)
 			.toBeVisible();
 
@@ -539,6 +541,54 @@ describe('ConnectView (M2)', () => {
 		});
 		// Inactive private_key field must NOT be sent when auth_method is password.
 		expect(offerSpy.mock.calls[0]?.[0].connectionParameters).not.toHaveProperty('private_key');
+		await screen.unmount();
+	});
+
+	it('filters catalog by category pills and badges OAuth apps before clicking (SYN-982)', async () => {
+		mockPageUrl.current = new URL('http://localhost/connect');
+		const oauthApp: ConnectionType = {
+			integrationId: 'google_drive',
+			displayName: 'Google Drive',
+			category: 'Storage',
+			description: 'Cloud files',
+			formDefinition: { fields: {} },
+			oauthConfig: {
+				authorizationUrl: 'https://accounts.google.com/o/oauth2/v2/auth',
+				tokenUrl: 'https://oauth2.googleapis.com/token',
+				scopes: ['drive.readonly']
+			}
+		};
+		vi.spyOn(core, 'connectionTypes').mockResolvedValue({
+			connectionTypes: [STRIPE, oauthApp],
+			count: 2,
+			success: true
+		});
+		vi.spyOn(core, 'connections').mockResolvedValue({
+			data: {
+				content: [],
+				number: 0,
+				size: 200,
+				totalElements: 0,
+				totalPages: 0,
+				first: true,
+				last: true,
+				numberOfElements: 0
+			},
+			cursor: '1'
+		});
+
+		const screen = await render(ConnectView);
+		await expect.element(screen.getByTestId('app-categories')).toBeVisible();
+		await expect
+			.element(screen.getByTestId('app-oauth-badge'))
+			.toHaveTextContent('Sign-in · coming soon');
+
+		await screen.getByRole('button', { name: 'Storage' }).click();
+		expect(screen.container.querySelectorAll('[data-testid="app"]')).toHaveLength(1);
+		await expect.element(screen.getByText('Google Drive')).toBeVisible();
+
+		await screen.getByRole('button', { name: 'All' }).click();
+		expect(screen.container.querySelectorAll('[data-testid="app"]')).toHaveLength(2);
 		await screen.unmount();
 	});
 });

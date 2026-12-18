@@ -61,12 +61,22 @@
 	}
 
 	let search = $state('');
+	let category = $state<string | null>(null);
+	const categories = $derived.by(() => {
+		const seen = new Set<string>();
+		for (const t of types ?? []) {
+			const c = t.category?.trim();
+			if (c) seen.add(c);
+		}
+		return [...seen].sort((a, b) => a.localeCompare(b));
+	});
 	const shown = $derived(
-		(types ?? []).filter((t) =>
-			`${t.displayName} ${t.category ?? ''} ${t.description ?? ''}`
+		(types ?? []).filter((t) => {
+			if (category && (t.category?.trim() ?? '') !== category) return false;
+			return `${t.displayName} ${t.category ?? ''} ${t.description ?? ''}`
 				.toLowerCase()
-				.includes(search.trim().toLowerCase())
-		)
+				.includes(search.trim().toLowerCase());
+		})
 	);
 	const have = $derived(
 		type
@@ -290,7 +300,7 @@
 	{:else if types && !type}
 		<section class="mt-8" aria-label="Apps" data-testid="app-picker">
 			<div class="flex flex-wrap items-center justify-between gap-3">
-				<SectionHead title="APPS · {types.length}" />
+				<SectionHead title="APPS · {category || search.trim() ? shown.length : types.length}" />
 				<input
 					class="h-8 w-full rounded-control border border-hairline px-3 text-support focus:border-border-focus sm:w-60"
 					placeholder="Find an app"
@@ -299,6 +309,39 @@
 					data-testid="app-search"
 				/>
 			</div>
+			{#if categories.length > 1}
+				<div
+					class="mt-3 flex flex-wrap gap-1.5"
+					role="group"
+					aria-label="Filter by category"
+					data-testid="app-categories"
+				>
+					<button
+						type="button"
+						aria-pressed={category === null}
+						class="h-7 rounded-full border px-2.5 text-meta transition-colors {category === null
+							? 'border-ink bg-ink font-medium text-white'
+							: 'border-hairline bg-white text-secondary hover:border-border-strong hover:text-ink'}"
+						onclick={() => (category = null)}
+						data-testid="app-category"
+					>
+						All
+					</button>
+					{#each categories as cat (cat)}
+						<button
+							type="button"
+							aria-pressed={category === cat}
+							class="h-7 rounded-full border px-2.5 text-meta transition-colors {category === cat
+								? 'border-ink bg-ink font-medium text-white'
+								: 'border-hairline bg-white text-secondary hover:border-border-strong hover:text-ink'}"
+							onclick={() => (category = category === cat ? null : cat)}
+							data-testid="app-category"
+						>
+							{cat}
+						</button>
+					{/each}
+				</div>
+			{/if}
 			<div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
 				{#each shown as t (t.integrationId)}
 					{@const count = existing.filter((c) => c.app === t.displayName).length}
@@ -310,6 +353,12 @@
 					>
 						<span class="font-semibold">{t.displayName}</span>
 						<span class="mt-1 text-support text-muted">{t.description ?? ''}</span>
+						{#if t.oauthConfig}<span
+								class="mt-2 inline-flex rounded-full border border-hairline bg-tint px-2 py-0.5 text-2xs font-medium text-muted"
+								data-testid="app-oauth-badge"
+							>
+								Sign-in · coming soon
+							</span>{/if}
 						{#if count}<span class="mt-2 text-support text-secondary">
 								{count} already connected
 							</span>{/if}
@@ -317,7 +366,8 @@
 				{/each}
 			</div>
 			{#if !shown.length}<p class="mt-3 text-support text-muted">
-					No app like that. Try "Another API" for any HTTP API that takes a key.
+					No app like that. Try "HTTP API Key" or "HTTP Bearer Token" for any HTTP API that takes a
+					key.
 				</p>{/if}
 		</section>
 	{:else if type}
