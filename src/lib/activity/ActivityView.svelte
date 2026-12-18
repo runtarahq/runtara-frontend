@@ -513,7 +513,10 @@
 									</div>
 								</td>
 								<td class="hidden max-w-50 truncate pr-4 text-secondary sm:table-cell">
-									{r.spacePath || (r.spaceId === tree.top.id ? 'Not in a space' : space.name)}
+									{r.spacePath ||
+										(r.spaceId === tree.top.id && tree.spaces.length > 1
+											? 'Not in a space'
+											: space.name)}
 								</td>
 								<td class="hidden max-w-55 truncate pr-4 text-secondary sm:table-cell">
 									{starterColumn(r)}
