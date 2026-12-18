@@ -14,6 +14,7 @@
 		nothingWaiting,
 		setWhose,
 		whoseFrom,
+		whoseHeading,
 		whoseOptions,
 		whoseQuery,
 		whoseTopic,
@@ -26,7 +27,10 @@
 	}
 
 	const who = $derived<Whose>(whoseFrom(page.url.searchParams));
-	setPage({ plain: [{ label: 'Waiting on me' }] });
+	const heading = $derived(whoseHeading(who));
+	$effect(() => {
+		setPage({ plain: [{ label: heading }] });
+	});
 
 	const live = useLive<QuestionsData>(() => {
 		const w = who;
@@ -67,7 +71,7 @@
 
 <div class="mx-auto max-w-reading px-4 pt-8 pb-16 sm:px-8" data-testid="questions-list">
 	<div class="flex flex-wrap items-center justify-between gap-3">
-		<h1 class="page-heading">Waiting on me</h1>
+		<h1 class="page-heading">{heading}</h1>
 		<Segmented
 			label="View mode"
 			value="question"
@@ -116,7 +120,7 @@
 										{maskQuestionTemplate(q.question)}
 									</span>
 									<span class="block text-support text-muted">
-										{q.workflowName} · {q.spacePath}
+										{[q.workflowName, q.spacePath].filter(Boolean).join(' · ')}
 									</span>
 								</span>
 								<span class="hidden text-support text-muted sm:inline">

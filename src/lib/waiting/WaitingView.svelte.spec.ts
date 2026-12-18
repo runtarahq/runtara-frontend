@@ -2434,4 +2434,34 @@ describe('Waiting on Me (M3.3 & M3.4)', () => {
 		await expect.element(screen.getByTestId('question-subtitle')).toMatchTextContent(/2 waiting/);
 		await expect.element(screen.getByText('#1047')).toBeVisible();
 	});
+
+	it('reflects the active whose filter in QuestionsListView heading and omits empty spacePath separators (SYN-987)', async () => {
+		mockState.url = new URL('http://localhost/waiting/questions?everyone=1');
+		const rootQuestion = makeQuestion({ spacePath: '', open: 1 });
+		const rootDecision = makeDecision({ spacePath: '' });
+		vi.spyOn(core, 'decisionQuestions').mockResolvedValue({
+			data: { items: [rootQuestion] },
+			cursor: '000000000001'
+		});
+		vi.spyOn(core, 'decisions').mockResolvedValue({
+			data: { items: [rootDecision], counts: { me: 0, team: 0, all: 1 } },
+			cursor: '000000000001'
+		});
+
+		const listScreen = await render(QuestionsListView);
+		await expect
+			.element(listScreen.getByRole('heading', { level: 1 }))
+			.toHaveTextContent('Waiting on everyone');
+		const rowText = listScreen.getByTestId('question-row').element().textContent ?? '';
+		expect(rowText).toContain('Ship split orders');
+		expect(rowText).not.toMatch(/Ship split orders\s*·\s*$/);
+		expect(rowText).not.toContain('· ·');
+		await listScreen.unmount();
+
+		const detailScreen = await render(QuestionDetailView, { questionKey: 'wf_1/ask_split' });
+		const subtitle = detailScreen.getByTestId('question-subtitle');
+		await expect.element(subtitle).toBeVisible();
+		expect(subtitle.element().textContent).toBe('Ship split orders · waits on someone · 1 waiting');
+		await detailScreen.unmount();
+	});
 });
