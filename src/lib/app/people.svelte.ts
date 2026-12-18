@@ -1,6 +1,7 @@
 // Who a subject is, by name: the workspace's members (the server keeps them), read once per
 // workspace and looked up wherever something says who did it (a run, an answer, a key).
 import { management } from '#lib/api/client.js';
+import { app } from './app.svelte';
 import { session } from './session.svelte';
 
 let cache = $state<{
@@ -45,8 +46,11 @@ export function personName(id: string | null | undefined): string | null {
 	if (cache.tenant === session.tenant && cache.names[id]) {
 		return cache.names[id];
 	}
+	if (app.workspace?.me?.id === id && app.workspace.me.name) {
+		return app.workspace.me.name;
+	}
 	if (session.me?.user_id === id) {
-		return session.me.name ?? session.me.email ?? null;
+		return session.me.name || session.me.email || (id === 'local' ? 'Local User' : null);
 	}
 	return null;
 }

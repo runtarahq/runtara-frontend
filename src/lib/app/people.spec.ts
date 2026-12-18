@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { management } from '#lib/api/client.js';
 import { runPhrase, starterColumn } from '#lib/run/run-label.js';
+import { app } from './app.svelte';
 import { personName } from './people.svelte';
 import { session } from './session.svelte';
 
@@ -41,22 +42,33 @@ describe('who a subject is, by name', () => {
 		expect(runPhrase({ startedBy: 'manual', startedAt: at })).toMatch(/^the run started by hand /);
 	});
 
-	it('falls back to session.me when members list is empty in local auth mode (SYN-979)', () => {
+	it('falls back to workspace.me or session.me when members list is empty in local auth mode (SYN-979)', () => {
 		const prevMe = session.me;
+		const prevWs = app.workspace;
 		try {
 			session.me = {
 				org_id: 'evaluation',
 				user_id: 'local',
-				email: '',
-				name: 'Local User',
+				email: null as unknown as string,
+				name: null as unknown as string,
 				role: 'owner',
 				scope: 'full',
 				permissions: {}
+			};
+			app.workspace = {
+				tenantId: 'evaluation',
+				name: 'Acme Ops',
+				description: '',
+				topSpaceId: 'sp_top',
+				timeZone: 'UTC',
+				host: 'http://localhost',
+				me: { id: 'local', name: 'Local User', initials: 'LU', teamIds: [] }
 			};
 			expect(personName('local')).toBe('Local User');
 			expect(starterColumn({ startedBy: 'manual', startedByUser: 'local' })).toBe('Local User');
 		} finally {
 			session.me = prevMe;
+			app.workspace = prevWs;
 		}
 	});
 });
