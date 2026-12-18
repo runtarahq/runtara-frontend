@@ -149,12 +149,17 @@
 
 	function formatConditionValue(val: unknown): string {
 		if (val === null || val === undefined) return '';
-		return String(val);
+		if (typeof val === 'string' || typeof val === 'number' || typeof val === 'boolean') {
+			return String(val);
+		}
+		return JSON.stringify(val);
 	}
 
-	function extractVisualRules(
-		spec?: ConditionSpec
-	): { mode: 'builder' | 'expr'; combinator: 'all' | 'any'; rules: VisualRule[] } {
+	function extractVisualRules(spec?: ConditionSpec): {
+		mode: 'builder' | 'expr';
+		combinator: 'all' | 'any';
+		rules: VisualRule[];
+	} {
 		if (!spec || spec.kind === 'raw') {
 			return { mode: 'expr', combinator: 'all', rules: [] };
 		}
@@ -1029,9 +1034,7 @@
 		</PanelSection>
 	{:else if detail.kind === 'waitForSignal'}
 		<PanelSection title="What it does">
-			<p class="text-support text-secondary">
-				Waits until a person or system answers.
-			</p>
+			<p class="text-support text-secondary">Waits until a person or system answers.</p>
 			<div>
 				<label for="sig-message" class={LABEL_CLASS}>Question or instructions</label>
 				<textarea
@@ -1043,8 +1046,7 @@
 					oninput={typed}
 					onblur={settle}
 					data-testid="wait-message-input"
-					class={waitMessageIsText ? AREA_CLASS : CODE_AREA_CLASS}
-				></textarea>
+					class={waitMessageIsText ? AREA_CLASS : CODE_AREA_CLASS}></textarea>
 			</div>
 			<div>
 				<span class={LABEL_CLASS}>Answer choices</span>

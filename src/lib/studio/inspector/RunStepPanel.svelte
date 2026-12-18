@@ -287,7 +287,9 @@
 			>
 				<h3 class="text-meta font-medium text-muted">Log message</h3>
 				<p class="mt-1 text-support break-words whitespace-pre-wrap text-ink">
-					<span class="mr-1.5 rounded bg-tint px-1.5 py-0.5 text-micro font-semibold uppercase text-secondary">
+					<span
+						class="mr-1.5 rounded bg-tint px-1.5 py-0.5 text-micro font-semibold text-secondary uppercase"
+					>
 						{logOut.level}
 					</span>
 					{logOut.message}

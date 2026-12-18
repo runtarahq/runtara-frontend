@@ -207,8 +207,7 @@
 			notify({ tone: 'plain', title: `Duplicated as ${trimmed}`, text: null });
 			void goto(`/workflows/${res.workflowId}/edit`);
 		} catch (err) {
-			duplicateError =
-				err instanceof ApiRequestError ? err.message : 'It could not be duplicated.';
+			duplicateError = err instanceof ApiRequestError ? err.message : 'It could not be duplicated.';
 		} finally {
 			duplicateBusy = false;
 		}

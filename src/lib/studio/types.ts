@@ -43,16 +43,7 @@ export interface DiagnosticView {
 }
 
 export type ConditionOp =
-	| 'eq'
-	| 'neq'
-	| 'gt'
-	| 'gte'
-	| 'lt'
-	| 'lte'
-	| 'contains'
-	| 'blank'
-	| 'truthy'
-	| 'falsy';
+	'eq' | 'neq' | 'gt' | 'gte' | 'lt' | 'lte' | 'contains' | 'blank' | 'truthy' | 'falsy';
 
 export type ConditionSpec =
 	| {
@@ -71,8 +62,7 @@ export interface ReturnFieldSpec {
 }
 
 export type ReturnPayloadSpec =
-	| { kind: 'fields'; fields: ReturnFieldSpec[] }
-	| { kind: 'raw'; expr: string };
+	{ kind: 'fields'; fields: ReturnFieldSpec[] } | { kind: 'raw'; expr: string };
 
 export interface ValidateLispExprResult {
 	success: boolean;

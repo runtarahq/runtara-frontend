@@ -825,7 +825,9 @@
 										>
 											<!-- The message reads first, in full; where it is goes under it. -->
 											<span class="break-words">{diagnosticHeadline(diag)}</span>
-											{#if diag.hint}<span class="break-words text-secondary">{diag.hint}</span>{/if}
+											{#if diag.hint}<span class="break-words text-secondary">
+													{diag.hint}
+												</span>{/if}
 											<span class="mono text-meta text-secondary">
 												Line {diag.span.startLine}, column {diag.span.startCol}
 											</span>

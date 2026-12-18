@@ -42,10 +42,7 @@
 			{:else}
 				<ul class="mt-2 divide-y divide-row rounded-container border border-hairline">
 					{#each data.apps as app (app.id)}
-						<li
-							class="flex flex-col gap-1 px-4 py-3 text-support"
-							data-testid="oauth-app-row"
-						>
+						<li class="flex flex-col gap-1 px-4 py-3 text-support" data-testid="oauth-app-row">
 							<div class="flex flex-wrap items-center justify-between gap-2">
 								<span class="font-medium">{app.displayName}</span>
 								<span class="mono text-meta text-muted">{app.integrationId}</span>
@@ -68,7 +65,8 @@
 					OAuth client secrets are sealed on entry and never exposed over the web API. A server
 					administrator registers or updates a platform OAuth app directly on the host:
 				</p>
-				<pre class="mt-3 overflow-x-auto rounded-control bg-tint px-3 py-2 text-meta mono">runtara-server oauth-apps put &lt;integration-id&gt; --client-id &lt;id&gt; --client-secret-stdin</pre>
+				<pre
+					class="mt-3 overflow-x-auto rounded-control bg-tint px-3 py-2 mono text-meta">runtara-server oauth-apps put &lt;integration-id&gt; --client-id &lt;id&gt; --client-secret-stdin</pre>
 				<p class="mt-2 text-meta text-muted">
 					Managed by <span class="mono">{data.managedBy}</span>.
 				</p>

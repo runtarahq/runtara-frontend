@@ -59,8 +59,7 @@
 			applyLoaded(updated);
 			saved = true;
 		} catch (err) {
-			error =
-				err instanceof ApiRequestError ? err.message : 'Your preferences could not be saved.';
+			error = err instanceof ApiRequestError ? err.message : 'Your preferences could not be saved.';
 		} finally {
 			saving = false;
 		}

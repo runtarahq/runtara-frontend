@@ -234,8 +234,7 @@
 			}}
 		>
 			<p class="mt-2 text-support text-secondary">
-				Gives {workflowName} a dedicated inbound email address. Optionally filter by sender or
-				subject.
+				Gives {workflowName} a dedicated inbound email address. Optionally filter by sender or subject.
 			</p>
 			<div class="mt-4 flex flex-col gap-3">
 				<label class="flex flex-col gap-1">
@@ -314,12 +313,7 @@
 				>
 					Back
 				</Button>
-				<Button
-					variant="primary"
-					type="submit"
-					disabled={busy || !appName.trim()}
-					testid="add-app"
-				>
+				<Button variant="primary" type="submit" disabled={busy || !appName.trim()} testid="add-app">
 					Add app start
 				</Button>
 			</div>

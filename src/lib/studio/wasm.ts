@@ -267,8 +267,7 @@ export async function validateLispExpr(
 	extraLocals?: string[]
 ): Promise<ValidateLispExprResult> {
 	await ensureWasmLoaded();
-	const extraJson =
-		extraLocals && extraLocals.length > 0 ? JSON.stringify(extraLocals) : undefined;
+	const extraJson = extraLocals && extraLocals.length > 0 ? JSON.stringify(extraLocals) : undefined;
 	return parseJson<ValidateLispExprResult>(
 		validateLispExprJson(workflowSource, exprSource, atNodeId ?? undefined, extraJson)
 	);

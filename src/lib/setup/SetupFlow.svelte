@@ -581,7 +581,13 @@
 				{/each}
 			</div>{/if}
 		{#if !back && !setup.finished && !setup.skipped}
-			<Button size="md" variant="text" onclick={() => void skipSetup()} disabled={busy} testid="setup-skip">
+			<Button
+				size="md"
+				variant="text"
+				onclick={() => void skipSetup()}
+				disabled={busy}
+				testid="setup-skip"
+			>
 				Skip for now
 			</Button>
 		{:else}
@@ -595,7 +601,11 @@
 				Runtara automates repeatable business workflows and routes exceptions to your team for
 				approval.
 			</p>
-			<h1 bind:this={headingEl} tabindex="-1" class="mt-2 flex min-h-two-lines items-end setup-heading">
+			<h1
+				bind:this={headingEl}
+				tabindex="-1"
+				class="mt-2 flex min-h-two-lines items-end setup-heading"
+			>
 				What should Runtara help with?
 			</h1>
 			<p class="mt-3 text-intro text-secondary">Pick any. You'll see starters for these first.</p>
@@ -894,175 +904,175 @@
 					</Button>
 				</div>
 			{:else}
-			<p class="mt-3 text-intro text-secondary">
-				Each one gets a link that works for 7 days, for the email it was sent to.
-			</p>
-			<div class="mt-8 flex flex-col gap-3 rounded-container border border-hairline p-4">
-				<label class="flex flex-col gap-1.5">
-					<span class="text-body font-medium">Email addresses</span>
-					<textarea
-						rows={2}
-						class="min-h-16 rounded-container border border-hairline px-3.5 py-2.5 text-comfort focus:border-border-focus"
-						placeholder="name@company.com, another@company.com"
-						bind:value={inviteEmails}
-						data-testid="setup-invite-emails"></textarea>
-					<span class="text-support text-muted">
-						Separate them with commas, spaces or new lines.
-					</span>
-				</label>
-				<div class="flex flex-wrap items-end gap-3">
+				<p class="mt-3 text-intro text-secondary">
+					Each one gets a link that works for 7 days, for the email it was sent to.
+				</p>
+				<div class="mt-8 flex flex-col gap-3 rounded-container border border-hairline p-4">
 					<label class="flex flex-col gap-1.5">
-						<span class="text-body font-medium">Role</span>
-						<select
-							class="h-11 rounded-container border border-hairline bg-white px-2.5 text-comfort"
-							bind:value={inviteRole}
-							data-testid="setup-invite-role"
-						>
-							{#each allowedInviteRoles as r (r.id)}<option value={r.id}>{r.name}</option>{/each}
-						</select>
+						<span class="text-body font-medium">Email addresses</span>
+						<textarea
+							rows={2}
+							class="min-h-16 rounded-container border border-hairline px-3.5 py-2.5 text-comfort focus:border-border-focus"
+							placeholder="name@company.com, another@company.com"
+							bind:value={inviteEmails}
+							data-testid="setup-invite-emails"></textarea>
+						<span class="text-support text-muted">
+							Separate them with commas, spaces or new lines.
+						</span>
 					</label>
-					{#if showWorksIn}
+					<div class="flex flex-wrap items-end gap-3">
 						<label class="flex flex-col gap-1.5">
-							<span class="text-body font-medium">Works in</span>
+							<span class="text-body font-medium">Role</span>
 							<select
 								class="h-11 rounded-container border border-hairline bg-white px-2.5 text-comfort"
-								bind:value={inviteSpaceId}
-								data-testid="setup-invite-space"
+								bind:value={inviteRole}
+								data-testid="setup-invite-role"
 							>
-								<option value="">The whole company</option>
-								{#each availableSpaces as s (s.id)}
-									<option value={s.id}>{spaceTree().fullPath(s.id)}</option>
-								{/each}
+								{#each allowedInviteRoles as r (r.id)}<option value={r.id}>{r.name}</option>{/each}
 							</select>
 						</label>
+						{#if showWorksIn}
+							<label class="flex flex-col gap-1.5">
+								<span class="text-body font-medium">Works in</span>
+								<select
+									class="h-11 rounded-container border border-hairline bg-white px-2.5 text-comfort"
+									bind:value={inviteSpaceId}
+									data-testid="setup-invite-space"
+								>
+									<option value="">The whole company</option>
+									{#each availableSpaces as s (s.id)}
+										<option value={s.id}>{spaceTree().fullPath(s.id)}</option>
+									{/each}
+								</select>
+							</label>
+						{/if}
+						<!-- As tall as the selects beside it; the full width on a phone. -->
+						<Button
+							size="lg"
+							class="max-sm:w-full"
+							variant="secondary"
+							disabled={parsedEmails.length === 0 || busy}
+							onclick={() => void addInvites()}
+							testid="setup-invite-add"
+						>
+							{parsedEmails.length > 1 ? `Add ${parsedEmails.length}` : 'Add'}
+						</Button>
+					</div>
+					<p class="text-body text-muted" data-testid="setup-invite-role-help">
+						{INVITE_ROLES.find((r) => r.id === inviteRole)?.help}
+					</p>
+					{#if inviteErrors.length > 0}
+						<div class="flex flex-col gap-1 text-body text-failed-text" role="alert">
+							{#each inviteErrors as msg (msg)}
+								<p>{msg}</p>
+							{/each}
+						</div>
 					{/if}
-					<!-- As tall as the selects beside it; the full width on a phone. -->
-					<Button
-						size="lg"
-						class="max-sm:w-full"
-						variant="secondary"
-						disabled={parsedEmails.length === 0 || busy}
-						onclick={() => void addInvites()}
-						testid="setup-invite-add"
-					>
-						{parsedEmails.length > 1 ? `Add ${parsedEmails.length}` : 'Add'}
-					</Button>
+					{#if error}<p class="text-body text-failed-text" role="alert">{error}</p>{/if}
 				</div>
-				<p class="text-body text-muted" data-testid="setup-invite-role-help">
-					{INVITE_ROLES.find((r) => r.id === inviteRole)?.help}
-				</p>
-				{#if inviteErrors.length > 0}
-					<div class="flex flex-col gap-1 text-body text-failed-text" role="alert">
-						{#each inviteErrors as msg (msg)}
-							<p>{msg}</p>
-						{/each}
+
+				{#if invitations.length > 0}
+					<div class="mt-6" data-testid="ready-to-send">
+						<h2 class="text-support font-semibold tracking-eyebrow text-muted uppercase">
+							INVITATIONS · {invitations.length}
+						</h2>
+						<ul class="mt-2 rounded-container border border-hairline">
+							{#each invitations as inv (inv.id)}
+								<li
+									class="flex items-center gap-3 border-t border-row px-3.5 py-2.5 text-body first:border-t-0"
+									data-testid="setup-invite-row"
+								>
+									<span
+										class="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-row-2 text-support font-semibold text-secondary"
+										aria-hidden="true"
+									>
+										{inviteInitials(null, inv.email)}
+									</span>
+									<span class="flex min-w-0 flex-1 flex-col">
+										<span class="truncate font-medium" title={inv.email}>{inv.email}</span>
+										<span class="text-support text-muted" data-testid="setup-invite-status">
+											{structure === 'clean'
+												? roleName(inv.role)
+												: `${roleName(inv.role)} · ${inviteSpaceLabel(inv.spaceId ?? null)}`}
+											· {inv.link ? (inv.emailed ? 'Emailed' : 'Not emailed') : 'Waiting'}
+										</span>
+									</span>
+									{#if inv.link}<Button
+											size="lg"
+											variant="text"
+											onclick={() => void copyInvite(inv)}
+											testid="setup-copy-link"
+										>
+											{copiedInvite === inv.id ? 'Copied' : 'Copy link'}
+										</Button>{:else}<Button
+											size="lg"
+											variant="text"
+											disabled={busy}
+											onclick={() => void newInviteLink(inv)}
+											testid="setup-new-link"
+										>
+											New link
+										</Button>{/if}
+									<button
+										type="button"
+										class="inline-flex size-6 items-center justify-center rounded-full text-muted hover:text-ink"
+										aria-label="Withdraw the invitation to {inv.email}"
+										onclick={() => void removeInvite(inv)}
+									>
+										<span aria-hidden="true">×</span>
+									</button>
+								</li>
+							{/each}
+						</ul>
+						{#if unsent}<p
+								class="mt-3 rounded-control border border-waiting-border bg-waiting-surface px-3 py-2 text-body text-waiting-text"
+								role="status"
+								data-testid="setup-unsent"
+							>
+								{unsent === 1 ? 'This invitation was' : `${unsent} invitations were`} not emailed: email
+								isn't set up for this workspace. Copy {unsent === 1 ? 'the link' : 'each link'} now and
+								send it yourself; it isn't shown again. You can make a new one from Your team.
+							</p>{/if}
 					</div>
 				{/if}
-				{#if error}<p class="text-body text-failed-text" role="alert">{error}</p>{/if}
-			</div>
 
-			{#if invitations.length > 0}
-				<div class="mt-6" data-testid="ready-to-send">
-					<h2 class="text-support font-semibold tracking-eyebrow text-muted uppercase">
-						INVITATIONS · {invitations.length}
-					</h2>
-					<ul class="mt-2 rounded-container border border-hairline">
-						{#each invitations as inv (inv.id)}
-							<li
-								class="flex items-center gap-3 border-t border-row px-3.5 py-2.5 text-body first:border-t-0"
-								data-testid="setup-invite-row"
-							>
-								<span
-									class="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-row-2 text-support font-semibold text-secondary"
-									aria-hidden="true"
-								>
-									{inviteInitials(null, inv.email)}
-								</span>
-								<span class="flex min-w-0 flex-1 flex-col">
-									<span class="truncate font-medium" title={inv.email}>{inv.email}</span>
-									<span class="text-support text-muted" data-testid="setup-invite-status">
-										{structure === 'clean'
-											? roleName(inv.role)
-											: `${roleName(inv.role)} · ${inviteSpaceLabel(inv.spaceId ?? null)}`}
-										· {inv.link ? (inv.emailed ? 'Emailed' : 'Not emailed') : 'Waiting'}
-									</span>
-								</span>
-								{#if inv.link}<Button
-										size="lg"
-										variant="text"
-										onclick={() => void copyInvite(inv)}
-										testid="setup-copy-link"
-									>
-										{copiedInvite === inv.id ? 'Copied' : 'Copy link'}
-									</Button>{:else}<Button
-										size="lg"
-										variant="text"
-										disabled={busy}
-										onclick={() => void newInviteLink(inv)}
-										testid="setup-new-link"
-									>
-										New link
-									</Button>{/if}
-								<button
-									type="button"
-									class="inline-flex size-6 items-center justify-center rounded-full text-muted hover:text-ink"
-									aria-label="Withdraw the invitation to {inv.email}"
-									onclick={() => void removeInvite(inv)}
-								>
-									<span aria-hidden="true">×</span>
-								</button>
-							</li>
-						{/each}
-					</ul>
-					{#if unsent}<p
-							class="mt-3 rounded-control border border-waiting-border bg-waiting-surface px-3 py-2 text-body text-waiting-text"
-							role="status"
-							data-testid="setup-unsent"
-						>
-							{unsent === 1 ? 'This invitation was' : `${unsent} invitations were`} not emailed: email
-							isn't set up for this workspace. Copy {unsent === 1 ? 'the link' : 'each link'} now and
-							send it yourself; it isn't shown again. You can make a new one from Your team.
-						</p>{/if}
+				<p class="mt-4 text-body text-muted" data-testid="setup-invite-note">
+					{#if structure === 'clean'}
+						Everyone sees the whole company.
+					{:else}
+						Everyone sees the whole company; Works in is where they start, and whose questions reach
+						them first.
+					{/if}
+				</p>
+
+				<div class="sticky bottom-0 -mx-6 mt-8 flex items-center gap-2 bg-white px-6 py-4">
+					<Button
+						size="lg"
+						variant="primary"
+						disabled={invitations.length === 0 || busy}
+						onclick={() => go(7)}
+						testid="setup-primary"
+					>
+						{invitations.length === 0 ? 'Add someone first' : 'Next'}
+					</Button>
+					<Button
+						size="lg"
+						variant="text"
+						onclick={() => void later6()}
+						disabled={busy}
+						testid="setup-later"
+					>
+						Later
+					</Button>
+					<Button
+						size="lg"
+						variant="text"
+						onclick={() => go(structure === 'clean' ? 4 : 5)}
+						testid="setup-back"
+					>
+						Back
+					</Button>
 				</div>
-			{/if}
-
-			<p class="mt-4 text-body text-muted" data-testid="setup-invite-note">
-				{#if structure === 'clean'}
-					Everyone sees the whole company.
-				{:else}
-					Everyone sees the whole company; Works in is where they start, and whose questions reach
-					them first.
-				{/if}
-			</p>
-
-			<div class="sticky bottom-0 -mx-6 mt-8 flex items-center gap-2 bg-white px-6 py-4">
-				<Button
-					size="lg"
-					variant="primary"
-					disabled={invitations.length === 0 || busy}
-					onclick={() => go(7)}
-					testid="setup-primary"
-				>
-					{invitations.length === 0 ? 'Add someone first' : 'Next'}
-				</Button>
-				<Button
-					size="lg"
-					variant="text"
-					onclick={() => void later6()}
-					disabled={busy}
-					testid="setup-later"
-				>
-					Later
-				</Button>
-				<Button
-					size="lg"
-					variant="text"
-					onclick={() => go(structure === 'clean' ? 4 : 5)}
-					testid="setup-back"
-				>
-					Back
-				</Button>
-			</div>
 			{/if}
 		{:else}
 			<h1 bind:this={headingEl} tabindex="-1" class="flex min-h-two-lines items-end setup-heading">
