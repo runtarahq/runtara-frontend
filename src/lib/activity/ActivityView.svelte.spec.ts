@@ -848,4 +848,61 @@ describe('ActivityView (M2)', () => {
 			.toBe('all');
 		await screen.unmount();
 	});
+
+	it('shows the workspace name instead of Not in a space when no child spaces exist (SYN-984)', async () => {
+		vi.spyOn(core, 'spaces').mockResolvedValue({
+			data: { spaces: [SPACES[0]], dimensions: [] },
+			cursor: '1'
+		});
+		await reloadSpaces();
+
+		const rootRun: RunSummary = {
+			id: 'run_root',
+			workflowId: 'wf_root',
+			workflowName: 'Daily Order Check',
+			spaceId: 'sp_top',
+			spacePath: '',
+			startedBy: 'Manual',
+			startedAt: new Date().toISOString(),
+			durationMs: 120,
+			status: 'completed',
+			statusText: 'Finished',
+			decisionId: null,
+			runLabel: null
+		};
+		vi.spyOn(core, 'workflows').mockResolvedValue({
+			data: {
+				content: [],
+				number: 0,
+				size: 50,
+				totalElements: 0,
+				totalPages: 0,
+				first: true,
+				last: true,
+				numberOfElements: 0
+			},
+			cursor: '1'
+		});
+		vi.spyOn(core, 'runs').mockResolvedValue({
+			data: {
+				content: [rootRun],
+				number: 0,
+				size: 50,
+				totalElements: 1,
+				totalPages: 1,
+				first: true,
+				last: true,
+				numberOfElements: 1
+			},
+			cursor: '1'
+		});
+		vi.spyOn(core, 'runSummary').mockResolvedValue({ data: summary(), cursor: '1' });
+
+		const screen = await render(ActivityView, { scope: { spaceId: 'sp_top' } });
+		const row = screen.getByTestId('run-row');
+		await expect.element(row).toBeVisible();
+		expect(row.element().textContent).toContain('Acme');
+		expect(row.element().textContent).not.toContain('Not in a space');
+		await screen.unmount();
+	});
 });

@@ -70,6 +70,7 @@
 	} from './picker-catalog';
 	import type { FlowGraphView, InsertAnchor, RequireSpecInput, UiEdit } from '../types';
 	import { kindWords, sentenceCase } from '../words';
+	import DurationInput from './DurationInput.svelte';
 	import { placePopover } from './popover-placement';
 
 	const STATIC_OPTIONS: PickerOption[] = [
@@ -603,11 +604,13 @@
 		const wfReq: RequireSpecInput[] = [{ namespace: 'runtara.core', alias: 'wf' }];
 
 		switch (opt.kind) {
-			case 'log':
+			case 'log': {
+				const stepId = nextUniqueStepId('log');
 				return {
-					exprSource: `(wf/log :info ${JSON.stringify(messageDraft.trim())})`,
+					exprSource: `^{:id ${JSON.stringify(stepId)}} (wf/log :info ${JSON.stringify(messageDraft.trim())})`,
 					ensureRequires: wfReq
 				};
+			}
 			case 'delay': {
 				const stepId = nextUniqueStepId('delay');
 				return {
@@ -654,29 +657,40 @@
 					ensureRequires: [{ namespace: `workflow.${childId}`, alias }]
 				};
 			}
-			case 'if':
+			case 'if': {
+				const thenId = nextUniqueStepId('then-log');
+				const elseId = nextUniqueStepId('else-log', [thenId]);
 				return {
-					exprSource: `(if ${conditionDraft.trim()} (wf/log :info "then") (wf/log :info "else"))`,
+					exprSource: `(if ${conditionDraft.trim()} ^{:id ${JSON.stringify(thenId)}} (wf/log :info "then") ^{:id ${JSON.stringify(elseId)}} (wf/log :info "else"))`,
 					ensureRequires: wfReq
 				};
-			case 'case':
+			}
+			case 'case': {
+				const okId = nextUniqueStepId('ok-log');
+				const defaultId = nextUniqueStepId('default-log', [okId]);
 				return {
-					exprSource: `(case ${conditionDraft.trim()} :ok (wf/log :info "ok") (wf/log :info "default"))`,
+					exprSource: `(case ${conditionDraft.trim()} :ok ^{:id ${JSON.stringify(okId)}} (wf/log :info "ok") ^{:id ${JSON.stringify(defaultId)}} (wf/log :info "default"))`,
 					ensureRequires: wfReq
 				};
-			case 'parallel':
+			}
+			case 'parallel': {
+				const branchAId = nextUniqueStepId('branch-a-log');
+				const branchBId = nextUniqueStepId('branch-b-log', [branchAId]);
 				return {
 					bindingName,
 					// Each branch is a future; the step's value reads both with @.
-					exprSource: `(let [branch-a (future (wf/log :info "A")) branch-b (future (wf/log :info "B"))] {:branch-a @branch-a :branch-b @branch-b})`,
+					exprSource: `(let [branch-a (future ^{:id ${JSON.stringify(branchAId)}} (wf/log :info "A")) branch-b (future ^{:id ${JSON.stringify(branchBId)}} (wf/log :info "B"))] {:branch-a @branch-a :branch-b @branch-b})`,
 					ensureRequires: wfReq
 				};
-			case 'split':
+			}
+			case 'split': {
+				const splitLogId = nextUniqueStepId('split-log');
 				return {
 					bindingName,
-					exprSource: `(mapv (fn [item] (wf/log :info (str item))) ${collectionDraft.trim()})`,
+					exprSource: `(mapv (fn [item] ^{:id ${JSON.stringify(splitLogId)}} (wf/log :info (str item))) ${collectionDraft.trim()})`,
 					ensureRequires: wfReq
 				};
+			}
 			case 'loop': {
 				// A loop runs its step again (recur) while the condition holds, at most five rounds;
 				// `prev` is the last round's result and `idx` the round.
@@ -687,12 +701,15 @@
 					ensureRequires: wfReq
 				};
 			}
-			case 'try':
+			case 'try': {
+				const tryId = nextUniqueStepId('try-log');
+				const catchId = nextUniqueStepId('catch-log', [tryId]);
 				return {
 					bindingName,
-					exprSource: `(try (fn [] (wf/log :info "try")) (fn [err] (wf/log :warning (str err))))`,
+					exprSource: `(try (fn [] ^{:id ${JSON.stringify(tryId)}} (wf/log :info "try")) (fn [err] ^{:id ${JSON.stringify(catchId)}} (wf/log :warning (str err))))`,
 					ensureRequires: wfReq
 				};
+			}
 			case 'moreFromApp':
 			case 'moreApps':
 				throw new Error('More results is not a step.');
@@ -965,18 +982,13 @@
 							/>
 						</div>
 					{:else if settingsFor.kind === 'delay'}
-						<div>
-							<label for="picker-duration" class={labelClass}>How long, in milliseconds</label>
-							<input
-								id="picker-duration"
-								data-first-setting
-								type="text"
-								inputmode="numeric"
-								placeholder="e.g. 500"
-								bind:value={durationDraft}
-								class={inputClass}
-							/>
-						</div>
+						<DurationInput
+							id="picker-duration"
+							label="How long"
+							placeholder="e.g. 5"
+							bind:value={durationDraft}
+							firstSetting
+						/>
 					{:else if settingsFor.kind === 'binding'}
 						<div>
 							<label for="picker-value" class={labelClass}>Value</label>

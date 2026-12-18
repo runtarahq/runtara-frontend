@@ -2,7 +2,7 @@
 	import { ApiRequestError, management } from '#lib/api/client.js';
 	import type { Invitation, Member, MemberRole, People } from '#lib/api/types.js';
 	import { hasTree, spaceTree } from '#lib/app/app.svelte.js';
-	import { canManageWorkspace, session } from '#lib/app/session.svelte.js';
+	import { canManageWorkspace, session, sessionConfig } from '#lib/app/session.svelte.js';
 	import { ago, plural } from '#lib/domain/format.js';
 	import SectionHead from '#lib/items/SectionHead.svelte';
 	import {
@@ -21,6 +21,9 @@
 	// admin) changing roles and removing people. The server holds the rules.
 	setPage({ plain: [{ label: 'Settings', href: '/settings' }, { label: 'Your team' }] });
 	const admin = $derived(canManageWorkspace());
+	const isLocalAuth = $derived(
+		sessionConfig()?.authMode === 'local' || session.me?.user_id === 'local'
+	);
 	// Only an owner may make, change or remove an owner (the server's rule): an admin is not
 	// offered it. With roles not enforced, everything is offered.
 	const owner = $derived(!session.me?.role || session.me.role === 'owner');
@@ -287,9 +290,15 @@
 	<h1 class="page-heading">Your team</h1>
 	<p class="mt-2 text-secondary" data-testid="team-line">
 		{#if people}
-			{plural(people.members.length, 'member')}{people.invitations.length
-				? ` · ${plural(people.invitations.length, 'invitation')} waiting`
-				: ''}
+			{#if people.members.length === 0 && isLocalAuth}
+				Local sign-in mode · 1 local user{people.invitations.length
+					? ` · ${plural(people.invitations.length, 'invitation')} waiting`
+					: ''}
+			{:else}
+				{plural(people.members.length, 'member')}{people.invitations.length
+					? ` · ${plural(people.invitations.length, 'invitation')} waiting`
+					: ''}
+			{/if}
 		{:else}&nbsp;{/if}
 	</p>
 
@@ -381,8 +390,8 @@
 					</ul>
 				{/if}
 				<p class="text-support text-muted">
-					Each invitation is a link that works for 7 days, for the email it was sent to. Copy it
-					now: it isn't shown again.
+					Each invitation is a link that works for 7 days, for the email it was sent to. After you
+					leave this page, the link isn't shown again — use New link to issue a replacement.
 				</p>
 			</form>
 		</section>
@@ -453,57 +462,67 @@
 				>
 					{memberError}
 				</p>{/if}
-			<ul class="mt-2 rounded-container border border-hairline">
-				{#each people.members as m (m.id)}
-					<li
-						class="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-row px-4 py-2.5 text-support first:border-t-0"
-						data-testid="member"
-					>
-						<span
-							class="inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-row-2 text-micro font-semibold text-secondary"
-							aria-hidden="true"
+			{#if people.members.length === 0 && isLocalAuth}
+				<p
+					class="mt-2 rounded-container border border-hairline bg-tint px-4 py-3 text-support text-secondary"
+					data-testid="local-auth-notice"
+				>
+					Local sign-in mode is active ({session.me?.name || 'Local User'}). Connect an identity
+					provider (OIDC) to manage multiple workspace members and enforce roles.
+				</p>
+			{:else}
+				<ul class="mt-2 rounded-container border border-hairline">
+					{#each people.members as m (m.id)}
+						<li
+							class="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-row px-4 py-2.5 text-support first:border-t-0"
+							data-testid="member"
 						>
-							{inviteInitials(m.name, m.email)}
-						</span>
-						<span class="min-w-0 flex-1">
-							<span class="block truncate font-medium">
-								{m.name ?? m.email}{m.you ? ' (you)' : ''}
-							</span>
-							{#if m.name}<span class="block truncate text-muted">{m.email}</span>{/if}
-						</span>
-						{#if mayChange(m)}
-							<select
-								class="h-8 w-28 shrink-0 rounded-control border border-hairline bg-white px-2 text-support disabled:opacity-50"
-								value={m.role}
-								disabled={updatingRole === m.id}
-								onchange={(e) => change(m, e.currentTarget.value as MemberRole, e.currentTarget)}
-								aria-label="Role of {m.name ?? m.email}"
-								data-testid="member-role"
+							<span
+								class="inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-row-2 text-micro font-semibold text-secondary"
+								aria-hidden="true"
 							>
-								{#each roles as r (r.id)}<option value={r.id}>{r.name}</option>{/each}
-							</select>
-						{:else}
-							<span class="w-28 shrink-0 px-2 text-secondary" data-testid="member-role-text">
-								{roleName(m.role)}
+								{inviteInitials(m.name, m.email)}
 							</span>
-						{/if}
-						<span class="hidden w-32 text-muted sm:block">joined {ago(m.joinedAt)}</span>
-						<!-- One width for the action, so every row's role lines up. -->
-						<span class="flex w-18 shrink-0 justify-end">
-							{#if m.you}<Button variant="text" onclick={leave} testid="leave-workspace">
-									Leave
-								</Button>{:else if mayChange(m)}<Button
-									variant="text"
-									disabled={removingId === m.id}
-									onclick={() => void remove(m)}
-									testid="remove-member"
+							<span class="min-w-0 flex-1">
+								<span class="block truncate font-medium">
+									{m.name ?? m.email}{m.you ? ' (you)' : ''}
+								</span>
+								{#if m.name}<span class="block truncate text-muted">{m.email}</span>{/if}
+							</span>
+							{#if mayChange(m)}
+								<select
+									class="h-8 w-28 shrink-0 rounded-control border border-hairline bg-white px-2 text-support disabled:opacity-50"
+									value={m.role}
+									disabled={updatingRole === m.id}
+									onchange={(e) => change(m, e.currentTarget.value as MemberRole, e.currentTarget)}
+									aria-label="Role of {m.name ?? m.email}"
+									data-testid="member-role"
 								>
-									Remove
-								</Button>{/if}
-						</span>
-					</li>
-				{/each}
-			</ul>
+									{#each roles as r (r.id)}<option value={r.id}>{r.name}</option>{/each}
+								</select>
+							{:else}
+								<span class="w-28 shrink-0 px-2 text-secondary" data-testid="member-role-text">
+									{roleName(m.role)}
+								</span>
+							{/if}
+							<span class="hidden w-32 text-muted sm:block">joined {ago(m.joinedAt)}</span>
+							<!-- One width for the action, so every row's role lines up. -->
+							<span class="flex w-18 shrink-0 justify-end">
+								{#if m.you}<Button variant="text" onclick={leave} testid="leave-workspace">
+										Leave
+									</Button>{:else if mayChange(m)}<Button
+										variant="text"
+										disabled={removingId === m.id}
+										onclick={() => void remove(m)}
+										testid="remove-member"
+									>
+										Remove
+									</Button>{/if}
+							</span>
+						</li>
+					{/each}
+				</ul>
+			{/if}
 		</section>
 	{/if}
 </div>

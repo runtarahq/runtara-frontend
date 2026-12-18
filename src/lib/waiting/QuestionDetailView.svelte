@@ -2,7 +2,15 @@
 	import { beforeNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { answerWords } from '#lib/domain/decision-words.js';
-	import { nothingWaiting, waitsOn, whoseFrom, whoseQuery, whoseTopic, type Whose } from './whose';
+	import {
+		nothingWaiting,
+		waitsOn,
+		whoseFrom,
+		whoseHeading,
+		whoseQuery,
+		whoseTopic,
+		type Whose
+	} from './whose';
 	import { onDestroy, untrack } from 'svelte';
 	import { ApiRequestError, authHeaders, core, url } from '#lib/api/client.js';
 	import type { AnswerManyRequest, Decision, DecisionQuestion, Id } from '#lib/api/types.js';
@@ -286,7 +294,7 @@
 	$effect(() => {
 		setPage({
 			plain: [
-				{ label: 'Waiting on me', href: `/waiting${whoseQuery(who)}` },
+				{ label: whoseHeading(who), href: `/waiting${whoseQuery(who)}` },
 				{ label: 'By question', href: `/waiting/questions${whoseQuery(who)}` },
 				{ label: q ? maskQuestionTemplate(q.question) : 'Question' }
 			]
@@ -770,8 +778,9 @@
 			{maskQuestionTemplate(q.question)}
 		</h1>
 		<p class="mt-1.5 text-support text-muted" data-testid="question-subtitle">
-			{q.workflowName} · {q.spacePath} · {waitsOn(who)} ·
-			{optimisticOpenCount} waiting
+			{[q.workflowName, q.spacePath, waitsOn(who), `${optimisticOpenCount} waiting`]
+				.filter(Boolean)
+				.join(' · ')}
 		</p>
 
 		{#if pendingBatch}

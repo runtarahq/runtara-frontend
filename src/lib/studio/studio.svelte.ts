@@ -71,6 +71,13 @@ export function defaultLispTemplate(name = 'Untitled Workflow'): string {
 `;
 }
 
+/** Empty stored source (an uninitialized v1) falls back to the starter template. */
+function resolveWorkflowSource(source: string | null | undefined, workflowName: string): string {
+	return typeof source === 'string' && source.trim().length > 0
+		? source
+		: defaultLispTemplate(workflowName);
+}
+
 /** The capabilities `source` uses, read from its graph (empty when it does not parse). */
 function capabilitiesOf(source: string) {
 	try {
@@ -126,6 +133,8 @@ export class LispStudioState {
 	freshlyStartedRunId = $state<string | null>(null);
 	/** Publish in progress: save, compile, then make the draft live. */
 	publishing = $state<boolean>(false);
+	/** Discard in progress: restoring the live version over the draft. */
+	discarding = $state<boolean>(false);
 	/** The last save went through and nothing changed since ("Saved" in the header). */
 	justSaved = $state<boolean>(false);
 	/** The live version's source and sidecar (cached per load); what Discard draft returns to. */
@@ -312,11 +321,7 @@ export class LispStudioState {
 		const parsedVer = Number(
 			stored?.version ?? wf.lastVersionNumber ?? wf.currentVersionNumber ?? wf.version ?? 1
 		);
-		const storedSource = stored?.source || wf.lispSource;
-		const source =
-			typeof storedSource === 'string' && storedSource.length > 0
-				? storedSource
-				: defaultLispTemplate(wf.name);
+		const source = resolveWorkflowSource(stored?.source || wf.lispSource, wf.name);
 		const sidecar = normalizeLayoutSidecar(stored?.layoutSidecarJson ?? wf.layoutSidecar);
 		// The schemas of the capabilities this workflow uses, in one request, before it is
 		// validated; nothing else of the agent catalog is loaded to open it.
@@ -366,6 +371,7 @@ export class LispStudioState {
 	private resetDraftState(): void {
 		this.cancelAutosave();
 		this.publishing = false;
+		this.discarding = false;
 		this.justSaved = false;
 		this.liveSource = null;
 		this.liveSidecar = null;
@@ -377,7 +383,7 @@ export class LispStudioState {
 			.workflowSource(workflowId, { version, includeSidecar: true })
 			.catch(() => null);
 		if (!live || expectedLoadSeq !== this.loadSeq || workflowId !== this.workflowId) return;
-		this.liveSource = live.source;
+		this.liveSource = resolveWorkflowSource(live.source, this.workflowName);
 		this.liveSidecar = normalizeLayoutSidecar(live.layoutSidecarJson);
 	}
 
@@ -1027,47 +1033,92 @@ export class LispStudioState {
 	 * undo starts over. Unsaved edits with no draft on the server are simply dropped.
 	 */
 	async discardDraft(): Promise<boolean> {
-		if (this.publishing || !this.workflowId) return false;
+		if (this.publishing || this.discarding || this.compiling || !this.workflowId) return false;
 		const loadSeq = this.loadSeq;
 		const workflowId = this.workflowId;
+		this.discarding = true;
 		this.cancelAutosave();
-		if (this.inflightSave) await this.inflightSave;
-		if (loadSeq !== this.loadSeq || workflowId !== this.workflowId) return false;
-		let liveSource = this.liveSource;
-		let liveSidecar = this.liveSidecar;
-		if (liveSource === null && this.publishedVersion !== null) {
-			const live = await core
-				.workflowSource(workflowId, { version: this.publishedVersion, includeSidecar: true })
-				.catch((err: unknown) => {
-					this.lastError = errorMessage(err);
-					return null;
-				});
-			if (!live || loadSeq !== this.loadSeq || workflowId !== this.workflowId) return false;
-			liveSource = this.liveSource = live.source;
-			liveSidecar = this.liveSidecar = normalizeLayoutSidecar(live.layoutSidecarJson);
-		}
-		if (liveSource === null) return false;
+		try {
+			if (this.inflightSave) await this.inflightSave;
+			if (loadSeq !== this.loadSeq || workflowId !== this.workflowId) return false;
+			let liveSource = this.liveSource;
+			let liveSidecar = this.liveSidecar;
+			if (liveSource === null && this.publishedVersion !== null) {
+				const live = await core
+					.workflowSource(workflowId, { version: this.publishedVersion, includeSidecar: true })
+					.catch((err: unknown) => {
+						this.lastError = errorMessage(err);
+						return null;
+					});
+				if (!live || loadSeq !== this.loadSeq || workflowId !== this.workflowId) return false;
+				liveSource = this.liveSource = resolveWorkflowSource(live.source, this.workflowName);
+				liveSidecar = this.liveSidecar = normalizeLayoutSidecar(live.layoutSidecarJson);
+			}
+			if (liveSource === null) {
+				this.lastError = 'No live version to return to.';
+				return false;
+			}
+			if (liveSource.trim().length === 0) {
+				liveSource = this.liveSource = defaultLispTemplate(this.workflowName);
+			}
 
-		this.pushUndoSnapshot();
-		this.sourceSeq += 1;
-		this.lispSource = liveSource;
-		if (liveSidecar) this.layoutSidecar = normalizeLayoutSidecar(liveSidecar);
-		this.lastError = null;
-		this.dirty = true;
-		await this.reproject(this.lispSource, this.layoutSidecar);
-		if (loadSeq !== this.loadSeq || workflowId !== this.workflowId) return false;
+			const prevSource = this.lispSource;
+			const prevSidecar = normalizeLayoutSidecar(this.layoutSidecar);
+			const prevDirty = this.dirty;
+			const prevJustSaved = this.justSaved;
+			const prevSelectedNodeId = this.selectedNodeId;
+			const prevUndoStack = this.undoStack;
+			const prevRedoStack = this.redoStack;
 
-		if (this.isDraft) {
-			const res = await this.save();
-			if (!res) return false;
-		} else {
-			this.dirty = false;
+			const restorePrevious = async (err: string | null, conflict: SourceConflict | null) => {
+				if (loadSeq !== this.loadSeq || workflowId !== this.workflowId) return;
+				this.sourceSeq += 1;
+				this.lispSource = prevSource;
+				this.layoutSidecar = prevSidecar;
+				this.dirty = prevDirty;
+				this.justSaved = prevJustSaved;
+				this.selectedNodeId = prevSelectedNodeId;
+				this.undoStack = prevUndoStack;
+				this.redoStack = prevRedoStack;
+				await this.reproject(prevSource, prevSidecar);
+				if (loadSeq !== this.loadSeq || workflowId !== this.workflowId) return;
+				this.lastError = err;
+				this.conflict = conflict;
+			};
+
+			this.pushUndoSnapshot();
+			this.sourceSeq += 1;
+			this.lispSource = liveSource;
+			if (liveSidecar) this.layoutSidecar = normalizeLayoutSidecar(liveSidecar);
+			this.lastError = null;
+			this.dirty = true;
+			const reprojected = await this.reproject(this.lispSource, this.layoutSidecar);
+			if (loadSeq !== this.loadSeq || workflowId !== this.workflowId) return false;
+
+			if (this.isDraft) {
+				if (!reprojected) {
+					await restorePrevious(this.lastError ?? 'The live version could not be parsed.', null);
+					return false;
+				}
+				const res = await this.save();
+				if (loadSeq !== this.loadSeq || workflowId !== this.workflowId) return false;
+				if (!res) {
+					await restorePrevious(this.lastError, this.conflict);
+					return false;
+				}
+			} else {
+				this.dirty = false;
+			}
+			this.undoStack = [];
+			this.redoStack = [];
+			// Back to the live version: there is nothing "Saved" to report, only what is live.
+			this.justSaved = false;
+			return true;
+		} finally {
+			if (loadSeq === this.loadSeq && workflowId === this.workflowId) {
+				this.discarding = false;
+			}
 		}
-		this.undoStack = [];
-		this.redoStack = [];
-		// Back to the live version: there is nothing "Saved" to report, only what is live.
-		this.justSaved = false;
-		return true;
 	}
 
 	/** A new version may or may not be live (the server's current may follow the latest). */
@@ -1106,7 +1157,7 @@ export class LispStudioState {
 					this.layoutSidecar = normalizeLayoutSidecar(stored.layoutSidecarJson);
 				}
 				if (stored.currentVersion === stored.version) {
-					this.liveSource = stored.source;
+					this.liveSource = resolveWorkflowSource(stored.source, this.workflowName);
 					this.liveSidecar = normalizeLayoutSidecar(stored.layoutSidecarJson);
 				} else {
 					this.liveSource = null;

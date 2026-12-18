@@ -323,7 +323,7 @@ describe('LibraryView (M2)', () => {
 		vi.spyOn(core, 'connections').mockResolvedValue({ data: pageOf([connRow]), cursor: '3' });
 		await screen.getByTestId('kind-connections').click();
 		await screen.rerender({ scope: { spaceId: 'sp_mkt' }, kind: 'connections' });
-		await expect.element(screen.getByText('HubSpot')).toBeVisible();
+		await expect.element(screen.getByRole('link', { name: 'HubSpot' })).toBeVisible();
 		// Suppress unused var warning if first promise resolver isn't invoked after reject
 		expect(resolveConnections).toBeDefined();
 		await screen.unmount();
@@ -894,6 +894,39 @@ describe('LibraryView (M2)', () => {
 		await expect.poll(() => scans).toBe(2);
 		expect(wfSpy.mock.calls.filter((c) => c[0]?.size === SCAN)).toHaveLength(2);
 		await expect.element(screen.getByTestId('kind-records')).toHaveTextContent('Records 1');
+		await screen.unmount();
+	});
+
+	it('shows an App column in the connections table (SYN-981)', async () => {
+		const conn: ConnectionSummary = {
+			id: 'cn_1',
+			title: 'Public HTTPBin',
+			app: 'HTTP Bearer Token',
+			spaceId: 'sp_mkt',
+			spacePath: 'Marketing',
+			tags: [],
+			shares: [],
+			owner: null,
+			usedBy: 1,
+			credentials: 'API key',
+			health: { tone: 'ok', text: 'Working' },
+			needsAttention: false,
+			status: 'ACTIVE',
+			validUntil: null
+		};
+		mockWorkflows([]);
+		vi.spyOn(core, 'connections').mockResolvedValue({ data: pageOf([conn]), cursor: '1' });
+		vi.spyOn(core, 'runStates').mockResolvedValue({ data: [], cursor: '1' });
+
+		const screen = await render(LibraryView, {
+			scope: { spaceId: 'sp_mkt' },
+			kind: 'connections'
+		});
+		await expect.element(screen.getByText('HTTP Bearer Token')).toBeVisible();
+		const headers = [...screen.container.querySelectorAll('thead th')].map((el) =>
+			el.textContent?.trim()
+		);
+		expect(headers).toContain('App');
 		await screen.unmount();
 	});
 });

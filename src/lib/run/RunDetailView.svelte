@@ -9,6 +9,7 @@
 		defaultStep,
 		endReason,
 		statusHead,
+		statusWords,
 		stepTitle,
 		errorEnvelope,
 		envelopeWords,
@@ -410,6 +411,12 @@
 			return envelopeWords(runs);
 		return typeof step.error === 'string' ? step.error : json(step.error);
 	}
+	function attemptText(a: RunStep['attempts'][number], step: RunStep): string {
+		const raw = a.text ?? '';
+		if (a.outcome === 'failed' && /_error=true/.test(raw)) return stepErrorWords(step);
+		if (errorEnvelope(raw)) return statusWords(raw);
+		return raw;
+	}
 	function stepPermissionRefusal(step: RunStep) {
 		const runs = run ? errorEnvelope(run.error ?? run.statusText) : null;
 		const fallback =
@@ -631,7 +638,7 @@
 		{#if error}<p class="mt-3 text-support text-failed-text" role="alert">{error}</p>{/if}
 
 		<div class="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-split">
-			<div class="self-start">
+			<div class="min-w-0 self-start">
 				<ol class="rounded-container border border-hairline" aria-label="Steps" data-testid="steps">
 					{#each visibleSteps as s (s.stepId)}
 						{@const bar = bars.get(s.stepId)}
@@ -730,7 +737,7 @@
 			{#if selected}
 				<section
 					bind:this={stepDetailEl}
-					class="scroll-mt-4 rounded-container border border-hairline p-5"
+					class="min-w-0 scroll-mt-4 rounded-container border border-hairline p-5"
 					aria-label="Selected step"
 					data-testid="step-detail"
 				>
@@ -765,17 +772,15 @@
 						<ol class="mt-2 text-support" data-testid="attempts">
 							{#each selected.attempts as a, i (i)}
 								<li class="flex gap-3 border-t border-row py-1.5 first:border-t-0">
-									<span class="mono text-muted">{clockSeconds(a.at, tz)}</span>
+									<span class="shrink-0 mono text-muted">{clockSeconds(a.at, tz)}</span>
 									<span
-										class={a.outcome === 'completed'
+										class="min-w-0 flex-1 break-words {a.outcome === 'completed'
 											? 'text-ok-text'
 											: a.outcome === 'failed' || a.outcome === 'timed_out'
 												? 'text-failed-text'
-												: 'text-waiting-text'}
+												: 'text-waiting-text'}"
 									>
-										{a.outcome === 'failed' && /_error=true/.test(a.text ?? '')
-											? stepErrorWords(selected)
-											: a.text}
+										{attemptText(a, selected)}
 									</span>
 								</li>
 							{/each}

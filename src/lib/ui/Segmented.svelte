@@ -6,7 +6,7 @@
 		label,
 		onchange
 	}: {
-		options: { value: V; label: string }[];
+		options: { value: V; label: string; title?: string }[];
 		value: V;
 		label: string;
 		onchange?: (v: V) => void;
@@ -58,6 +58,7 @@
 			type="button"
 			role="radio"
 			aria-checked={value === o.value}
+			title={o.title}
 			tabindex={selectedIndex === i ? 0 : -1}
 			class="h-7 rounded-control px-2.5 text-support whitespace-nowrap {value === o.value
 				? 'bg-white font-medium text-ink ring-1 ring-hairline'

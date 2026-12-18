@@ -114,6 +114,9 @@ describe('a step in a run, in one line', () => {
 		expect(compactValue({ a: 1, b: 2, c: 3, d: 4 })).toBe('{a, b, c, …}');
 		expect(valueLine(undefined)).toBe('Nothing recorded');
 		expect(errorLine('')).toBe('');
+		expect(
+			errorLine('{"code":"ERR","message":"Simulated order check failed","category":"permanent"}')
+		).toBe('Simulated order check failed (ERR)');
 		expect(valueRows({ sku: 'A1', qty: 3, meta: { x: 1 } })).toEqual([
 			{ key: 'sku', value: 'A1' },
 			{ key: 'qty', value: '3' },

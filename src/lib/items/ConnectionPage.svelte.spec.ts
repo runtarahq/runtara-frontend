@@ -222,4 +222,18 @@ describe('ConnectionPage removal', () => {
 		expect(load).toHaveBeenCalledWith('cn_1');
 		await screen.unmount();
 	});
+
+	it('shows workspace name instead of em-dash in Used by for top-level workflows (SYN-984)', async () => {
+		const rootWorkflow = { ...workflow('wf_root', 'Root Sync'), spaceId: 'sp_top', spacePath: '' };
+		vi.spyOn(core, 'connectionOverview').mockResolvedValue({
+			data: overview([rootWorkflow]),
+			cursor: '1'
+		});
+
+		const screen = await render(ConnectionPage, { id: 'cn_1' });
+		const usedBy = screen.getByTestId('used-by');
+		await expect.element(usedBy).toMatchTextContent(/Acme/);
+		expect(usedBy.element().textContent).not.toContain('—');
+		await screen.unmount();
+	});
 });

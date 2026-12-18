@@ -11,6 +11,8 @@ export interface RunPlan {
 	/** The live version's inputs, by name. */
 	inputs: Record<string, SchemaField>;
 	label: TestRunLabel;
+	/** False when the backend explicitly reports the live version has not been compiled yet. */
+	compiled?: boolean;
 }
 
 function asRecord(v: unknown): Record<string, unknown> {
@@ -48,13 +50,33 @@ export function asksFirst(plan: RunPlan): boolean {
 	return Object.keys(plan.inputs).length > 0 || plan.label.asks;
 }
 
+/** True when the server refused to run a version that has never been saved/compiled yet. */
+export function isUnbuiltWorkflowError(message: string, code?: string | null): boolean {
+	if (code === 'workflow_not_runnable' || code === 'not_compiled') return true;
+	return /no compiled|not compiled|not built|has no (compiled|image|lisp source)|not been compiled|cannot run/i.test(
+		message
+	);
+}
+
 /** The plan of the version Run now starts: the live one, which may be older than the latest. */
 export async function loadRunPlan(workflowId: string): Promise<RunPlan> {
-	const latest = await core.workflowDetail(workflowId);
+	const [latest, versions] = await Promise.all([
+		core.workflowDetail(workflowId),
+		core.workflowVersions(workflowId).catch(() => null)
+	]);
 	const live = latest.currentVersionNumber;
 	const detail =
 		live && live !== latest.lastVersionNumber
 			? await core.workflowDetail(workflowId, live)
 			: latest;
-	return runPlanOf(detail);
+	const plan = runPlanOf(detail);
+	if (versions?.data?.length) {
+		const target =
+			versions.data.find((v) => v.versionNumber === plan.version) ??
+			versions.data.find((v) => v.isActive);
+		if (target && target.compiled === false) {
+			plan.compiled = false;
+		}
+	}
+	return plan;
 }

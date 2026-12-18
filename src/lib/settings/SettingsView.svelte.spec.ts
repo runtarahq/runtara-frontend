@@ -297,4 +297,16 @@ describe('SettingsView (M3.2)', () => {
 			.toHaveTextContent('The key could not be made.');
 		await screen.unmount();
 	});
+
+	it('shows local sign-in mode summary instead of 0 members in Settings (SYN-966, SYN-988)', async () => {
+		session.me = { ...session.me!, user_id: 'local', name: 'Local User' };
+		vi.spyOn(management, 'people').mockResolvedValue({ members: [], invitations: [] });
+		vi.spyOn(management, 'apiKeys').mockResolvedValue([]);
+
+		const screen = await render(SettingsView);
+		await expect
+			.element(screen.getByTestId('settings-people'))
+			.toMatchTextContent(/Local sign-in mode · 1 local user/);
+		await screen.unmount();
+	});
 });

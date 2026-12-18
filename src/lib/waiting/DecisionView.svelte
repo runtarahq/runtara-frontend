@@ -152,11 +152,11 @@
 </script>
 
 <div class="text-support text-muted">
-	{#if !preview && spaceHref}<a class="hover:text-ink" href={spaceHref}>
-			{decision.spacePath}
-		</a>{:else}{decision.spacePath}{/if}
-	·
-	{#if !preview}<a class="link" href="/workflows/{decision.workflowId}">
+	{#if decision.spacePath}{#if !preview && spaceHref}<a class="hover:text-ink" href={spaceHref}>
+				{decision.spacePath}
+			</a>{:else}{decision.spacePath}{/if}
+		·
+	{/if}{#if !preview}<a class="link" href="/workflows/{decision.workflowId}">
 			{decision.workflowName}
 		</a>{:else}{decision.workflowName}{/if}
 	·

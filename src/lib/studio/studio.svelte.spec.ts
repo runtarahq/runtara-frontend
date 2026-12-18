@@ -2038,5 +2038,109 @@ describe('LispStudioState (Chromium browser)', () => {
 			expect(store.dirty).toBe(false);
 			expect(store.canUndo).toBe(false);
 		});
+
+		it('discardDraft() on a draft over an uninitialized v1 (empty source) restores defaultLispTemplate', async () => {
+			const expectedStarter = defaultLispTemplate('Ops Audit Workflow');
+			const v2Draft = expectedStarter.replace('{:ok true}', '{:ok true :edited true}');
+			vi.spyOn(core, 'workflowDetail').mockResolvedValue({
+				...detail('wf_empty_v1', 1, 2),
+				name: 'Ops Audit Workflow',
+				lispSource: v2Draft
+			});
+			vi.spyOn(core, 'workflowSource').mockImplementation((_id, opts) =>
+				Promise.resolve(
+					opts?.version === 1
+						? storedSource('wf_empty_v1', '', 1, {
+								latestVersion: 2,
+								currentVersion: 1,
+								isLatest: false
+							})
+						: storedSource('wf_empty_v1', v2Draft, 2, {
+								currentVersion: 1,
+								isCurrent: false
+							})
+				)
+			);
+			const saveSpy = vi
+				.spyOn(core, 'saveWorkflowSource')
+				.mockResolvedValue(saveResult(2, { createdVersion: false, checksum: 'sum-2b' }));
+
+			const store = new LispStudioState();
+			store.autosaveEnabled = false;
+			await store.load('wf_empty_v1');
+			await vi.waitFor(() => expect(store.liveSource).toBe(expectedStarter));
+			expect(store.changeCount).not.toBeNull();
+
+			expect(await store.discardDraft()).toBe(true);
+			expect(saveSpy).toHaveBeenCalledTimes(1);
+			expect(saveSpy.mock.calls[0][1].source).toBe(expectedStarter);
+			expect(store.lispSource).toBe(expectedStarter);
+			expect(store.hasSyntaxError).toBe(false);
+			expect(store.dirty).toBe(false);
+			expect(store.changeCount).toBe(0);
+			expect(store.discarding).toBe(false);
+		});
+
+		it('discardDraft() fetches empty v1 source when liveSource is still null and falls back to defaultLispTemplate', async () => {
+			const expectedStarter = defaultLispTemplate('Ops Audit Workflow');
+			const v2Draft = expectedStarter.replace('{:ok true}', '{:ok true :step 1}');
+			vi.spyOn(core, 'workflowDetail').mockResolvedValue({
+				...detail('wf_empty_v1_lazy', 1, 2),
+				name: 'Ops Audit Workflow',
+				lispSource: v2Draft
+			});
+			vi.spyOn(core, 'workflowSource').mockImplementation((_id, opts) =>
+				Promise.resolve(
+					opts?.version === 1
+						? storedSource('wf_empty_v1_lazy', '', 1, {
+								latestVersion: 2,
+								currentVersion: 1,
+								isLatest: false
+							})
+						: storedSource('wf_empty_v1_lazy', v2Draft, 2, {
+								currentVersion: 1,
+								isCurrent: false
+							})
+				)
+			);
+			const saveSpy = vi
+				.spyOn(core, 'saveWorkflowSource')
+				.mockResolvedValue(saveResult(2, { createdVersion: false, checksum: 'sum-2c' }));
+
+			const store = new LispStudioState();
+			store.autosaveEnabled = false;
+			await store.load('wf_empty_v1_lazy');
+			// Simulate clicking Discard draft before background loadLiveSource resolves.
+			store.liveSource = null;
+
+			expect(await store.discardDraft()).toBe(true);
+			expect(saveSpy).toHaveBeenCalledTimes(1);
+			expect(saveSpy.mock.calls[0][1].source).toBe(expectedStarter);
+			expect(store.lispSource).toBe(expectedStarter);
+			expect(store.hasSyntaxError).toBe(false);
+			expect(store.dirty).toBe(false);
+		});
+
+		it('discardDraft() restores previous draft state when saving the revert fails', async () => {
+			serveVersions('wf_discard_fail', 4, 5, DRAFT);
+			vi.spyOn(core, 'saveWorkflowSource').mockRejectedValue(
+				new ApiRequestError(500, 'server_error', 'Could not write source')
+			);
+			const store = new LispStudioState();
+			store.autosaveEnabled = false;
+			await store.load('wf_discard_fail');
+			await vi.waitFor(() => expect(store.liveSource).toBe(LIVE));
+			const edited = DRAFT.replace('(wf/delay 10', '(wf/delay 30');
+			await store.setSource(edited);
+			expect(store.canUndo).toBe(true);
+
+			expect(await store.discardDraft()).toBe(false);
+			expect(store.lispSource).toBe(edited);
+			expect(store.dirty).toBe(true);
+			expect(store.canUndo).toBe(true);
+			expect(store.hasSyntaxError).toBe(false);
+			expect(store.lastError).toBe('Could not write source');
+			expect(store.discarding).toBe(false);
+		});
 	});
 });

@@ -276,11 +276,16 @@
 												</span>{/if}
 										</span>
 										<span class="block text-support text-muted">
-											{d.spacePath} · {d.status === 'answered'
-												? `${d.answered ? answerWords(d.answered).label : 'Answered'}${personName(d.answered?.by) ? ` by ${personName(d.answered?.by)}` : ''}`
-												: d.status === 'closed'
-													? 'Closed'
-													: ago(d.askedAt)}
+											{[
+												d.spacePath,
+												d.status === 'answered'
+													? `${d.answered ? answerWords(d.answered).label : 'Answered'}${personName(d.answered?.by) ? ` by ${personName(d.answered?.by)}` : ''}`
+													: d.status === 'closed'
+														? 'Closed'
+														: ago(d.askedAt)
+											]
+												.filter(Boolean)
+												.join(' · ')}
 										</span>
 									</span>
 								</button>

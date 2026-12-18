@@ -135,4 +135,41 @@ describe('RunStepPanel permissions & refusals', () => {
 			.not.toBeInTheDocument();
 		await ordinary.unmount();
 	});
+
+	it('shows the run error on a reached Error node when the runtime recorded no step entry (SYN-979)', async () => {
+		const errorNode: FlowNode = {
+			id: 'fail-1',
+			kind: 'Error',
+			label: 'Stop with an error',
+			span: { start: 0, end: 0, startLine: 1, startCol: 1, endLine: 1, endCol: 1 },
+			detail: {
+				kind: 'error',
+				category: 'permanent',
+				code: 'ERR',
+				message: '"Simulated order check failed"',
+				breakpoint: false
+			}
+		};
+		const screen = await render(RunStepPanel, {
+			flowGraph: FLOW_GRAPH,
+			node: errorNode,
+			runId: 'run_1',
+			run: makeRun({
+				status: 'failed',
+				error: JSON.stringify({
+					code: 'ERR',
+					message: 'Simulated order check failed',
+					category: 'permanent'
+				})
+			}),
+			reached: true
+		});
+
+		await expect.element(screen.getByTestId('inspector-run-line')).toMatchTextContent(/Failed/);
+		await expect
+			.element(screen.getByTestId('inspector-run-error'))
+			.toHaveTextContent('Simulated order check failed (ERR)');
+		await expect.element(screen.getByTestId('inspector-run-not-reached')).not.toBeInTheDocument();
+		await screen.unmount();
+	});
 });

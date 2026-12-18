@@ -5,6 +5,7 @@ import {
 	collectInScopeNamesFromGraph,
 	evaluateBindingChainPreview,
 	extractBindingNamesFromPattern,
+	normalizeStringInputExpr,
 	toPatchNumber
 } from './inspector-helpers';
 
@@ -393,5 +394,24 @@ describe('inspector-helpers', () => {
 				'[{:keys [a] :or {a {:nested "x } y"}}} {:keys [b] :or {b defaultB}}]'
 			)
 		).toEqual(['a', 'b']);
+	});
+
+	it('normalizeStringInputExpr quotes plain URLs and text while preserving Clojure expressions (SYN-983)', () => {
+		expect(normalizeStringInputExpr('')).toBe('');
+		expect(normalizeStringInputExpr('https://httpbin.org/get')).toBe('"https://httpbin.org/get"');
+		expect(normalizeStringInputExpr('http://localhost:8080/orders?limit=10')).toBe(
+			'"http://localhost:8080/orders?limit=10"'
+		);
+		expect(normalizeStringInputExpr('/v1/orders')).toBe('"/v1/orders"');
+		expect(normalizeStringInputExpr('ops@acme.example')).toBe('"ops@acme.example"');
+		expect(normalizeStringInputExpr('Order received for audit')).toBe('"Order received for audit"');
+		// Valid Clojure expressions & symbols stay untouched:
+		expect(normalizeStringInputExpr('"https://httpbin.org/get"')).toBe('"https://httpbin.org/get"');
+		expect(normalizeStringInputExpr('(:url data)')).toBe('(:url data)');
+		expect(normalizeStringInputExpr('(str "https://api.test/" (:id data))')).toBe(
+			'(str "https://api.test/" (:id data))'
+		);
+		expect(normalizeStringInputExpr('order-url')).toBe('order-url');
+		expect(normalizeStringInputExpr(':get')).toBe(':get');
 	});
 });

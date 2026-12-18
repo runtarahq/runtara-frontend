@@ -4,7 +4,7 @@ import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import type { RunStep } from '#lib/api/types.js';
 import type { FlowGraphView, FlowNode, UiEdit } from '../types';
-import { ensureWasmLoaded, projectLispFlowGraph } from '../wasm';
+import { ensureWasmLoaded, projectLispFlowGraph, setAgentCatalog } from '../wasm';
 import StudioInspector from './StudioInspector.svelte';
 
 const SOURCE = `(ns spec.panel-words
@@ -371,5 +371,53 @@ describe('StudioInspector.svelte (Chromium browser)', () => {
 		expect(document.querySelector('#ctrl-durable')).toBeNull();
 		expect(document.querySelector('#ctrl-step-id')).toBeNull();
 		expect(document.querySelector('#split-collection')).not.toBeNull();
+	});
+
+	it('marks empty required app-step inputs inline as required and clears when filled (SYN-976)', async () => {
+		await setAgentCatalog([
+			{
+				id: 'http',
+				name: 'HTTP',
+				description: 'HTTP requests',
+				hasSideEffects: true,
+				supportsConnections: true,
+				integrationIds: [],
+				capabilities: [
+					{
+						id: 'http-request',
+						name: 'HTTP Request',
+						description: 'Send an HTTP request',
+						inputType: 'object',
+						inputs: [
+							{
+								name: 'url',
+								displayName: 'URL',
+								type: 'string',
+								required: true,
+								description: 'Full URL to send the request to'
+							}
+						],
+						output: { type: 'object' },
+						hasSideEffects: true,
+						isIdempotent: false,
+						rateLimited: false,
+						trusted: true
+					}
+				]
+			}
+		]);
+		const { screen } = await mount('summarize');
+		const urlInput = page.getByLabelText(/URL/i);
+		await expect.element(urlInput).toBeVisible();
+		await userEvent.clear(urlInput);
+		await expect.element(page.getByTestId('cap-input-required-url')).toHaveTextContent('Required');
+		expect(urlInput.element().getAttribute('aria-invalid')).toBe('true');
+
+		await userEvent.type(urlInput, 'https://httpbin.org/get');
+		await expect
+			.poll(() => document.querySelector('[data-testid="cap-input-required-url"]'))
+			.toBeNull();
+		expect(urlInput.element().getAttribute('aria-invalid')).toBeNull();
+		await screen.unmount();
 	});
 });

@@ -311,7 +311,11 @@
 				options={[
 					{ value: 'all', label: 'All' },
 					{ value: 'failed', label: 'Failed' },
-					{ value: 'turned_away', label: 'Turned away' },
+					{
+						value: 'turned_away',
+						label: 'Turned away',
+						title: 'Runs skipped or rejected because another run for the same record was active'
+					},
 					{ value: 'suspended', label: 'Waiting' },
 					{ value: 'running', label: 'Running' },
 					{ value: 'completed', label: 'Finished' },
@@ -368,7 +372,7 @@
 			{#each workflows as w (w.id)}<option value={w.id}>{w.name}</option>{/each}
 		</select>
 		<input
-			class="h-8 w-full rounded-control border border-hairline px-3 text-support focus:border-border-focus sm:w-60"
+			class="h-8 w-full rounded-control border border-hairline px-3 text-support focus:border-border-focus sm:w-72"
 			placeholder="Search label, workflow or run id"
 			aria-label="Search runs"
 			bind:value={searchText}
@@ -509,7 +513,10 @@
 									</div>
 								</td>
 								<td class="hidden max-w-50 truncate pr-4 text-secondary sm:table-cell">
-									{r.spacePath || (r.spaceId === tree.top.id ? 'Not in a space' : space.name)}
+									{r.spacePath ||
+										(r.spaceId === tree.top.id && tree.spaces.length > 1
+											? 'Not in a space'
+											: space.name)}
 								</td>
 								<td class="hidden max-w-55 truncate pr-4 text-secondary sm:table-cell">
 									{starterColumn(r)}

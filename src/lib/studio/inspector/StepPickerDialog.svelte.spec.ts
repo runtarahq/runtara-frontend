@@ -281,7 +281,25 @@ describe('StepPickerDialog', () => {
 		expect(edits[0]).toEqual({
 			op: 'insertAt',
 			anchor: ANCHOR,
-			exprSource: '(wf/log :info "Order received")',
+			exprSource: '^{:id "log-2"} (wf/log :info "Order received")',
+			ensureRequires: [{ namespace: 'runtara.core', alias: 'wf' }]
+		});
+	});
+
+	it('gives Yes / no branch logs unique :id metadata so they never collide with existing logs (SYN-972)', async () => {
+		const { dialog, edits } = await mountPicker();
+		await userEvent.type(page.getByRole('combobox', { name: /Search steps/i }), 'yes');
+		await userEvent.keyboard('{Enter}');
+
+		const cond = dialog.getByLabelText('Yes when');
+		await userEvent.type(cond, '(:ok data)');
+		await userEvent.keyboard('{Enter}');
+		await expect.poll(() => edits.length).toBe(1);
+		expect(edits[0]).toEqual({
+			op: 'insertAt',
+			anchor: ANCHOR,
+			exprSource:
+				'(if (:ok data) ^{:id "then-log-1"} (wf/log :info "then") ^{:id "else-log-1"} (wf/log :info "else"))',
 			ensureRequires: [{ namespace: 'runtara.core', alias: 'wf' }]
 		});
 	});
@@ -420,5 +438,21 @@ describe('StepPickerDialog', () => {
 		});
 		await expect.element(page.getByTestId('studio-step-picker-apps-failed')).toBeVisible();
 		expect(groupNames()).toEqual(['Paths', 'Waiting', 'Other']);
+	});
+
+	it('accepts human-friendly duration units for Wait for a while (SYN-975)', async () => {
+		const { edits } = await mountPicker();
+		await userEvent.click(page.getByRole('option', { name: 'Wait for a while' }));
+		const amount = page.getByLabelText('How long', { exact: true });
+		const unit = page.getByLabelText('How long unit');
+		await expect.element(amount).toHaveFocus();
+		await userEvent.type(amount, '5');
+		await unit.selectOptions('minutes');
+		await userEvent.click(page.getByRole('button', { name: 'Add step' }));
+		await expect.poll(() => edits.length).toBe(1);
+		expect(edits[0]).toMatchObject({
+			op: 'insertAt',
+			exprSource: '^{:id "delay-1"} (wf/delay 300000)'
+		});
 	});
 });

@@ -238,7 +238,7 @@
 		connections:
 			'No connections yet. You connect an app the first time a workflow needs one, and it is kept here.',
 		records:
-			'No records here yet. A workflow keeps one record per label once its runs carry a label and save what they know: see Workflow settings › Records in the editor.'
+			'No records here yet. A workflow keeps one record per label (for example, one per order or customer) once its runs carry a label — configure this under Workflow settings › Records in the editor.'
 	});
 	const primaryHref = $derived(
 		kind === 'workflows'
@@ -430,11 +430,11 @@
 										Status
 									</th>
 								{:else if kind === 'connections'}
-									<th class="font-medium">Used by</th><th class="font-medium">Credentials</th><th
-										class="pr-4 font-medium"
+									<th class="font-medium">App</th><th class="font-medium">Used by</th><th
+										class="font-medium"
 									>
-										Health
-									</th>
+										Credentials
+									</th><th class="pr-4 font-medium"> Health </th>
 								{:else}
 									<th class="pr-6 text-right font-medium">Records</th><th class="font-medium">
 										Saves
@@ -493,6 +493,7 @@
 											</div>
 										</td>
 										{#if deep}<td class="pr-4 text-secondary">{cn.spacePath || space.name}</td>{/if}
+										<td class="pr-4 text-secondary">{cn.app}</td>
 										<td class="pr-4 text-secondary">
 											{cn.usedBy}
 											{cn.usedBy === 1 ? 'workflow' : 'workflows'}

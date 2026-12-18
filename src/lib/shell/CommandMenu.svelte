@@ -228,7 +228,10 @@
 		}
 		const showWaiting =
 			(!needle && (waitingMe > 0 || waitingTeam > 0)) ||
-			(!!needle && ('waiting on me'.includes(needle) || 'my teams'.includes(needle)));
+			(!!needle &&
+				['waiting on me', 'my teams', 'approvals', 'decisions', 'inbox'].some((w) =>
+					w.includes(needle)
+				));
 		if (showWaiting) {
 			const onlyTeam = waitingMe === 0 && waitingTeam > 0;
 			out.push({

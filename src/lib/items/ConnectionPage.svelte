@@ -150,7 +150,7 @@
 			<section class="mt-8" aria-label="Used by" data-testid="used-by">
 				<SectionHead title="USED BY · {d.usedBy.length}" />
 				{#if d.usedBy.length}
-					<WorkflowRows workflows={d.usedBy} showWhere class="mt-2" />
+					<WorkflowRows workflows={d.usedBy} showWhere spaceName={top.name} class="mt-2" />
 				{:else}
 					<p class="mt-3 text-support text-muted">No workflow uses {c.title} yet.</p>
 				{/if}
