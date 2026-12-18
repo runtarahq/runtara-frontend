@@ -12,7 +12,7 @@
 		type ConnectionOption
 	} from './connection-options';
 	import { checkInputs, initialDrafts, isNeeded, payloadOf, type Drafts } from './run-inputs';
-	import type { RunPlan } from './run-plan';
+	import { isUnbuiltWorkflowError, type RunPlan } from './run-plan';
 	import RunInputsForm from './RunInputsForm.svelte';
 
 	// Run now, for a workflow that takes inputs (audit H1): a form from what it says it takes,
@@ -122,9 +122,13 @@
 			serverError =
 				err instanceof ApiRequestError && err.status === 403
 					? `You can see ${workflowName} but not start it.`
-					: err instanceof ApiRequestError && err.status === 400
-						? `${workflowName} did not accept these inputs. ${serverWords(err.message)}`.trim()
-						: 'The run could not be started right now. Try again in a moment.';
+					: err instanceof ApiRequestError &&
+						  err.status === 400 &&
+						  isUnbuiltWorkflowError(err.message)
+						? `${workflowName} hasn't been built yet. Open it in the editor and save a version first.`
+						: err instanceof ApiRequestError && err.status === 400
+							? `${workflowName} did not accept these inputs. ${serverWords(err.message)}`.trim()
+							: 'The run could not be started right now. Try again in a moment.';
 		} finally {
 			sending = false;
 		}

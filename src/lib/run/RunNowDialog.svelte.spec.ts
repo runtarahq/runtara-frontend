@@ -293,4 +293,27 @@ describe('RunNowDialog', () => {
 			.toHaveTextContent('Text stats did not accept these inputs. Text is too long.');
 		expect(mockGoto).not.toHaveBeenCalled();
 	});
+
+	it('explains when a workflow has not been built yet instead of blaming inputs (SYN-978)', async () => {
+		vi.spyOn(core, 'executeWorkflow').mockRejectedValue(
+			new ApiRequestError(
+				400,
+				'not_compiled',
+				'Cannot execute workflow wf_1: version 1 has no compiled image'
+			)
+		);
+		await render(RunNowDialog, {
+			open: true,
+			workflowId: 'wf_1',
+			workflowName: 'Daily Order Check',
+			plan: plan({ text: { type: 'string', required: true } })
+		});
+		await page.getByLabelText('Text').fill('hello');
+		await page.getByRole('button', { name: 'Start the run' }).click();
+		await expect
+			.element(page.getByTestId('run-now-error'))
+			.toHaveTextContent(
+				"Daily Order Check hasn't been built yet. Open it in the editor and save a version first."
+			);
+	});
 });

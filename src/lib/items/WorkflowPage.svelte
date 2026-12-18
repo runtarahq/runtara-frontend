@@ -23,7 +23,12 @@
 	import { recordCountQuery } from '#lib/records/query.js';
 	import RecordsView from '#lib/records/RecordsView.svelte';
 	import RunNowDialog from '#lib/run/RunNowDialog.svelte';
-	import { asksFirst, loadRunPlan, type RunPlan } from '#lib/run/run-plan.js';
+	import {
+		asksFirst,
+		isUnbuiltWorkflowError,
+		loadRunPlan,
+		type RunPlan
+	} from '#lib/run/run-plan.js';
 	import ItemHeader from './ItemHeader.svelte';
 	import ItemMissing from './ItemMissing.svelte';
 	import SectionHead from './SectionHead.svelte';
@@ -158,10 +163,15 @@
 			);
 			void goto(`/runs/${encodeURIComponent(res.instanceId)}`);
 		} catch (e) {
+			const unbuilt = e instanceof ApiRequestError && isUnbuiltWorkflowError(e.message);
 			notify({
 				tone: 'error',
-				title: `${w.name} could not be started`,
-				text: e instanceof ApiRequestError ? e.message : 'Try again in a moment.'
+				title: unbuilt ? `${w.name} hasn't been built yet` : `${w.name} could not be started`,
+				text: unbuilt
+					? 'Open it in the editor and save a version before running it.'
+					: e instanceof ApiRequestError
+						? e.message
+						: 'Try again in a moment.'
 			});
 		} finally {
 			runningNow = false;

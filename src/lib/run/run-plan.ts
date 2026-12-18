@@ -48,6 +48,13 @@ export function asksFirst(plan: RunPlan): boolean {
 	return Object.keys(plan.inputs).length > 0 || plan.label.asks;
 }
 
+/** True when the server refused to run a version that has never been compiled/built yet. */
+export function isUnbuiltWorkflowError(message: string): boolean {
+	return /no compiled|not compiled|not built|has no (compiled|image)|not been compiled/i.test(
+		message
+	);
+}
+
 /** The plan of the version Run now starts: the live one, which may be older than the latest. */
 export async function loadRunPlan(workflowId: string): Promise<RunPlan> {
 	const latest = await core.workflowDetail(workflowId);
