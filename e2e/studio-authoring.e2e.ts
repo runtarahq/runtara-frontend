@@ -194,7 +194,7 @@ test.describe('F06 · Visual Step Insertion — Tier 1', () => {
 			const beforeCount = await steps.count();
 
 			const dialog = await openStepPickerFromEdge(page, 0);
-			await pickStep(page, 'Wait for a while', { 'How long, in milliseconds': '250' });
+			await pickStep(page, 'Wait for a while', { 'How long': '250' });
 			await expect(dialog).toBeHidden();
 
 			await expect(steps).toHaveCount(beforeCount + 1);
@@ -254,7 +254,7 @@ test.describe('F06 · Visual Step Insertion — Tier 2', () => {
 			expect(initialSource).not.toContain('(let [');
 
 			const dialog = await openStepPickerFromEdge(page, 0);
-			await pickStep(page, 'Wait for a while', { 'How long, in milliseconds': '100' });
+			await pickStep(page, 'Wait for a while', { 'How long': '100' });
 			await expect(dialog).toBeHidden();
 
 			const updatedSource = await getCodeMirrorText(page);
@@ -271,7 +271,7 @@ test.describe('F06 · Visual Step Insertion — Tier 2', () => {
 			await setViewMode(page, 'Split');
 
 			const dialog = await openStepPickerFromEdge(page, 0);
-			await pickStep(page, 'Wait for a while', { 'How long, in milliseconds': '100' });
+			await pickStep(page, 'Wait for a while', { 'How long': '100' });
 			await expect(dialog).toBeHidden();
 
 			const updatedSource = await getCodeMirrorText(page);
@@ -1100,7 +1100,7 @@ test.describe('F10 · Undo / Redo Stack — Tier 1', () => {
 			const steps = page.getByTestId('studio-canvas').getByTestId('studio-node-step');
 
 			const dialog = await openStepPickerFromEdge(page, 0);
-			await pickStep(page, 'Wait for a while', { 'How long, in milliseconds': '150' });
+			await pickStep(page, 'Wait for a while', { 'How long': '150' });
 			await expect(dialog).toBeHidden();
 			await expect(steps).toHaveCount(2);
 
@@ -1116,7 +1116,7 @@ test.describe('F10 · Undo / Redo Stack — Tier 1', () => {
 			const steps = page.getByTestId('studio-canvas').getByTestId('studio-node-step');
 
 			const dialog = await openStepPickerFromEdge(page, 0);
-			await pickStep(page, 'Wait for a while', { 'How long, in milliseconds': '150' });
+			await pickStep(page, 'Wait for a while', { 'How long': '150' });
 			await expect(dialog).toBeHidden();
 			await expect(steps).toHaveCount(2);
 
@@ -1161,7 +1161,7 @@ test.describe('F10 · Undo / Redo Stack — Tier 1', () => {
 			const s0 = await getCodeMirrorText(page);
 
 			const dialog = await openStepPickerFromEdge(page, 0);
-			await pickStep(page, 'Wait for a while', { 'How long, in milliseconds': '200' });
+			await pickStep(page, 'Wait for a while', { 'How long': '200' });
 			await expect(dialog).toBeHidden();
 			const s1 = await getCodeMirrorText(page);
 			expect(s1).toContain('wf/delay');
@@ -1196,7 +1196,7 @@ test.describe('F10 · Undo / Redo Stack — Tier 2', () => {
 			await expect(redoBtn).toBeDisabled();
 
 			const dialog = await openStepPickerFromEdge(page, 0);
-			await pickStep(page, 'Wait for a while', { 'How long, in milliseconds': '100' });
+			await pickStep(page, 'Wait for a while', { 'How long': '100' });
 			await expect(dialog).toBeHidden();
 
 			await page.getByRole('button', { name: /Undo/i }).click();

@@ -15,6 +15,7 @@
 		value = $bindable(''),
 		placeholder = '',
 		readonly = false,
+		firstSetting = false,
 		oninput,
 		oncommit
 	}: {
@@ -24,6 +25,7 @@
 		value: string;
 		placeholder?: string;
 		readonly?: boolean;
+		firstSetting?: boolean;
 		oninput?: () => void;
 		oncommit?: () => void;
 	} = $props();
@@ -75,6 +77,7 @@
 		<div class="flex gap-2">
 			<input
 				{id}
+				data-first-setting={firstSetting ? '' : undefined}
 				type="text"
 				inputmode="decimal"
 				disabled={readonly}

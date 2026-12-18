@@ -70,6 +70,7 @@
 	} from './picker-catalog';
 	import type { FlowGraphView, InsertAnchor, RequireSpecInput, UiEdit } from '../types';
 	import { kindWords, sentenceCase } from '../words';
+	import DurationInput from './DurationInput.svelte';
 	import { placePopover } from './popover-placement';
 
 	const STATIC_OPTIONS: PickerOption[] = [
@@ -981,18 +982,13 @@
 							/>
 						</div>
 					{:else if settingsFor.kind === 'delay'}
-						<div>
-							<label for="picker-duration" class={labelClass}>How long, in milliseconds</label>
-							<input
-								id="picker-duration"
-								data-first-setting
-								type="text"
-								inputmode="numeric"
-								placeholder="e.g. 500"
-								bind:value={durationDraft}
-								class={inputClass}
-							/>
-						</div>
+						<DurationInput
+							id="picker-duration"
+							label="How long"
+							placeholder="e.g. 5"
+							bind:value={durationDraft}
+							firstSetting
+						/>
 					{:else if settingsFor.kind === 'binding'}
 						<div>
 							<label for="picker-value" class={labelClass}>Value</label>

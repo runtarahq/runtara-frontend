@@ -439,4 +439,20 @@ describe('StepPickerDialog', () => {
 		await expect.element(page.getByTestId('studio-step-picker-apps-failed')).toBeVisible();
 		expect(groupNames()).toEqual(['Paths', 'Waiting', 'Other']);
 	});
+
+	it('accepts human-friendly duration units for Wait for a while (SYN-975)', async () => {
+		const { edits } = await mountPicker();
+		await userEvent.click(page.getByRole('option', { name: 'Wait for a while' }));
+		const amount = page.getByLabelText('How long', { exact: true });
+		const unit = page.getByLabelText('How long unit');
+		await expect.element(amount).toHaveFocus();
+		await userEvent.type(amount, '5');
+		await unit.selectOptions('minutes');
+		await userEvent.click(page.getByRole('button', { name: 'Add step' }));
+		await expect.poll(() => edits.length).toBe(1);
+		expect(edits[0]).toMatchObject({
+			op: 'insertAt',
+			exprSource: '^{:id "delay-1"} (wf/delay 300000)'
+		});
+	});
 });

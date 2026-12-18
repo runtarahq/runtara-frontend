@@ -408,7 +408,7 @@ describe('StudioWorkspace.svelte (Chromium browser)', () => {
 		// Now insert wf/delay -> auto-wraps single expr in (let [...]) and adds [runtara.core :as wf]
 		await userEvent.click(dialog.getByRole('button', { name: 'Back', exact: true }));
 		await userEvent.click(dialog.getByRole('option', { name: 'Wait for a while' }));
-		await userEvent.fill(dialog.getByLabelText(/How long/i), '500');
+		await userEvent.fill(dialog.getByLabelText('How long', { exact: true }), '500');
 		await userEvent.click(dialog.getByRole('button', { name: 'Add step' }));
 		await expect.element(dialog).not.toBeInTheDocument();
 
@@ -711,7 +711,7 @@ describe('StudioWorkspace.svelte (Chromium browser)', () => {
 		expect(store.hasErrorDiagnostics).toBe(false);
 
 		// 2. Wait for a while (auto-generates :id "delay-1")
-		await addStep('Wait for a while', /How long/, '500');
+		await addStep('Wait for a while', /^How long$/, '500');
 		expect(store.lispSource).toContain(':id "delay-1"');
 		expect(store.hasErrorDiagnostics).toBe(false);
 
