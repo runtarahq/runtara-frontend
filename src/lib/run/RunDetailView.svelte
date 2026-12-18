@@ -908,6 +908,34 @@
 							{/if}
 						</details>
 					{:else}
+						{#if selected.decision}
+							<div
+								class="mt-5 rounded-control border border-hairline bg-tint p-3.5 text-support"
+								data-testid="step-decision"
+							>
+								<div class="flex flex-wrap items-center justify-between gap-2">
+									<h3 class="text-micro font-semibold tracking-eyebrow text-muted">DECISION</h3>
+									<span class="text-meta text-muted capitalize">{selected.decision.status}</span>
+								</div>
+								{#if selected.decision.answeredByName || selected.decision.answeredBy || selected.decision.acceptedAt}
+									<p class="mt-1.5 text-support text-secondary">
+										Answered{#if selected.decision.answeredByName || selected.decision.answeredBy}
+											{' '}by <strong class="font-medium text-ink">
+												{selected.decision.answeredByName || selected.decision.answeredBy}
+											</strong>{/if}{#if selected.decision.acceptedAt}
+											{' '}· {ago(selected.decision.acceptedAt)}{/if}
+									</p>
+								{/if}
+								{#if selected.decision.note}
+									<p
+										class="mt-2 rounded-control border border-hairline bg-white px-3 py-2 text-support text-ink whitespace-pre-wrap"
+										data-testid="step-decision-note"
+									>
+										{selected.decision.note}
+									</p>
+								{/if}
+							</div>
+						{/if}
 						<h3 class="mt-5 text-micro font-semibold tracking-eyebrow text-muted">INPUT</h3>
 						<!-- Scrollable content must be reachable by keyboard (WCAG scrollable-region-focusable). -->
 						<!-- svelte-ignore a11y_no_noninteractive_tabindex -->

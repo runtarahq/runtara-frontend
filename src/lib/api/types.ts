@@ -834,6 +834,17 @@ export interface StepAttempt {
 	text: string;
 }
 
+export interface RunStepDecision {
+	requestId: string;
+	stepId: string;
+	status: string;
+	answeredBy?: string | null;
+	answeredByName?: string | null;
+	note?: string | null;
+	acceptedAt?: string | null;
+	value?: unknown;
+}
+
 export interface RunStep {
 	stepId: Id;
 	number: number;
@@ -851,6 +862,8 @@ export interface RunStep {
 	connection: { id: Id; title: string } | null;
 	attempts: StepAttempt[];
 	iterationStats?: { completed: number; total: number; failed: number };
+	/** Decision metadata (note, responder, timestamp, value) when this step waited on a human. */
+	decision?: RunStepDecision | null;
 	/**
 	 * NEW (runtara 16): whether the author named the step. An unnamed step is shown by its kind;
 	 * its id says nothing about it.

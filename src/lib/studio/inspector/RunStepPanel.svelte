@@ -246,6 +246,37 @@
 			</section>
 		{/if}
 
+		{#if runStep?.decision}
+			<section
+				class="border-b border-hairline px-4 py-3"
+				aria-label="Decision"
+				data-testid="inspector-run-decision"
+			>
+				<h3 class="text-meta font-medium text-muted">Decision</h3>
+				<dl class="mt-1 space-y-1">
+					{#if runStep.decision.answeredByName || runStep.decision.answeredBy}
+						<div class="flex gap-3 text-support">
+							<dt class="w-28 shrink-0 text-secondary">Answered by</dt>
+							<dd class="min-w-0 flex-1 text-meta break-words text-ink">
+								{runStep.decision.answeredByName || runStep.decision.answeredBy}
+							</dd>
+						</div>
+					{/if}
+					{#if runStep.decision.note}
+						<div class="flex gap-3 text-support">
+							<dt class="w-28 shrink-0 text-secondary">Note</dt>
+							<dd
+								class="min-w-0 flex-1 text-meta break-words whitespace-pre-wrap text-ink"
+								data-testid="inspector-run-decision-note"
+							>
+								{runStep.decision.note}
+							</dd>
+						</div>
+					{/if}
+				</dl>
+			</section>
+		{/if}
+
 		{#if showGot}
 			<section class="border-b border-hairline px-4 py-3" aria-label="What it got">
 				<h3 class="text-meta font-medium text-muted">What it got</h3>
