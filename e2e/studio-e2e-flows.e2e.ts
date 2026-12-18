@@ -812,17 +812,10 @@ test.describe('Tier 3 — Cross-Feature Pairwise Combinations', () => {
 			const runBtn = page.getByRole('button', { name: /^Test run$/i });
 			await runBtn.click();
 			const runDialog = page.getByRole('dialog', { name: /Test run/i }).first();
-			if (await runDialog.isVisible().catch(() => false)) {
-				const orderInput = runDialog.getByLabel(/orderId/i).first();
-				if (await orderInput.isVisible().catch(() => false)) {
-					await orderInput.fill('ord-101');
-				}
-				const amountInput = runDialog.getByLabel(/amount/i).first();
-				if (await amountInput.isVisible().catch(() => false)) {
-					await amountInput.fill('150');
-				}
-				await runDialog.getByRole('button', { name: /^Run$/ }).click();
-			}
+			await expect(runDialog).toBeVisible();
+			await runDialog.locator('#run-input-orderId').fill('ord-101');
+			await runDialog.locator('#run-input-amount').fill('150');
+			await runDialog.getByRole('button', { name: /^Run$/ }).click();
 
 			const execRes = await executeResPromise;
 			expect(execRes.ok()).toBe(true);
@@ -1101,21 +1094,11 @@ test.describe('Tier 4 — Real-World Application Scenarios', () => {
 			);
 			await page.getByRole('button', { name: /^Test run$/i }).click();
 			const runDialog = page.getByRole('dialog', { name: /Test run/i }).first();
-			if (await runDialog.isVisible().catch(() => false)) {
-				const skuInput = runDialog.getByLabel(/sku/i).first();
-				if (await skuInput.isVisible().catch(() => false)) {
-					await skuInput.fill('SKU-900');
-				}
-				const qtyInput = runDialog.getByLabel(/qty/i).first();
-				if (await qtyInput.isVisible().catch(() => false)) {
-					await qtyInput.fill('10');
-				}
-				const priceInput = runDialog.getByLabel(/unitPrice/i).first();
-				if (await priceInput.isVisible().catch(() => false)) {
-					await priceInput.fill('19.5');
-				}
-				await runDialog.getByRole('button', { name: /^Run$/ }).click();
-			}
+			await expect(runDialog).toBeVisible();
+			await runDialog.locator('#run-input-sku').fill('SKU-900');
+			await runDialog.locator('#run-input-qty').fill('10');
+			await runDialog.locator('#run-input-unitPrice').fill('19.5');
+			await runDialog.getByRole('button', { name: /^Run$/ }).click();
 
 			const execRes = await executeResPromise;
 			expect(execRes.ok()).toBe(true);
