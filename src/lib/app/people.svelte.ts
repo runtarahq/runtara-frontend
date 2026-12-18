@@ -42,8 +42,13 @@ function load() {
 export function personName(id: string | null | undefined): string | null {
 	if (!id) return null;
 	load();
-	if (cache.tenant !== session.tenant) return null;
-	return cache.names[id] ?? null;
+	if (cache.tenant === session.tenant && cache.names[id]) {
+		return cache.names[id];
+	}
+	if (session.me?.user_id === id) {
+		return session.me.name ?? session.me.email ?? null;
+	}
+	return null;
 }
 
 /** Members whose name or email contains `query` (case-insensitive), at most `limit`. */

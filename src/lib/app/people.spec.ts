@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { management } from '#lib/api/client.js';
-import { runPhrase } from '#lib/run/run-label.js';
+import { runPhrase, starterColumn } from '#lib/run/run-label.js';
 import { personName } from './people.svelte';
+import { session } from './session.svelte';
 
 describe('who a subject is, by name', () => {
 	it('reads the members once and names a run by who started it', async () => {
@@ -38,5 +39,24 @@ describe('who a subject is, by name', () => {
 			/^the run Lena started /
 		);
 		expect(runPhrase({ startedBy: 'manual', startedAt: at })).toMatch(/^the run started by hand /);
+	});
+
+	it('falls back to session.me when members list is empty in local auth mode (SYN-979)', () => {
+		const prevMe = session.me;
+		try {
+			session.me = {
+				user_id: 'local',
+				name: 'Local User',
+				email: null,
+				tenant_id: 'evaluation',
+				role: 'owner',
+				permissions: [],
+				permissions_enforced: false
+			};
+			expect(personName('local')).toBe('Local User');
+			expect(starterColumn({ startedBy: 'manual', startedByUser: 'local' })).toBe('Local User');
+		} finally {
+			session.me = prevMe;
+		}
 	});
 });

@@ -47,6 +47,9 @@
 	const openRunHref = $derived(`/runs/${encodeURIComponent(runId)}`);
 	const isStart = $derived(node?.kind === 'Start');
 	const isFinish = $derived(node?.kind === 'Finish');
+	const failedErrorNode = $derived(
+		!runStep && node?.kind === 'Error' && run?.status === 'failed' && reached
+	);
 
 	const heading = $derived.by(() => {
 		if (!node || isStart) return flowGraph.workflowName || 'This run';
@@ -74,6 +77,9 @@
 				text: `${runLabel.text}${took ? ` · ${took}` : ''} · ${runName(run)}`
 			};
 		}
+		if (failedErrorNode) {
+			return { tone: 'failed' as const, text: 'Failed · in this run' };
+		}
 		if (!reached) return { tone: 'muted' as const, text: 'Not reached in this run' };
 		return null;
 	});
@@ -84,7 +90,11 @@
 			: null
 	);
 	const error = $derived(
-		runStep?.status === 'failed' && !refusal ? errorLine(runStep.error, 400) : ''
+		runStep?.status === 'failed' && !refusal
+			? errorLine(runStep.error, 400)
+			: failedErrorNode
+				? errorLine(run?.error ?? run?.statusText, 400)
+				: ''
 	);
 	const ai = $derived(runStep ? aiStepView(runStep) : null);
 	const narrowedPermissionRows = $derived.by(() => {
@@ -182,7 +192,7 @@
 	</header>
 
 	<div class="min-h-0 flex-1 overflow-y-auto">
-		{#if node && !isStart && !isFinish && !runStep}
+		{#if node && !isStart && !isFinish && !runStep && !failedErrorNode}
 			<section class="border-b border-hairline px-4 py-3">
 				<p class="text-support text-secondary" data-testid="inspector-run-not-reached">
 					{reached

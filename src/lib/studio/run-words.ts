@@ -3,6 +3,7 @@
 // returned in one line. Nothing here is invented: what a run did not record is "Nothing recorded".
 import type { RunStatus, RunStep, RunSummary, StatusLabel, StepStatus } from '#lib/api/types.js';
 import { clock, duration } from '#lib/domain/format.js';
+import { envelopeWords, errorEnvelope } from '#lib/domain/run.js';
 import { runStatusLabel } from '#lib/domain/status.js';
 import type { FlowEdge, FlowGraphView, FlowNode } from './types';
 import { branchWords } from './words';
@@ -162,8 +163,10 @@ export function valueLine(v: unknown, max = 80): string {
 export function errorLine(error: unknown, max = 120): string {
 	if (error === null || error === undefined || error === '') return '';
 	let out: string;
-	if (typeof error === 'string') out = error;
-	else if (typeof error === 'object' && 'message' in error) {
+	if (typeof error === 'string') {
+		const env = errorEnvelope(error);
+		out = env ? envelopeWords(env) : error;
+	} else if (typeof error === 'object' && 'message' in error) {
 		const message = error.message;
 		out = typeof message === 'string' ? message : safeJson(message, max);
 	} else {
