@@ -3,6 +3,7 @@
 	// with an error, another workflow, and the patterns (yes/no, paths, route by value, at the
 	// same time, for each, repeat, if it fails). Edits apply as they are made.
 	import { onDestroy, untrack, type Snippet } from 'svelte';
+	import Button from '#lib/ui/Button.svelte';
 	import { stepIdProblem } from '#lib/domain/step-id.js';
 	import type {
 		ErrorCategory,
@@ -100,6 +101,15 @@
 	let actionKeyDraft = $state('');
 	let onWaitSignalVarDraft = $state('');
 	let actionCorrelationDraft = $state<KvEntry[]>([]);
+	let waitMessageDraft = $state('');
+	let waitMessageIsText = $state(true);
+	let waitAssigneeDraft = $state('');
+	let waitAssigneeMode = $state<'anyone' | 'person' | 'team' | 'expr'>('anyone');
+	let waitAssigneeTarget = $state('');
+	let waitChoicesDraft = $state<string[]>([]);
+	let waitChoiceFieldName = $state('decision');
+	let newWaitChoice = $state('');
+	let waitIncludeMetaDraft = $state(false);
 
 	// WaitForInstances
 	let instanceIdsDraft = $state('');
@@ -186,14 +196,50 @@
 				durableDraft = durableOf(detail.durable);
 				breakpointDraft = detail.breakpoint;
 				break;
-			case 'waitForSignal':
+			case 'waitForSignal': {
 				timeoutMsDraft = detail.timeoutMs ?? '';
 				actionKeyDraft = detail.actionKey ?? '';
 				onWaitSignalVarDraft = detail.onWaitSignalVar ?? '';
 				actionCorrelationDraft = recordToEntries(detail.actionCorrelation);
 				kvEntriesDraft = recordToEntries(detail.actionContext);
+				const rawMsg = detail.message ?? '';
+				const msgText = rawMsg ? literalText(rawMsg) : '';
+				waitMessageIsText = !rawMsg || msgText !== null;
+				waitMessageDraft = rawMsg ? (msgText ?? rawMsg) : '';
+				waitAssigneeDraft = detail.assignee ?? '';
+				const personMatch = /^\{\s*:person-id\s+"([^"]*)"\s*\}$/.exec(waitAssigneeDraft.trim());
+				const teamMatch = /^\{\s*:team-id\s+"([^"]*)"\s*\}$/.exec(waitAssigneeDraft.trim());
+				if (!waitAssigneeDraft.trim()) {
+					waitAssigneeMode = 'anyone';
+					waitAssigneeTarget = '';
+				} else if (personMatch) {
+					waitAssigneeMode = 'person';
+					waitAssigneeTarget = personMatch[1];
+				} else if (teamMatch) {
+					waitAssigneeMode = 'team';
+					waitAssigneeTarget = teamMatch[1];
+				} else {
+					waitAssigneeMode = 'expr';
+					waitAssigneeTarget = waitAssigneeDraft;
+				}
+				waitIncludeMetaDraft = Boolean(detail.includeMeta);
+				const schemaEntries = Object.entries(detail.responseSchema ?? {});
+				const enumEntry = schemaEntries.find(([, raw]) => {
+					const rec = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null;
+					return Array.isArray(rec?.enum) && rec.enum.length > 0;
+				});
+				if (enumEntry) {
+					waitChoiceFieldName = enumEntry[0];
+					const rec = enumEntry[1] as Record<string, unknown>;
+					waitChoicesDraft = (rec.enum as unknown[]).map((v) => String(v));
+				} else {
+					waitChoiceFieldName = 'decision';
+					waitChoicesDraft = [];
+				}
+				newWaitChoice = '';
 				breakpointDraft = detail.breakpoint;
 				break;
+			}
 			case 'waitForInstances':
 				instanceIdsDraft = detail.instanceIds;
 				waitModeDraft = detail.mode === 'any' ? 'any' : 'all';
@@ -370,11 +416,39 @@
 				const timeoutPatch = toPatchString(detail.timeoutMs, timeoutMsDraft);
 				const actionKeyPatch = toPatchString(detail.actionKey, actionKeyDraft);
 				const signalVarPatch = toPatchString(detail.onWaitSignalVar, onWaitSignalVarDraft);
+				const nextWaitMsg = waitMessageDraft.trim()
+					? waitMessageIsText
+						? JSON.stringify(waitMessageDraft)
+						: waitMessageDraft.trim()
+					: '';
+				const waitMessagePatch = toPatchString(detail.message, nextWaitMsg);
+				const resolvedAssignee =
+					waitAssigneeMode === 'anyone'
+						? ''
+						: waitAssigneeMode === 'person'
+							? waitAssigneeTarget.trim()
+								? `{:person-id ${JSON.stringify(waitAssigneeTarget.trim())}}`
+								: ''
+							: waitAssigneeMode === 'team'
+								? waitAssigneeTarget.trim()
+									? `{:team-id ${JSON.stringify(waitAssigneeTarget.trim())}}`
+									: ''
+								: waitAssigneeTarget.trim();
+				const waitAssigneePatch = toPatchString(detail.assignee, resolvedAssignee);
+				const includeMetaPatch =
+					waitIncludeMetaDraft !== Boolean(detail.includeMeta)
+						? waitIncludeMetaDraft
+							? true
+							: null
+						: undefined;
 				return {
 					op: 'updateStepConfig',
 					nodeId: node.id,
 					...idPart,
 					...(timeoutPatch !== undefined ? { timeoutMs: timeoutPatch } : {}),
+					...(waitMessagePatch !== undefined ? { waitMessage: waitMessagePatch } : {}),
+					...(waitAssigneePatch !== undefined ? { waitAssignee: waitAssigneePatch } : {}),
+					...(includeMetaPatch !== undefined ? { includeMeta: includeMetaPatch } : {}),
 					...(actionKeyPatch !== undefined ? { actionKey: actionKeyPatch } : {}),
 					...(signalVarPatch !== undefined ? { onWaitSignalVar: signalVarPatch } : {}),
 					...recordPatch('actionCorrelation', detail.actionCorrelation, actionCorrelationDraft),
@@ -583,6 +657,52 @@
 				}))
 			: []
 	);
+
+	function convertRawResponseSchema(
+		rawSchema?: Record<string, unknown>
+	): Record<string, import('../types').SchemaFieldInput> {
+		const out: Record<string, import('../types').SchemaFieldInput> = {};
+		for (const [k, raw] of Object.entries(rawSchema ?? {})) {
+			if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+			const r = raw as Record<string, unknown>;
+			out[k] = {
+				type: (typeof r.type === 'string' ? r.type : 'string') as import('../types').DataType,
+				required: Boolean(r.required),
+				description: typeof r.description === 'string' ? r.description : null,
+				enum: Array.isArray(r.enum) ? r.enum : null
+			};
+		}
+		return out;
+	}
+
+	async function applyWaitChoices(choices: string[]) {
+		if (readonly || detail.kind !== 'waitForSignal') return;
+		const cleaned = choices.map((c) => c.trim()).filter(Boolean);
+		waitChoicesDraft = cleaned;
+		const schema = convertRawResponseSchema(detail.responseSchema);
+		if (cleaned.length > 0) {
+			schema[waitChoiceFieldName] = {
+				...(schema[waitChoiceFieldName] ?? { type: 'string' }),
+				type: 'string',
+				required: true,
+				enum: cleaned
+			};
+		} else {
+			delete schema[waitChoiceFieldName];
+		}
+		await onApplyEdit({
+			op: 'updateStepConfig',
+			nodeId: node.id,
+			responseSchema: schema
+		});
+	}
+
+	function addWaitChoice() {
+		const val = newWaitChoice.trim();
+		if (!val || waitChoicesDraft.includes(val)) return;
+		newWaitChoice = '';
+		void applyWaitChoices([...waitChoicesDraft, val]);
+	}
 </script>
 
 {#snippet messageField(id: string, label: string)}
@@ -812,7 +932,125 @@
 		</PanelSection>
 	{:else if detail.kind === 'waitForSignal'}
 		<PanelSection title="What it does">
-			<p class="text-support text-secondary">Waits until it is answered.</p>
+			<p class="text-support text-secondary">
+				Waits until a person or system answers.
+			</p>
+			<div>
+				<label for="sig-message" class={LABEL_CLASS}>Question or instructions</label>
+				<textarea
+					id="sig-message"
+					rows={2}
+					disabled={readonly}
+					placeholder="e.g. Approve payment before sending?"
+					bind:value={waitMessageDraft}
+					oninput={typed}
+					onblur={settle}
+					data-testid="wait-message-input"
+					class={waitMessageIsText ? AREA_CLASS : CODE_AREA_CLASS}
+				></textarea>
+			</div>
+			<div>
+				<span class={LABEL_CLASS}>Answer choices</span>
+				{#if waitChoicesDraft.length > 0}
+					<div class="mt-1 flex flex-wrap gap-1.5" data-testid="wait-choices-list">
+						{#each waitChoicesDraft as choice (choice)}
+							<span
+								class="inline-flex items-center gap-1 rounded-full border border-hairline bg-tint px-2.5 py-0.5 text-meta text-ink"
+							>
+								{choice}
+								{#if !readonly}
+									<button
+										type="button"
+										aria-label={`Remove choice ${choice}`}
+										class="text-muted hover:text-failed-text"
+										onclick={() =>
+											void applyWaitChoices(waitChoicesDraft.filter((c) => c !== choice))}
+									>
+										×
+									</button>
+								{/if}
+							</span>
+						{/each}
+					</div>
+				{:else}
+					<p class="mt-1 text-meta text-muted">
+						No buttons yet — add choices like Approve and Reject.
+					</p>
+				{/if}
+				{#if !readonly}
+					<div class="mt-2 flex flex-wrap items-center gap-1.5">
+						{#if waitChoicesDraft.length === 0}
+							<Button
+								type="button"
+								variant="secondary"
+								onclick={() => void applyWaitChoices(['approve', 'reject'])}
+								testid="wait-preset-approve-reject"
+							>
+								Approve / Reject
+							</Button>
+						{/if}
+						<input
+							type="text"
+							placeholder="Add a choice…"
+							bind:value={newWaitChoice}
+							onkeydown={(e) => {
+								if (e.key === 'Enter') {
+									e.preventDefault();
+									addWaitChoice();
+								}
+							}}
+							data-testid="wait-choice-input"
+							class="{FIELD_CLASS} flex-1"
+						/>
+						<Button
+							type="button"
+							variant="secondary"
+							disabled={!newWaitChoice.trim()}
+							onclick={addWaitChoice}
+							testid="wait-choice-add"
+						>
+							Add
+						</Button>
+					</div>
+				{/if}
+			</div>
+			<div>
+				<label for="sig-assignee-mode" class={LABEL_CLASS}>Assign to</label>
+				<div class="flex gap-1.5">
+					<select
+						id="sig-assignee-mode"
+						disabled={readonly}
+						bind:value={waitAssigneeMode}
+						onchange={() => {
+							if (waitAssigneeMode === 'anyone') waitAssigneeTarget = '';
+							chosen();
+						}}
+						data-testid="wait-assignee-mode"
+						class="h-8 rounded-control border border-line bg-white px-2 text-support"
+					>
+						<option value="anyone">Anyone</option>
+						<option value="person">A person</option>
+						<option value="team">A team</option>
+						{#if waitAssigneeMode === 'expr'}
+							<option value="expr">Custom expression</option>
+						{/if}
+					</select>
+					{#if waitAssigneeMode !== 'anyone'}
+						<input
+							id="sig-assignee"
+							type="text"
+							disabled={readonly}
+							placeholder={waitAssigneeMode === 'team' ? 'Team name or ID' : 'Person name or ID'}
+							bind:value={waitAssigneeTarget}
+							oninput={typed}
+							onblur={settle}
+							data-testid="wait-assignee-input"
+							class="{waitAssigneeMode === 'expr' ? CODE_FIELD_CLASS : FIELD_CLASS} flex-1"
+						/>
+					{/if}
+				</div>
+				<p class={HINT_CLASS}>Choose who sees this request first in Waiting on you.</p>
+			</div>
 			<DurationInput
 				id="sig-timeout"
 				label="Time limit"

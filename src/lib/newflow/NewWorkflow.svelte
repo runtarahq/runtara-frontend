@@ -129,7 +129,8 @@
 					tags: cut ? [cut] : undefined,
 					source,
 					name: suggestion?.name,
-					app: app ?? suggestion?.app ?? undefined
+					app: app ?? suggestion?.app ?? undefined,
+					suggestionId: suggestion?.id
 				})
 			).data;
 		} catch (e) {
@@ -280,7 +281,8 @@
 		try {
 			const res = await core.createFromStart(start.id, {
 				name: workflowName.trim() || undefined,
-				open
+				open,
+				suggestionId: start.suggestionId ?? undefined
 			});
 			await goto(
 				open && res.data.editorUrl

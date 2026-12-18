@@ -221,11 +221,14 @@ export type FlowNodeDetail =
 	| {
 			kind: 'waitForSignal';
 			timeoutMs?: string;
+			message?: string;
+			assignee?: string;
 			responseSchema?: Record<string, unknown>;
 			actionKey?: string;
 			actionCorrelation?: Record<string, string>;
 			actionContext?: Record<string, string>;
 			onWaitSignalVar?: string;
+			includeMeta?: boolean;
 			breakpoint: boolean;
 	  }
 	| {
@@ -480,11 +483,14 @@ export type UiEdit =
 			instanceIds?: string;
 			waitMode?: WaitForInstancesMode;
 			deadlineMs?: string | null;
+			waitMessage?: string | null;
+			waitAssignee?: string | null;
 			responseSchema?: Record<string, SchemaFieldInput>;
 			actionKey?: string | null;
 			actionCorrelation?: Record<string, string>;
 			actionContext?: Record<string, string>;
 			onWaitSignalVar?: string | null;
+			includeMeta?: boolean | null;
 			parallelism?: string | null;
 			dontStopOnFailed?: boolean | null;
 			maxIterations?: number | null;

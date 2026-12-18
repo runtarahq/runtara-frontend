@@ -1207,6 +1207,7 @@ export interface IssueStartRequest {
 	source: StartSource;
 	name?: string;
 	app?: string;
+	suggestionId?: string;
 }
 
 export interface PendingStart {
@@ -1223,11 +1224,13 @@ export interface PendingStart {
 	status: 'listening' | 'received';
 	payload: unknown;
 	receivedVia: 'real' | 'sample' | null;
+	suggestionId?: string | null;
 }
 
 export interface CreateFromStartRequest {
 	name?: string;
 	open: boolean;
+	suggestionId?: string;
 }
 
 export interface CreateFromStartResponse {
