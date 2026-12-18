@@ -48,9 +48,10 @@ export function asksFirst(plan: RunPlan): boolean {
 	return Object.keys(plan.inputs).length > 0 || plan.label.asks;
 }
 
-/** True when the server refused to run a version that has never been compiled/built yet. */
-export function isUnbuiltWorkflowError(message: string): boolean {
-	return /no compiled|not compiled|not built|has no (compiled|image)|not been compiled/i.test(
+/** True when the server refused to run a version that has never been saved/compiled yet. */
+export function isUnbuiltWorkflowError(message: string, code?: string | null): boolean {
+	if (code === 'workflow_not_runnable' || code === 'not_compiled') return true;
+	return /no compiled|not compiled|not built|has no (compiled|image|lisp source)|not been compiled|cannot run/i.test(
 		message
 	);
 }

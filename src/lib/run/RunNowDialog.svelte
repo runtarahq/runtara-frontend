@@ -123,8 +123,8 @@
 				err instanceof ApiRequestError && err.status === 403
 					? `You can see ${workflowName} but not start it.`
 					: err instanceof ApiRequestError &&
-						  err.status === 400 &&
-						  isUnbuiltWorkflowError(err.message)
+						  (err.status === 400 || err.status === 422) &&
+						  isUnbuiltWorkflowError(err.message, err.code)
 						? `${workflowName} hasn't been built yet. Open it in the editor and save a version first.`
 						: err instanceof ApiRequestError && err.status === 400
 							? `${workflowName} did not accept these inputs. ${serverWords(err.message)}`.trim()

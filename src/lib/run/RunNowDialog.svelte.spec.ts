@@ -297,9 +297,9 @@ describe('RunNowDialog', () => {
 	it('explains when a workflow has not been built yet instead of blaming inputs (SYN-978)', async () => {
 		vi.spyOn(core, 'executeWorkflow').mockRejectedValue(
 			new ApiRequestError(
-				400,
-				'not_compiled',
-				'Cannot execute workflow wf_1: version 1 has no compiled image'
+				422,
+				'workflow_not_runnable',
+				"Workflow 'wf_1' version 1 cannot run: Workflow 'wf_1' version 1 has no Lisp source"
 			)
 		);
 		await render(RunNowDialog, {

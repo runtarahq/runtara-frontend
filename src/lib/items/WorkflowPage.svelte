@@ -163,7 +163,7 @@
 			);
 			void goto(`/runs/${encodeURIComponent(res.instanceId)}`);
 		} catch (e) {
-			const unbuilt = e instanceof ApiRequestError && isUnbuiltWorkflowError(e.message);
+			const unbuilt = e instanceof ApiRequestError && isUnbuiltWorkflowError(e.message, e.code);
 			notify({
 				tone: 'error',
 				title: unbuilt ? `${w.name} hasn't been built yet` : `${w.name} could not be started`,
