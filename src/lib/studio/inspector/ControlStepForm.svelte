@@ -3,8 +3,11 @@
 	// with an error, another workflow, and the patterns (yes/no, paths, route by value, at the
 	// same time, for each, repeat, if it fails). Edits apply as they are made.
 	import { onDestroy, untrack, type Snippet } from 'svelte';
+	import Button from '#lib/ui/Button.svelte';
 	import { stepIdProblem } from '#lib/domain/step-id.js';
 	import type {
+		ConditionOp,
+		ConditionSpec,
 		ErrorCategory,
 		ErrorSeverity,
 		FlowGraphView,
@@ -100,6 +103,15 @@
 	let actionKeyDraft = $state('');
 	let onWaitSignalVarDraft = $state('');
 	let actionCorrelationDraft = $state<KvEntry[]>([]);
+	let waitMessageDraft = $state('');
+	let waitMessageIsText = $state(true);
+	let waitAssigneeDraft = $state('');
+	let waitAssigneeMode = $state<'anyone' | 'person' | 'team' | 'expr'>('anyone');
+	let waitAssigneeTarget = $state('');
+	let waitChoicesDraft = $state<string[]>([]);
+	let waitChoiceFieldName = $state('decision');
+	let newWaitChoice = $state('');
+	let waitIncludeMetaDraft = $state(false);
 
 	// WaitForInstances
 	let instanceIdsDraft = $state('');
@@ -108,6 +120,101 @@
 
 	// If / Cond / Case / Parallel / Split / Loop / Try
 	let condExprDraft = $state('');
+	let ifCondMode = $state<'builder' | 'expr'>('expr');
+	let ifCombinator = $state<'all' | 'any'>('all');
+	type VisualRule = { fieldPath: string; op: ConditionOp; value: string };
+	let ifRulesDraft = $state<VisualRule[]>([]);
+
+	const CONDITION_OPS: Array<{ op: ConditionOp; label: string; unary?: boolean }> = [
+		{ op: 'eq', label: 'equals' },
+		{ op: 'neq', label: 'does not equal' },
+		{ op: 'gt', label: 'is greater than' },
+		{ op: 'gte', label: 'is at least' },
+		{ op: 'lt', label: 'is less than' },
+		{ op: 'lte', label: 'is at most' },
+		{ op: 'contains', label: 'contains' },
+		{ op: 'blank', label: 'is empty', unary: true },
+		{ op: 'truthy', label: 'is true / set', unary: true },
+		{ op: 'falsy', label: 'is false / not set', unary: true }
+	];
+
+	function parseConditionValue(raw: string): unknown {
+		const trimmed = raw.trim();
+		if (trimmed === 'true') return true;
+		if (trimmed === 'false') return false;
+		if (trimmed === 'null' || trimmed === 'nil') return null;
+		if (trimmed !== '' && !Number.isNaN(Number(trimmed))) return Number(trimmed);
+		return raw;
+	}
+
+	function formatConditionValue(val: unknown): string {
+		if (val === null || val === undefined) return '';
+		if (typeof val === 'string' || typeof val === 'number' || typeof val === 'boolean') {
+			return String(val);
+		}
+		return JSON.stringify(val);
+	}
+
+	function extractVisualRules(spec?: ConditionSpec): {
+		mode: 'builder' | 'expr';
+		combinator: 'all' | 'any';
+		rules: VisualRule[];
+	} {
+		if (!spec || spec.kind === 'raw') {
+			return { mode: 'expr', combinator: 'all', rules: [] };
+		}
+		if (spec.kind === 'compare') {
+			return {
+				mode: 'builder',
+				combinator: 'all',
+				rules: [
+					{
+						fieldPath: spec.fieldPath.join('.'),
+						op: spec.op,
+						value: formatConditionValue(spec.value)
+					}
+				]
+			};
+		}
+		const rules: VisualRule[] = [];
+		for (const r of spec.rules) {
+			if (r.kind !== 'compare') return { mode: 'expr', combinator: 'all', rules: [] };
+			rules.push({
+				fieldPath: r.fieldPath.join('.'),
+				op: r.op,
+				value: formatConditionValue(r.value)
+			});
+		}
+		return { mode: 'builder', combinator: spec.kind, rules };
+	}
+
+	function buildConditionSpec(): ConditionSpec {
+		const parsed: ConditionSpec[] = ifRulesDraft.map((r) => {
+			const isUnary = CONDITION_OPS.find((o) => o.op === r.op)?.unary ?? false;
+			const path = r.fieldPath
+				.split('.')
+				.map((s) => s.trim())
+				.filter(Boolean);
+			return {
+				kind: 'compare',
+				fieldPath: path.length > 0 ? path : ['data'],
+				op: r.op,
+				...(isUnary ? {} : { value: parseConditionValue(r.value) })
+			};
+		});
+		if (parsed.length === 0) return { kind: 'raw', expr: 'true' };
+		if (parsed.length === 1) return parsed[0];
+		return { kind: ifCombinator, rules: parsed };
+	}
+
+	async function applyVisualIfCondition() {
+		if (readonly || detail.kind !== 'if') return;
+		await onApplyEdit({
+			op: 'updateControlExpr',
+			nodeId: node.id,
+			conditionSpec: buildConditionSpec()
+		});
+	}
 	let scrutineeExprDraft = $state('');
 	let armStringsDraft = $state<string[]>([]);
 	let itemVarDraft = $state('');
@@ -186,23 +293,64 @@
 				durableDraft = durableOf(detail.durable);
 				breakpointDraft = detail.breakpoint;
 				break;
-			case 'waitForSignal':
+			case 'waitForSignal': {
 				timeoutMsDraft = detail.timeoutMs ?? '';
 				actionKeyDraft = detail.actionKey ?? '';
 				onWaitSignalVarDraft = detail.onWaitSignalVar ?? '';
 				actionCorrelationDraft = recordToEntries(detail.actionCorrelation);
 				kvEntriesDraft = recordToEntries(detail.actionContext);
+				const rawMsg = detail.message ?? '';
+				const msgText = rawMsg ? literalText(rawMsg) : '';
+				waitMessageIsText = !rawMsg || msgText !== null;
+				waitMessageDraft = rawMsg ? (msgText ?? rawMsg) : '';
+				waitAssigneeDraft = detail.assignee ?? '';
+				const personMatch = /^\{\s*:person-id\s+"([^"]*)"\s*\}$/.exec(waitAssigneeDraft.trim());
+				const teamMatch = /^\{\s*:team-id\s+"([^"]*)"\s*\}$/.exec(waitAssigneeDraft.trim());
+				if (!waitAssigneeDraft.trim()) {
+					waitAssigneeMode = 'anyone';
+					waitAssigneeTarget = '';
+				} else if (personMatch) {
+					waitAssigneeMode = 'person';
+					waitAssigneeTarget = personMatch[1];
+				} else if (teamMatch) {
+					waitAssigneeMode = 'team';
+					waitAssigneeTarget = teamMatch[1];
+				} else {
+					waitAssigneeMode = 'expr';
+					waitAssigneeTarget = waitAssigneeDraft;
+				}
+				waitIncludeMetaDraft = Boolean(detail.includeMeta);
+				const schemaEntries = Object.entries(detail.responseSchema ?? {});
+				const enumEntry = schemaEntries.find(([, raw]) => {
+					const rec = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null;
+					return Array.isArray(rec?.enum) && rec.enum.length > 0;
+				});
+				if (enumEntry) {
+					waitChoiceFieldName = enumEntry[0];
+					const rec = enumEntry[1] as Record<string, unknown>;
+					waitChoicesDraft = (rec.enum as unknown[]).map((v) => String(v));
+				} else {
+					waitChoiceFieldName = 'decision';
+					waitChoicesDraft = [];
+				}
+				newWaitChoice = '';
 				breakpointDraft = detail.breakpoint;
 				break;
+			}
 			case 'waitForInstances':
 				instanceIdsDraft = detail.instanceIds;
 				waitModeDraft = detail.mode === 'any' ? 'any' : 'all';
 				deadlineMsDraft = detail.deadlineMs ?? '';
 				breakpointDraft = detail.breakpoint;
 				break;
-			case 'if':
+			case 'if': {
 				condExprDraft = detail.condExpr;
+				const parsed = extractVisualRules(detail.conditionSpec);
+				ifCondMode = parsed.mode;
+				ifCombinator = parsed.combinator;
+				ifRulesDraft = parsed.rules;
 				break;
+			}
 			case 'cond':
 				armStringsDraft = (detail.arms ?? []).map((a) => a.testExpr);
 				break;
@@ -370,11 +518,39 @@
 				const timeoutPatch = toPatchString(detail.timeoutMs, timeoutMsDraft);
 				const actionKeyPatch = toPatchString(detail.actionKey, actionKeyDraft);
 				const signalVarPatch = toPatchString(detail.onWaitSignalVar, onWaitSignalVarDraft);
+				const nextWaitMsg = waitMessageDraft.trim()
+					? waitMessageIsText
+						? JSON.stringify(waitMessageDraft)
+						: waitMessageDraft.trim()
+					: '';
+				const waitMessagePatch = toPatchString(detail.message, nextWaitMsg);
+				const resolvedAssignee =
+					waitAssigneeMode === 'anyone'
+						? ''
+						: waitAssigneeMode === 'person'
+							? waitAssigneeTarget.trim()
+								? `{:person-id ${JSON.stringify(waitAssigneeTarget.trim())}}`
+								: ''
+							: waitAssigneeMode === 'team'
+								? waitAssigneeTarget.trim()
+									? `{:team-id ${JSON.stringify(waitAssigneeTarget.trim())}}`
+									: ''
+								: waitAssigneeTarget.trim();
+				const waitAssigneePatch = toPatchString(detail.assignee, resolvedAssignee);
+				const includeMetaPatch =
+					waitIncludeMetaDraft !== Boolean(detail.includeMeta)
+						? waitIncludeMetaDraft
+							? true
+							: null
+						: undefined;
 				return {
 					op: 'updateStepConfig',
 					nodeId: node.id,
 					...idPart,
 					...(timeoutPatch !== undefined ? { timeoutMs: timeoutPatch } : {}),
+					...(waitMessagePatch !== undefined ? { waitMessage: waitMessagePatch } : {}),
+					...(waitAssigneePatch !== undefined ? { waitAssignee: waitAssigneePatch } : {}),
+					...(includeMetaPatch !== undefined ? { includeMeta: includeMetaPatch } : {}),
 					...(actionKeyPatch !== undefined ? { actionKey: actionKeyPatch } : {}),
 					...(signalVarPatch !== undefined ? { onWaitSignalVar: signalVarPatch } : {}),
 					...recordPatch('actionCorrelation', detail.actionCorrelation, actionCorrelationDraft),
@@ -583,6 +759,52 @@
 				}))
 			: []
 	);
+
+	function convertRawResponseSchema(
+		rawSchema?: Record<string, unknown>
+	): Record<string, import('../types').SchemaFieldInput> {
+		const out: Record<string, import('../types').SchemaFieldInput> = {};
+		for (const [k, raw] of Object.entries(rawSchema ?? {})) {
+			if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+			const r = raw as Record<string, unknown>;
+			out[k] = {
+				type: (typeof r.type === 'string' ? r.type : 'string') as import('../types').DataType,
+				required: Boolean(r.required),
+				description: typeof r.description === 'string' ? r.description : null,
+				enum: Array.isArray(r.enum) ? r.enum : null
+			};
+		}
+		return out;
+	}
+
+	async function applyWaitChoices(choices: string[]) {
+		if (readonly || detail.kind !== 'waitForSignal') return;
+		const cleaned = choices.map((c) => c.trim()).filter(Boolean);
+		waitChoicesDraft = cleaned;
+		const schema = convertRawResponseSchema(detail.responseSchema);
+		if (cleaned.length > 0) {
+			schema[waitChoiceFieldName] = {
+				...(schema[waitChoiceFieldName] ?? { type: 'string' }),
+				type: 'string',
+				required: true,
+				enum: cleaned
+			};
+		} else {
+			delete schema[waitChoiceFieldName];
+		}
+		await onApplyEdit({
+			op: 'updateStepConfig',
+			nodeId: node.id,
+			responseSchema: schema
+		});
+	}
+
+	function addWaitChoice() {
+		const val = newWaitChoice.trim();
+		if (!val || waitChoicesDraft.includes(val)) return;
+		newWaitChoice = '';
+		void applyWaitChoices([...waitChoicesDraft, val]);
+	}
 </script>
 
 {#snippet messageField(id: string, label: string)}
@@ -812,7 +1034,122 @@
 		</PanelSection>
 	{:else if detail.kind === 'waitForSignal'}
 		<PanelSection title="What it does">
-			<p class="text-support text-secondary">Waits until it is answered.</p>
+			<p class="text-support text-secondary">Waits until a person or system answers.</p>
+			<div>
+				<label for="sig-message" class={LABEL_CLASS}>Question or instructions</label>
+				<textarea
+					id="sig-message"
+					rows={2}
+					disabled={readonly}
+					placeholder="e.g. Approve payment before sending?"
+					bind:value={waitMessageDraft}
+					oninput={typed}
+					onblur={settle}
+					data-testid="wait-message-input"
+					class={waitMessageIsText ? AREA_CLASS : CODE_AREA_CLASS}></textarea>
+			</div>
+			<div>
+				<span class={LABEL_CLASS}>Answer choices</span>
+				{#if waitChoicesDraft.length > 0}
+					<div class="mt-1 flex flex-wrap gap-1.5" data-testid="wait-choices-list">
+						{#each waitChoicesDraft as choice (choice)}
+							<span
+								class="inline-flex items-center gap-1 rounded-full border border-hairline bg-tint px-2.5 py-0.5 text-meta text-ink"
+							>
+								{choice}
+								{#if !readonly}
+									<button
+										type="button"
+										aria-label={`Remove choice ${choice}`}
+										class="text-muted hover:text-failed-text"
+										onclick={() =>
+											void applyWaitChoices(waitChoicesDraft.filter((c) => c !== choice))}
+									>
+										×
+									</button>
+								{/if}
+							</span>
+						{/each}
+					</div>
+				{:else}
+					<p class="mt-1 text-meta text-muted">
+						No buttons yet — add choices like Approve and Reject.
+					</p>
+				{/if}
+				{#if !readonly}
+					<div class="mt-2 flex flex-wrap items-center gap-1.5">
+						{#if waitChoicesDraft.length === 0}
+							<Button
+								type="button"
+								variant="secondary"
+								onclick={() => void applyWaitChoices(['approve', 'reject'])}
+								testid="wait-preset-approve-reject"
+							>
+								Approve / Reject
+							</Button>
+						{/if}
+						<input
+							type="text"
+							placeholder="Add a choice…"
+							bind:value={newWaitChoice}
+							onkeydown={(e) => {
+								if (e.key === 'Enter') {
+									e.preventDefault();
+									addWaitChoice();
+								}
+							}}
+							data-testid="wait-choice-input"
+							class="{FIELD_CLASS} flex-1"
+						/>
+						<Button
+							type="button"
+							variant="secondary"
+							disabled={!newWaitChoice.trim()}
+							onclick={addWaitChoice}
+							testid="wait-choice-add"
+						>
+							Add
+						</Button>
+					</div>
+				{/if}
+			</div>
+			<div>
+				<label for="sig-assignee-mode" class={LABEL_CLASS}>Assign to</label>
+				<div class="flex gap-1.5">
+					<select
+						id="sig-assignee-mode"
+						disabled={readonly}
+						bind:value={waitAssigneeMode}
+						onchange={() => {
+							if (waitAssigneeMode === 'anyone') waitAssigneeTarget = '';
+							chosen();
+						}}
+						data-testid="wait-assignee-mode"
+						class="h-8 rounded-control border border-line bg-white px-2 text-support"
+					>
+						<option value="anyone">Anyone</option>
+						<option value="person">A person</option>
+						<option value="team">A team</option>
+						{#if waitAssigneeMode === 'expr'}
+							<option value="expr">Custom expression</option>
+						{/if}
+					</select>
+					{#if waitAssigneeMode !== 'anyone'}
+						<input
+							id="sig-assignee"
+							type="text"
+							disabled={readonly}
+							placeholder={waitAssigneeMode === 'team' ? 'Team name or ID' : 'Person name or ID'}
+							bind:value={waitAssigneeTarget}
+							oninput={typed}
+							onblur={settle}
+							data-testid="wait-assignee-input"
+							class="{waitAssigneeMode === 'expr' ? CODE_FIELD_CLASS : FIELD_CLASS} flex-1"
+						/>
+					{/if}
+				</div>
+				<p class={HINT_CLASS}>Choose who sees this request first in Waiting on you.</p>
+			</div>
 			<DurationInput
 				id="sig-timeout"
 				label="Time limit"
@@ -888,18 +1225,132 @@
 		</PanelSection>
 	{:else if detail.kind === 'if'}
 		<PanelSection title="What it does">
-			<div>
-				<label for="if-cond" class={LABEL_CLASS}>Goes Yes when</label>
-				<textarea
-					id="if-cond"
-					rows={2}
-					disabled={readonly}
-					bind:value={condExprDraft}
-					oninput={typed}
-					onblur={settle}
-					class={CODE_AREA_CLASS}></textarea>
-				<p class={HINT_CLASS}>Otherwise it goes No.</p>
+			<div class="flex items-center justify-between gap-2">
+				<span class={LABEL_CLASS}>Goes Yes when</span>
+				{#if !readonly}
+					<button
+						type="button"
+						class="text-meta text-link hover:text-link-hover"
+						data-testid="if-toggle-mode"
+						onclick={() => {
+							if (ifCondMode === 'builder') {
+								ifCondMode = 'expr';
+							} else {
+								if (ifRulesDraft.length === 0) {
+									ifRulesDraft = [{ fieldPath: 'data.status', op: 'eq', value: 'approved' }];
+								}
+								ifCondMode = 'builder';
+							}
+						}}
+					>
+						{ifCondMode === 'builder' ? 'Edit as expression' : 'Use rule builder'}
+					</button>
+				{/if}
 			</div>
+			{#if ifCondMode === 'builder'}
+				<div class="space-y-2" data-testid="if-condition-builder">
+					{#if ifRulesDraft.length > 1}
+						<div class="flex items-center gap-2 text-meta text-secondary">
+							<span>Match</span>
+							<select
+								aria-label="Rule combinator"
+								disabled={readonly}
+								bind:value={ifCombinator}
+								onchange={() => void applyVisualIfCondition()}
+								class="h-7 rounded-control border border-line bg-white px-2 text-meta"
+							>
+								<option value="all">all rules (AND)</option>
+								<option value="any">any rule (OR)</option>
+							</select>
+						</div>
+					{/if}
+					{#each ifRulesDraft as rule, idx (idx)}
+						{@const isUnary = CONDITION_OPS.find((o) => o.op === rule.op)?.unary ?? false}
+						<div
+							class="space-y-1.5 rounded-control border border-hairline bg-tint p-2"
+							data-testid="if-rule-row"
+						>
+							<div class="flex items-center gap-1.5">
+								<input
+									type="text"
+									aria-label="Field path"
+									placeholder="e.g. data.amount"
+									disabled={readonly}
+									bind:value={rule.fieldPath}
+									onblur={() => void applyVisualIfCondition()}
+									data-testid="if-rule-field"
+									class="{FIELD_CLASS} flex-1"
+								/>
+								{#if !readonly && ifRulesDraft.length > 1}
+									<button
+										type="button"
+										aria-label="Remove rule"
+										class="text-muted hover:text-failed-text"
+										onclick={() => {
+											ifRulesDraft = ifRulesDraft.filter((_, i) => i !== idx);
+											void applyVisualIfCondition();
+										}}
+									>
+										×
+									</button>
+								{/if}
+							</div>
+							<div class="flex gap-1.5">
+								<select
+									aria-label="Comparison operator"
+									disabled={readonly}
+									bind:value={rule.op}
+									onchange={() => void applyVisualIfCondition()}
+									data-testid="if-rule-op"
+									class="h-8 rounded-control border border-line bg-white px-2 text-support"
+								>
+									{#each CONDITION_OPS as opt (opt.op)}
+										<option value={opt.op}>{opt.label}</option>
+									{/each}
+								</select>
+								{#if !isUnary}
+									<input
+										type="text"
+										aria-label="Comparison value"
+										placeholder="Value"
+										disabled={readonly}
+										bind:value={rule.value}
+										onblur={() => void applyVisualIfCondition()}
+										data-testid="if-rule-value"
+										class="{FIELD_CLASS} flex-1"
+									/>
+								{/if}
+							</div>
+						</div>
+					{/each}
+					{#if !readonly}
+						<button
+							type="button"
+							class={ADD_CLASS}
+							data-testid="if-rule-add"
+							onclick={() => {
+								ifRulesDraft = [...ifRulesDraft, { fieldPath: 'data.', op: 'eq', value: '' }];
+							}}
+						>
+							+ Add rule
+						</button>
+					{/if}
+					<p class={HINT_CLASS}>Otherwise it goes No.</p>
+				</div>
+			{:else}
+				<div>
+					<textarea
+						id="if-cond"
+						aria-label="Goes Yes when"
+						rows={2}
+						disabled={readonly}
+						bind:value={condExprDraft}
+						oninput={typed}
+						onblur={settle}
+						class={CODE_AREA_CLASS}></textarea>
+					<p class={HINT_CLASS}>Otherwise it goes No.</p>
+				</div>
+			{/if}
 		</PanelSection>
 	{:else if detail.kind === 'cond'}
 		<PanelSection title="What it does">

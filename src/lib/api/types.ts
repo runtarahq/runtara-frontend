@@ -89,6 +89,8 @@ export interface Me {
 	role: string | null;
 	scope: string;
 	permissions: Partial<Record<Permission, 'allow' | 'own'>>;
+	auth_provider?: string | null;
+	invitations_supported?: boolean;
 }
 
 export interface MyTenants {
@@ -352,6 +354,8 @@ export interface AcceptedInvitation {
 export interface People {
 	members: Member[];
 	invitations: Invitation[];
+	authMode?: string;
+	invitationsSupported?: boolean;
 }
 
 export interface InviteRequest {
@@ -374,6 +378,50 @@ export interface Workspace {
 	host: string;
 	me: { id: Id; name: string; initials: string; teamIds: Id[] };
 }
+
+export interface WorkspaceLimits {
+	maxConcurrentExecutions: number | null;
+	apiRequestsPerMinute: number | null;
+	compilationsPerHour: number | null;
+	workflowCallsPerMinute: number | null;
+	maxWorkflows: number | null;
+	maxApiKeys: number | null;
+}
+
+export interface WorkspaceUsage {
+	workflows: number;
+	apiKeys: number;
+	activeExecutions: number;
+}
+
+export interface WorkspaceLimitsResponse {
+	limits: WorkspaceLimits;
+	usage: WorkspaceUsage;
+	managedBy: string;
+}
+
+export interface PlatformOAuthAppSummary {
+	id: string;
+	integrationId: string;
+	displayName: string;
+	scopes: string;
+	requiredScopes: string;
+}
+
+export interface PlatformOAuthAppsResponse {
+	apps: PlatformOAuthAppSummary[];
+	managedBy: string;
+}
+
+export interface UserPreferences {
+	theme?: 'system' | 'light' | 'dark' | null;
+	timezone?: string | null;
+	defaultSpaceId?: string | null;
+	studioDefaultMode?: 'visual' | 'split' | 'code' | null;
+	compactDensity?: boolean | null;
+}
+
+export type UpdateUserPreferencesRequest = Partial<UserPreferences>;
 
 // ---------------------------------------------------------------- 1.2 spaces
 
@@ -786,6 +834,17 @@ export interface StepAttempt {
 	text: string;
 }
 
+export interface RunStepDecision {
+	requestId: string;
+	stepId: string;
+	status: string;
+	answeredBy?: string | null;
+	answeredByName?: string | null;
+	note?: string | null;
+	acceptedAt?: string | null;
+	value?: unknown;
+}
+
 export interface RunStep {
 	stepId: Id;
 	number: number;
@@ -803,6 +862,8 @@ export interface RunStep {
 	connection: { id: Id; title: string } | null;
 	attempts: StepAttempt[];
 	iterationStats?: { completed: number; total: number; failed: number };
+	/** Decision metadata (note, responder, timestamp, value) when this step waited on a human. */
+	decision?: RunStepDecision | null;
 	/**
 	 * NEW (runtara 16): whether the author named the step. An unnamed step is shown by its kind;
 	 * its id says nothing about it.
@@ -1159,6 +1220,7 @@ export interface IssueStartRequest {
 	source: StartSource;
 	name?: string;
 	app?: string;
+	suggestionId?: string;
 }
 
 export interface PendingStart {
@@ -1175,11 +1237,13 @@ export interface PendingStart {
 	status: 'listening' | 'received';
 	payload: unknown;
 	receivedVia: 'real' | 'sample' | null;
+	suggestionId?: string | null;
 }
 
 export interface CreateFromStartRequest {
 	name?: string;
 	open: boolean;
+	suggestionId?: string;
 }
 
 export interface CreateFromStartResponse {
@@ -1236,9 +1300,11 @@ export interface SetupState {
 	company: { name: string; description: string };
 	structure: Structure | null;
 	finished: boolean;
+	skipped?: boolean;
+	skippedAt?: string | null;
 }
 
-export type SetupPatch = Partial<Omit<SetupState, 'finished'>>;
+export type SetupPatch = Partial<Omit<SetupState, 'finished' | 'skipped' | 'skippedAt'>>;
 
 export interface SuggestedDimension {
 	key: string;

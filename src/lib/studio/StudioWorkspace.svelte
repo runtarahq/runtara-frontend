@@ -21,6 +21,7 @@
 	import { RunOverlayController } from './repl/run-overlay.svelte';
 	import { can, session } from '#lib/app/session.svelte.js';
 	import { changeCountWords } from './draft-diff';
+	import { diagnosticHeadline, quickFixFor } from './diagnostic-words';
 	import PublishDialog from './PublishDialog.svelte';
 	import { createStudioStore, LispStudioState, type StudioViewMode } from './studio.svelte';
 	import StudioToolbar from './StudioToolbar.svelte';
@@ -461,6 +462,23 @@
 		codePaneRef?.focusSpan(diag.span, diag.nodeId);
 	}
 
+	function focusNodeOnCanvas(nodeId: string) {
+		problemsOpen = false;
+		activeStore.selectedNodeId = nodeId;
+	}
+
+	async function applyDiagnosticFix(diag: DiagnosticView) {
+		const fix = quickFixFor(diag, activeStore.flowGraph);
+		if (!fix) return;
+		problemsOpen = false;
+		if (fix.edit && !editLocked) {
+			await activeStore.applyEdit(fix.edit);
+			if (diag.nodeId) activeStore.selectedNodeId = diag.nodeId;
+		} else if (fix.focusNodeId) {
+			activeStore.selectedNodeId = fix.focusNodeId;
+		}
+	}
+
 	async function handleOverwrite() {
 		if (readonly) return;
 		statusBanner = null;
@@ -794,22 +812,61 @@
 									<p class="px-2 py-1.5 text-failed-text">The code does not parse.</p>
 								{/if}
 								{#each activeStore.diagnostics as diag, i (`${diag.code}-${diag.span.start}-${i}`)}
-									<button
-										type="button"
-										data-diagnostic-code={diag.code}
-										onclick={() => void jumpToDiagnostic(diag)}
-										class="flex flex-col gap-0.5 rounded-control px-2 py-1.5 text-left hover:bg-tint {diag.severity ===
-										'error'
-											? 'text-failed-text'
-											: 'text-ink'}"
-									>
-										<!-- The message reads first, in full; where it is goes under it. -->
-										<span class="break-words">{diag.message}</span>
-										{#if diag.hint}<span class="break-words text-secondary">{diag.hint}</span>{/if}
-										<span class="mono text-meta text-secondary">
-											Line {diag.span.startLine}, column {diag.span.startCol}
-										</span>
-									</button>
+									{@const fix = !editLocked ? quickFixFor(diag, activeStore.flowGraph) : null}
+									{@const relatedNodeId = diag.related?.find((r) => r.nodeId)?.nodeId ?? null}
+									<div class="flex flex-col gap-1 rounded-control px-2 py-1.5 hover:bg-tint">
+										<button
+											type="button"
+											data-diagnostic-code={diag.code}
+											onclick={() => void jumpToDiagnostic(diag)}
+											class="flex flex-col gap-0.5 text-left {diag.severity === 'error'
+												? 'text-failed-text'
+												: 'text-ink'}"
+										>
+											<!-- The message reads first, in full; where it is goes under it. -->
+											<span class="break-words">{diagnosticHeadline(diag)}</span>
+											{#if diag.hint}<span class="break-words text-secondary">
+													{diag.hint}
+												</span>{/if}
+											<span class="mono text-meta text-secondary">
+												Line {diag.span.startLine}, column {diag.span.startCol}
+											</span>
+										</button>
+										{#if diag.nodeId || relatedNodeId || fix}
+											<div class="flex flex-wrap items-center gap-2 pt-0.5 text-meta">
+												{#if fix}
+													<button
+														type="button"
+														data-testid="diagnostic-quick-fix"
+														onclick={() => void applyDiagnosticFix(diag)}
+														class="rounded-control border border-hairline bg-white px-2 py-0.5 font-medium text-ink hover:border-border-strong"
+													>
+														{fix.label}
+													</button>
+												{/if}
+												{#if diag.nodeId}
+													<button
+														type="button"
+														data-testid="diagnostic-select-step"
+														onclick={() => focusNodeOnCanvas(diag.nodeId!)}
+														class="text-link hover:text-link-hover"
+													>
+														Go to step
+													</button>
+												{/if}
+												{#if relatedNodeId && relatedNodeId !== diag.nodeId}
+													<button
+														type="button"
+														data-testid="diagnostic-select-related"
+														onclick={() => focusNodeOnCanvas(relatedNodeId)}
+														class="text-link hover:text-link-hover"
+													>
+														Show other step
+													</button>
+												{/if}
+											</div>
+										{/if}
+									</div>
 								{/each}
 							</div>
 						{/if}

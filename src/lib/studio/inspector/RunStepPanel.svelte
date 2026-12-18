@@ -13,6 +13,7 @@
 	import Status from '#lib/ui/Status.svelte';
 	import {
 		errorLine,
+		logStepView,
 		NOTHING_RECORDED,
 		runName,
 		runStatusWords,
@@ -97,6 +98,7 @@
 				: ''
 	);
 	const ai = $derived(runStep ? aiStepView(runStep) : null);
+	const logOut = $derived(runStep ? logStepView(runStep) : null);
 	const narrowedPermissionRows = $derived.by(() => {
 		if (!run?.permissions || !isNarrowedPermissions(run.permissions)) return [];
 		let resolveSpace: ((id: string) => string | undefined) | undefined;
@@ -246,14 +248,66 @@
 			</section>
 		{/if}
 
-		{#if showGot}
+		{#if runStep?.decision}
+			<section
+				class="border-b border-hairline px-4 py-3"
+				aria-label="Decision"
+				data-testid="inspector-run-decision"
+			>
+				<h3 class="text-meta font-medium text-muted">Decision</h3>
+				<dl class="mt-1 space-y-1">
+					{#if runStep.decision.answeredByName || runStep.decision.answeredBy}
+						<div class="flex gap-3 text-support">
+							<dt class="w-28 shrink-0 text-secondary">Answered by</dt>
+							<dd class="min-w-0 flex-1 text-meta break-words text-ink">
+								{runStep.decision.answeredByName || runStep.decision.answeredBy}
+							</dd>
+						</div>
+					{/if}
+					{#if runStep.decision.note}
+						<div class="flex gap-3 text-support">
+							<dt class="w-28 shrink-0 text-secondary">Note</dt>
+							<dd
+								class="min-w-0 flex-1 text-meta break-words whitespace-pre-wrap text-ink"
+								data-testid="inspector-run-decision-note"
+							>
+								{runStep.decision.note}
+							</dd>
+						</div>
+					{/if}
+				</dl>
+			</section>
+		{/if}
+
+		{#if logOut}
+			<section
+				class="border-b border-hairline px-4 py-3"
+				aria-label="Log message"
+				data-testid="inspector-run-log"
+			>
+				<h3 class="text-meta font-medium text-muted">Log message</h3>
+				<p class="mt-1 text-support break-words whitespace-pre-wrap text-ink">
+					<span
+						class="mr-1.5 rounded bg-tint px-1.5 py-0.5 text-micro font-semibold text-secondary uppercase"
+					>
+						{logOut.level}
+					</span>
+					{logOut.message}
+				</p>
+				{#if logOut.context !== undefined}
+					{@render rows(valueRows(logOut.context), 'inspector-run-log-context')}
+				{/if}
+			</section>
+		{/if}
+
+		{#if showGot && !logOut}
 			<section class="border-b border-hairline px-4 py-3" aria-label="What it got">
 				<h3 class="text-meta font-medium text-muted">What it got</h3>
 				{@render rows(got, 'inspector-run-got')}
 			</section>
 		{/if}
 
-		{#if showReturned}
+		{#if showReturned && !logOut}
 			<section class="border-b border-hairline px-4 py-3" aria-label="What it returned">
 				<h3 class="text-meta font-medium text-muted">What it returned</h3>
 				{@render rows(returned, 'inspector-run-returned')}

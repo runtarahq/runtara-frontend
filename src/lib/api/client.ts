@@ -587,6 +587,12 @@ export const core = {
 			(r) => r.data
 		),
 	deleteWorkflow: (id: string) => plain<void>('POST', `${RT}/workflows/${enc(id)}/delete`),
+	cloneWorkflow: (id: string, req: { name: string; spaceId?: string | null }) =>
+		plain<{ workflowId: string; newWorkflowId: string; slug?: string; spaceId?: string | null }>(
+			'POST',
+			`${RT}/workflows/${enc(id)}/clone`,
+			req
+		),
 	compileWorkflow: (id: string, version: string | number) =>
 		plain<T.CompileWorkflowResult>(
 			'POST',
@@ -714,6 +720,7 @@ export const onboarding = {
 	patchSetup: (patch: T.SetupPatch) =>
 		request<T.SetupState>('PATCH', `${OB}/setup`, { body: patch }),
 	finishSetup: () => post<T.SetupState>(`${OB}/setup/finish`),
+	skipSetup: () => post<T.SetupState>(`${OB}/setup/skip`),
 	suggestion: (s: T.Structure) =>
 		get<T.OrganisationSuggestion>(`${OB}/structures/${enc(s)}/suggestion`),
 	createOrganisation: (req: T.CreateOrganisationRequest) =>
@@ -763,6 +770,15 @@ export const management = {
 	removeMember: (userId: string) => plain<void>('DELETE', `${RT}/people/${enc(userId)}`),
 	/** Leave the workspace (any member but the last owner). */
 	leave: () => plain<void>('POST', `${RT}/people/leave`),
+	workspaceLimits: () =>
+		get<T.WorkspaceLimitsResponse>(`${RT}/workspace/limits`).then((r) => r.data),
+	platformOAuthApps: () =>
+		get<T.PlatformOAuthAppsResponse>(`${RT}/workspace/oauth-apps`).then((r) => r.data),
+	myPreferences: () => get<T.UserPreferences>(`${RT}/me/preferences`).then((r) => r.data),
+	updateMyPreferences: (patch: T.UpdateUserPreferencesRequest) =>
+		request<T.UserPreferences>('PATCH', `${RT}/me/preferences`, { body: patch }).then(
+			(r) => r.data
+		),
 	/** In the workspace the invitation is to, which the caller is not a member of yet. */
 	acceptInvitation: async (tenant: string, token: string) => {
 		const res = await send('POST', withTenant(`${RT}/invitations/accept`, tenant, ctx.strip), {

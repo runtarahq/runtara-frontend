@@ -275,6 +275,17 @@
 													{` · ${d.runLabel}`}
 												</span>{/if}
 										</span>
+										{#if d.facts && d.facts.length > 0}
+											<span
+												class="mt-0.5 block truncate text-meta text-secondary"
+												data-testid="inbox-row-facts"
+											>
+												{d.facts
+													.slice(0, 2)
+													.map((f) => `${f.label}: ${f.value}`)
+													.join(' · ')}
+											</span>
+										{/if}
 										<span class="block text-support text-muted">
 											{[
 												d.spacePath,

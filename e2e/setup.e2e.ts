@@ -131,32 +131,13 @@ test('fresh /welcome: phone fit, a11y, validation, back navigation, and reload p
 	await page.getByTestId('add-function').press('Enter');
 	await page.getByRole('button', { name: 'Looks right' }).click();
 
-	// Page 6: invites, invalid email stays in box, multi-batch, withdraw, a11y
+	// Page 6: local auth mode explains invitations require OIDC and lets the operator continue
 	await expect(page.getByRole('heading', { name: 'Invite your team.' })).toBeVisible();
 	await audit(page, page.locator('[data-testid="setup-page"][data-page="6"]'));
-	await expect(page.getByTestId('setup-primary')).toBeDisabled();
-	await expect(page.getByTestId('setup-primary')).toHaveText('Add someone first');
-
-	await page
-		.getByTestId('setup-invite-emails')
-		.fill('bad-addr, mia@nordic.example, mia@nordic.example');
-	await page.getByTestId('setup-invite-role').selectOption('member');
-	await page.getByTestId('setup-invite-space').selectOption({ label: 'Finance' });
-	await page.getByTestId('setup-invite-add').click();
-	await expect(page.getByTestId('ready-to-send')).toContainText('INVITATIONS · 1');
-	await expect(page.getByTestId('setup-invite-row')).toContainText('mia@nordic.example');
-	await expect(page.getByTestId('setup-invite-row')).toContainText('Member · Finance');
-	await expect(page.getByRole('alert')).toContainText('bad-addr is not an email address.');
-	await expect(page.getByTestId('setup-invite-emails')).toHaveValue('bad-addr');
-	await audit(page, page.getByTestId('ready-to-send'));
-
-	await page.getByTestId('setup-invite-emails').fill('jonas@nordic.example');
-	await page.getByTestId('setup-invite-add').click();
-	await expect(page.getByTestId('ready-to-send')).toContainText('INVITATIONS · 2');
-	await page
-		.getByRole('button', { name: 'Withdraw the invitation to jonas@nordic.example' })
-		.click();
-	await expect(page.getByTestId('ready-to-send')).toContainText('INVITATIONS · 1');
+	await expect(page.getByTestId('setup-invite-unavailable-local')).toBeVisible();
+	await expect(page.getByTestId('setup-invite-emails')).toHaveCount(0);
+	await expect(page.getByTestId('setup-primary')).toBeEnabled();
+	await expect(page.getByTestId('setup-primary')).toHaveText('Next');
 
 	// Advance to Page 7 and verify reload + Back navigation
 	await page.getByTestId('setup-primary').click();
@@ -166,7 +147,7 @@ test('fresh /welcome: phone fit, a11y, validation, back navigation, and reload p
 
 	await page.getByTestId('setup-back').click();
 	await expect(page.getByTestId('setup-page')).toHaveAttribute('data-page', '6');
-	await expect(page.getByTestId('ready-to-send')).toContainText('mia@nordic.example');
+	await expect(page.getByTestId('setup-invite-unavailable-local')).toBeVisible();
 	await page.getByTestId('setup-primary').click();
 	await expect(page.getByTestId('setup-page')).toHaveAttribute('data-page', '7');
 
@@ -209,7 +190,7 @@ test('fresh /welcome: phone fit, a11y, validation, back navigation, and reload p
 	await expect(page.getByTestId('gs-first_workflow')).toHaveAttribute('data-state', 'open');
 	await expect(page.getByTestId('gs-decide_next')).toHaveCount(0);
 	await expect(page.getByTestId('gs-ai_tool')).toContainText('Connected to Claude');
-	await expect(page.getByTestId('gs-invite')).toHaveAttribute('data-state', 'done');
+	await expect(page.getByTestId('gs-invite')).toHaveAttribute('data-state', 'open');
 
 	// Verify fresh empty states on Activity, Library, Waiting, Waiting/Questions
 	await page.goto('/activity');
@@ -236,11 +217,10 @@ test('fresh /welcome: phone fit, a11y, validation, back navigation, and reload p
 	await page.getByRole('radio', { name: 'My teams · 0' }).click();
 	await expect(page.getByTestId('questions-empty')).toHaveText('Nothing is waiting on your teams.');
 
-	// Invites from setup persist into /settings/members
+	// Local auth mode shows the active operator and local-auth invite notice on /settings/members
 	await page.goto('/settings/members');
-	await expect(
-		page.getByTestId('invitation').filter({ hasText: 'mia@nordic.example' })
-	).toContainText('Member · Finance');
+	await expect(page.getByTestId('invite-unavailable-local')).toBeVisible();
+	await expect(page.getByTestId('team')).toContainText('Local User');
 
 	// First workflow from Getting started -> send sample -> saved in Finance -> Getting started checks off
 	await page.goto('/');
@@ -296,10 +276,8 @@ test('Start clean skips Page 5, omits Works in on Page 6, and lists workflows di
 	// Page 5 is skipped; Page 6 opens directly without Works in.
 	await expect(page.getByRole('heading', { name: 'Invite your team.' })).toBeVisible();
 	await expect(page.getByTestId('setup-invite-space')).toHaveCount(0);
-	await expect(page.getByTestId('setup-invite-note')).not.toContainText(
-		'Works in is where they start'
-	);
-	await page.getByTestId('setup-later').click();
+	await expect(page.getByTestId('setup-invite-unavailable-local')).toBeVisible();
+	await page.getByTestId('setup-primary').click();
 
 	await expect(page.getByRole('heading', { name: 'Connect your AI tools.' })).toBeVisible();
 	await page.getByTestId('setup-primary').click();

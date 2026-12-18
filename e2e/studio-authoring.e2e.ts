@@ -614,7 +614,9 @@ test.describe('F07 · Docked Inspector, Helpers & Pure-Eval — Tier 2', () => {
 
 			await canvas.getByTestId('studio-node-branch-header').first().click();
 			await expect(inspector.getByTestId('inspector-heading')).toContainText('Yes / no');
-			await expect(inspector.getByLabel('Goes Yes when')).toHaveValue('(>= total 100)');
+			await expect(inspector.getByTestId('if-condition-builder')).toBeVisible();
+			await expect(inspector.getByTestId('if-rule-field').first()).toHaveValue('total');
+			await expect(inspector.getByTestId('if-rule-value').first()).toHaveValue('100');
 		});
 	});
 });

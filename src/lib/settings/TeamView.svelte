@@ -21,8 +21,15 @@
 	// admin) changing roles and removing people. The server holds the rules.
 	setPage({ plain: [{ label: 'Settings', href: '/settings' }, { label: 'Your team' }] });
 	const admin = $derived(canManageWorkspace());
+	let people = $state<People | null>(null);
 	const isLocalAuth = $derived(
-		sessionConfig()?.authMode === 'local' || session.me?.user_id === 'local'
+		people?.authMode === 'local' ||
+			session.me?.auth_provider === 'local' ||
+			sessionConfig()?.authMode === 'local' ||
+			session.me?.user_id === 'local'
+	);
+	const invitationsSupported = $derived(
+		people?.invitationsSupported ?? session.me?.invitations_supported ?? !isLocalAuth
 	);
 	// Only an owner may make, change or remove an owner (the server's rule): an admin is not
 	// offered it. With roles not enforced, everything is offered.
@@ -30,7 +37,6 @@
 	const roles = $derived(owner ? INVITE_ROLES : INVITE_ROLES.filter((r) => r.id !== 'owner'));
 	const mayChange = (m: Member) => admin && !m.you && (owner || m.role !== 'owner');
 
-	let people = $state<People | null>(null);
 	let loadError = $state(false);
 	function load() {
 		loadError = false;
@@ -305,95 +311,111 @@
 	{#if admin}
 		<section class="mt-8" aria-label="Invite" data-testid="invite">
 			<SectionHead title="INVITE" />
-			<form
-				class="mt-2 flex flex-col gap-3 rounded-container border border-hairline p-4"
-				onsubmit={invite}
-			>
-				<label class="flex flex-col gap-1.5">
-					<span class="text-support font-medium">Email addresses</span>
-					<textarea
-						class="min-h-16 rounded-control border border-hairline px-3 py-2 text-body focus:border-border-focus"
-						placeholder="name@company.com, another@company.com"
-						bind:value={emails}
-						data-testid="invite-emails"></textarea>
-					<span class="text-meta text-muted">
-						Separate them with commas, spaces or new lines.
-					</span>
-				</label>
-				<div class="flex flex-wrap items-end gap-3">
+			{#if !invitationsSupported}
+				<p
+					class="mt-2 rounded-container border border-waiting-border bg-waiting-surface px-4 py-3 text-body text-waiting-text"
+					role="status"
+					data-testid="invite-unavailable-local"
+				>
+					Email invitations aren't available in local single-user sign-in mode. Configure an
+					identity provider (<code>AUTH_PROVIDER=oidc</code>) to invite teammates and enforce
+					multi-user roles.
+				</p>
+			{:else}
+				<form
+					class="mt-2 flex flex-col gap-3 rounded-container border border-hairline p-4"
+					onsubmit={invite}
+				>
 					<label class="flex flex-col gap-1.5">
-						<span class="text-support font-medium">Role</span>
-						<select
-							class="h-9 rounded-control border border-hairline bg-white px-2.5 text-body"
-							bind:value={role}
-							data-testid="invite-role"
-						>
-							{#each roles as r (r.id)}<option value={r.id}>{r.name}</option>{/each}
-						</select>
+						<span class="text-support font-medium">Email addresses</span>
+						<textarea
+							class="min-h-16 rounded-control border border-hairline px-3 py-2 text-body focus:border-border-focus"
+							placeholder="name@company.com, another@company.com"
+							bind:value={emails}
+							data-testid="invite-emails"></textarea>
+						<span class="text-meta text-muted">
+							Separate them with commas, spaces or new lines.
+						</span>
 					</label>
-					{#if spaces.length > 0}
+					<div class="flex flex-wrap items-end gap-3">
 						<label class="flex flex-col gap-1.5">
-							<span class="text-support font-medium">Works in</span>
+							<span class="text-support font-medium">Role</span>
 							<select
 								class="h-9 rounded-control border border-hairline bg-white px-2.5 text-body"
-								bind:value={spaceId}
-								data-testid="invite-space"
+								bind:value={role}
+								data-testid="invite-role"
 							>
-								<option value="">The whole company</option>
-								{#each spaces as s (s.id)}
-									<option value={s.id}>{spaceTree().fullPath(s.id)}</option>
-								{/each}
+								{#each roles as r (r.id)}<option value={r.id}>{r.name}</option>{/each}
 							</select>
 						</label>
+						{#if spaces.length > 0}
+							<label class="flex flex-col gap-1.5">
+								<span class="text-support font-medium">Works in</span>
+								<select
+									class="h-9 rounded-control border border-hairline bg-white px-2.5 text-body"
+									bind:value={spaceId}
+									data-testid="invite-space"
+								>
+									<option value="">The whole company</option>
+									{#each spaces as s (s.id)}
+										<option value={s.id}>{spaceTree().fullPath(s.id)}</option>
+									{/each}
+								</select>
+							</label>
+						{/if}
+						<!-- As tall as the selects beside it; the full width on a phone. -->
+						<Button
+							class="h-9 max-sm:w-full"
+							variant="primary"
+							type="submit"
+							disabled={!valid.length || sending}
+							testid="send-invites"
+						>
+							{valid.length > 1 ? `Send ${valid.length} invitations` : 'Send invitation'}
+						</Button>
+					</div>
+					<p class="text-support text-muted" data-testid="invite-role-help">
+						{INVITE_ROLES.find((r) => r.id === role)?.help}
+					</p>
+					{#if notEmails.length}<p class="text-support text-waiting-text" data-testid="not-emails">
+							{notEmails.join(', ')}
+							{notEmails.length === 1 ? 'is not an email address' : 'are not email addresses'}.
+						</p>{/if}
+					{#if result}<p
+							class="text-support text-secondary"
+							role="status"
+							data-testid="invite-result"
+						>
+							{result}
+						</p>{/if}
+					{#if error}<p class="text-support text-failed-text" role="alert">{error}</p>{/if}
+					{#if links.length}
+						<ul class="flex flex-col gap-1.5" data-testid="invite-links">
+							{#each links as i (i.id)}
+								<li class="flex flex-wrap items-center gap-x-3 gap-y-1 text-support">
+									<span class="min-w-0 flex-1 truncate">{i.email}</span>
+									{#if i.emailed}<span class="text-muted">
+											emailed
+										</span>{:else if i.emailed === false}<span class="text-waiting-text">
+											not emailed — copy and send link
+										</span>{/if}
+									<Button
+										variant="text"
+										onclick={() => copy(i, 'invite')}
+										testid="copy-invite-link"
+									>
+										{copied === i.id ? 'Copied' : 'Copy link'}
+									</Button>
+								</li>
+							{/each}
+						</ul>
 					{/if}
-					<!-- As tall as the selects beside it; the full width on a phone. -->
-					<Button
-						class="h-9 max-sm:w-full"
-						variant="primary"
-						type="submit"
-						disabled={!valid.length || sending}
-						testid="send-invites"
-					>
-						{valid.length > 1 ? `Send ${valid.length} invitations` : 'Send invitation'}
-					</Button>
-				</div>
-				<p class="text-support text-muted" data-testid="invite-role-help">
-					{INVITE_ROLES.find((r) => r.id === role)?.help}
-				</p>
-				{#if notEmails.length}<p class="text-support text-waiting-text" data-testid="not-emails">
-						{notEmails.join(', ')}
-						{notEmails.length === 1 ? 'is not an email address' : 'are not email addresses'}.
-					</p>{/if}
-				{#if result}<p
-						class="text-support text-secondary"
-						role="status"
-						data-testid="invite-result"
-					>
-						{result}
-					</p>{/if}
-				{#if error}<p class="text-support text-failed-text" role="alert">{error}</p>{/if}
-				{#if links.length}
-					<ul class="flex flex-col gap-1.5" data-testid="invite-links">
-						{#each links as i (i.id)}
-							<li class="flex flex-wrap items-center gap-x-3 gap-y-1 text-support">
-								<span class="min-w-0 flex-1 truncate">{i.email}</span>
-								{#if i.emailed}<span class="text-muted">
-										emailed
-									</span>{:else if i.emailed === false}<span class="text-waiting-text">
-										not emailed — copy and send link
-									</span>{/if}
-								<Button variant="text" onclick={() => copy(i, 'invite')} testid="copy-invite-link">
-									{copied === i.id ? 'Copied' : 'Copy link'}
-								</Button>
-							</li>
-						{/each}
-					</ul>
-				{/if}
-				<p class="text-support text-muted">
-					Each invitation is a link that works for 7 days, for the email it was sent to. After you
-					leave this page, the link isn't shown again — use New link to issue a replacement.
-				</p>
-			</form>
+					<p class="text-support text-muted">
+						Each invitation is a link that works for 7 days, for the email it was sent to. After you
+						leave this page, the link isn't shown again — use New link to issue a replacement.
+					</p>
+				</form>
+			{/if}
 		</section>
 	{/if}
 
@@ -508,7 +530,11 @@
 							<span class="hidden w-32 text-muted sm:block">joined {ago(m.joinedAt)}</span>
 							<!-- One width for the action, so every row's role lines up. -->
 							<span class="flex w-18 shrink-0 justify-end">
-								{#if m.you}<Button variant="text" onclick={leave} testid="leave-workspace">
+								{#if m.you && !isLocalAuth}<Button
+										variant="text"
+										onclick={leave}
+										testid="leave-workspace"
+									>
 										Leave
 									</Button>{:else if mayChange(m)}<Button
 										variant="text"

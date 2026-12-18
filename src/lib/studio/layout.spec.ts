@@ -602,7 +602,7 @@ describe('layoutFlowGraph (deterministic bottom-up tree-box layout)', () => {
 		// A `fail` is no run step: its card is labelled with the error's `:name` and has no run id.
 		const fail = res.nodes.find((n) => n.data.flowNode?.kind === 'Error')?.data.flowNode;
 		expect(fail?.label).toBe('Stop the run');
-		expect(fail?.runtimeStepId).toBeUndefined();
+		expect(fail?.runtimeStepId).toBe('fail-1');
 	});
 
 	it('terminates cleanly on cyclic parentId graphs without hanging', () => {

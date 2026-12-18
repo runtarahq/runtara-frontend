@@ -701,6 +701,39 @@
 			</div>
 		{/if}
 	</section>
+
+	<section class="mt-8" aria-label="More settings" data-testid="settings-more">
+		<SectionHead title="PREFERENCES, LIMITS & OAUTH" />
+		<ul class="mt-2 divide-y divide-row rounded-container border border-hairline text-support">
+			<li class="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+				<div>
+					<div class="font-medium">Your preferences</div>
+					<div class="text-meta text-muted">
+						Theme, default Studio view, time zone, and display density.
+					</div>
+				</div>
+				<Button href="/settings/preferences" testid="settings-link-preferences">Manage</Button>
+			</li>
+			<li class="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+				<div>
+					<div class="font-medium">Limits & usage</div>
+					<div class="text-meta text-muted">
+						Live workflow, active run, API key, and rate-limit usage.
+					</div>
+				</div>
+				<Button href="/settings/limits" testid="settings-link-limits">View</Button>
+			</li>
+			<li class="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+				<div>
+					<div class="font-medium">OAuth apps</div>
+					<div class="text-meta text-muted">
+						Configured platform OAuth applications and CLI management.
+					</div>
+				</div>
+				<Button href="/settings/oauth" testid="settings-link-oauth">View</Button>
+			</li>
+		</ul>
+	</section>
 </div>
 
 <Dialog

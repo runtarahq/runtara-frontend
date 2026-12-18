@@ -223,12 +223,35 @@ export function stepInputs(step: Pick<RunStep, 'inputs'>): unknown {
 	return ins;
 }
 
+/** Extract structured log output (`{ level, message, context? }`) from a Log step. */
+export function logStepView(
+	step: Pick<RunStep, 'outputs'> & { stepType?: string }
+): { level: string; message: string; context?: unknown } | null {
+	if (step.stepType && step.stepType !== 'Log') return null;
+	const out = stepOutputs(step);
+	if (!out || typeof out !== 'object' || Array.isArray(out)) return null;
+	const rec = out as Record<string, unknown>;
+	if (typeof rec.message !== 'string' || typeof rec.level !== 'string') return null;
+	return {
+		level: rec.level,
+		message: rec.message,
+		context: rec.context !== undefined && rec.context !== null ? rec.context : undefined
+	};
+}
+
 /** The line a card shows in a run: its error, or what it returned. */
-export function returnedLine(step: Pick<RunStep, 'status' | 'outputs' | 'error'>): string {
+export function returnedLine(
+	step: Pick<RunStep, 'status' | 'outputs' | 'error'> & { stepType?: string }
+): string {
 	if (step.status === 'failed') return errorLine(step.error) || 'Failed';
 	if (step.status === 'running') return 'Running…';
 	if (step.status === 'suspended') return 'Waiting';
 	if (step.status === 'not_run') return 'Not run';
+	const log = logStepView(step);
+	if (log) {
+		const msg = log.message.length > 52 ? `${log.message.slice(0, 51)}…` : log.message;
+		return `[${log.level}] ${msg}`;
+	}
 	const outputs = stepOutputs(step);
 	if (isEmpty(outputs)) return NOTHING_RECORDED;
 	return `Returned ${valueLine(outputs, 60)}`;

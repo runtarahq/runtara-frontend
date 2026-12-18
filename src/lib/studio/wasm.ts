@@ -15,6 +15,7 @@ import initWasm, {
 	initSync,
 	projectLispFlowGraphJson,
 	pruneLispLayoutSidecarJson,
+	validateLispExprJson,
 	validateLispWorkflowJson
 } from 'runtara-validation-wasm';
 import wasmUrl from 'runtara-validation-wasm/runtara_validation_bg.wasm?url';
@@ -38,6 +39,7 @@ import type {
 	ProjectLispFlowGraphResult,
 	PruneLispLayoutSidecarResult,
 	UiEdit,
+	ValidateLispExprResult,
 	ValidateLispWorkflowResult,
 	WasmAgentInfo,
 	WasmCapabilityInfo
@@ -255,6 +257,19 @@ export async function validateLispWorkflow(
 		parseJson<ValidateLispWorkflowResult>(
 			validateLispWorkflowJson(source, serializeSidecar(sidecar), serializeOptions(options))
 		)
+	);
+}
+
+export async function validateLispExpr(
+	workflowSource: string,
+	exprSource: string,
+	atNodeId?: string | null,
+	extraLocals?: string[]
+): Promise<ValidateLispExprResult> {
+	await ensureWasmLoaded();
+	const extraJson = extraLocals && extraLocals.length > 0 ? JSON.stringify(extraLocals) : undefined;
+	return parseJson<ValidateLispExprResult>(
+		validateLispExprJson(workflowSource, exprSource, atNodeId ?? undefined, extraJson)
 	);
 }
 

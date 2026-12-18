@@ -35,6 +35,7 @@
 	<div class="flex flex-wrap items-center justify-between gap-2">
 		<div class="flex flex-wrap items-center gap-2">
 			<span class="text-micro font-semibold tracking-label text-ink uppercase">REPL</span>
+			<span class="text-2xs text-muted">Test expressions with sample values</span>
 			{#if session.stdlibMode}
 				<span
 					data-testid="repl-stdlib-badge"
