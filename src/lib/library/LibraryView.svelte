@@ -430,11 +430,11 @@
 										Status
 									</th>
 								{:else if kind === 'connections'}
-									<th class="font-medium">Used by</th><th class="font-medium">Credentials</th><th
-										class="pr-4 font-medium"
+									<th class="font-medium">App</th><th class="font-medium">Used by</th><th
+										class="font-medium"
 									>
-										Health
-									</th>
+										Credentials
+									</th><th class="pr-4 font-medium"> Health </th>
 								{:else}
 									<th class="pr-6 text-right font-medium">Records</th><th class="font-medium">
 										Saves
@@ -493,6 +493,7 @@
 											</div>
 										</td>
 										{#if deep}<td class="pr-4 text-secondary">{cn.spacePath || space.name}</td>{/if}
+										<td class="pr-4 text-secondary">{cn.app}</td>
 										<td class="pr-4 text-secondary">
 											{cn.usedBy}
 											{cn.usedBy === 1 ? 'workflow' : 'workflows'}
