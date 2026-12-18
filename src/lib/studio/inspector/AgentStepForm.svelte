@@ -324,8 +324,7 @@
 		const mergedInputs: Record<string, string> = {};
 		for (const [k, v] of Object.entries(schemaInputsDraft)) {
 			if (v.trim() !== '') {
-				mergedInputs[k] =
-					schemaFieldTypes.get(k) === 'string' ? normalizeStringInputExpr(v) : v;
+				mergedInputs[k] = schemaFieldTypes.get(k) === 'string' ? normalizeStringInputExpr(v) : v;
 			}
 		}
 		for (const entry of extraInputsDraft) {
