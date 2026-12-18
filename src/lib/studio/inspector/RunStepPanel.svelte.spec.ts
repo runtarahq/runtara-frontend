@@ -142,7 +142,13 @@ describe('RunStepPanel permissions & refusals', () => {
 			kind: 'Error',
 			label: 'Stop with an error',
 			span: { start: 0, end: 0, startLine: 1, startCol: 1, endLine: 1, endCol: 1 },
-			detail: { kind: 'error', messageExpr: '"Simulated order check failed"' }
+			detail: {
+				kind: 'error',
+				category: 'permanent',
+				code: 'ERR',
+				message: '"Simulated order check failed"',
+				breakpoint: false
+			}
 		};
 		const screen = await render(RunStepPanel, {
 			flowGraph: FLOW_GRAPH,

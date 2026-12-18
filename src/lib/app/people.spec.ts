@@ -45,13 +45,13 @@ describe('who a subject is, by name', () => {
 		const prevMe = session.me;
 		try {
 			session.me = {
+				org_id: 'evaluation',
 				user_id: 'local',
+				email: '',
 				name: 'Local User',
-				email: null,
-				tenant_id: 'evaluation',
 				role: 'owner',
-				permissions: [],
-				permissions_enforced: false
+				scope: 'full',
+				permissions: {}
 			};
 			expect(personName('local')).toBe('Local User');
 			expect(starterColumn({ startedBy: 'manual', startedByUser: 'local' })).toBe('Local User');
