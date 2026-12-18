@@ -149,6 +149,15 @@
 			});
 			return;
 		}
+		if (plan.compiled === false) {
+			runningNow = false;
+			notify({
+				tone: 'error',
+				title: `${w.name} hasn't been built yet`,
+				text: 'Open it in the editor and save a version before running it.'
+			});
+			return;
+		}
 		if (asksFirst(plan)) {
 			runPlan = plan;
 			runDialogOpen = true;
