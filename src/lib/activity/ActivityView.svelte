@@ -372,7 +372,7 @@
 			{#each workflows as w (w.id)}<option value={w.id}>{w.name}</option>{/each}
 		</select>
 		<input
-			class="h-8 w-full rounded-control border border-hairline px-3 text-support focus:border-border-focus sm:w-60"
+			class="h-8 w-full rounded-control border border-hairline px-3 text-support focus:border-border-focus sm:w-72"
 			placeholder="Search label, workflow or run id"
 			aria-label="Search runs"
 			bind:value={searchText}
