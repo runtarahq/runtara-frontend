@@ -13,7 +13,7 @@ function makeDetail(over: Partial<WorkflowDetail> = {}): WorkflowDetail {
 		currentVersionNumber: 1,
 		lastVersionNumber: 1,
 		inputSchema: {},
-		executionGraph: {},
+		executionGraph: null,
 		...over
 	};
 }
