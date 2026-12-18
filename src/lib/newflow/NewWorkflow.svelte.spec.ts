@@ -363,4 +363,26 @@ describe('NewWorkflow (M2)', () => {
 			.toHaveAttribute('placeholder', 'e.g. Route incoming orders');
 		await screen.unmount();
 	});
+
+	it('lets non-technical users pick a friendly schedule preset on /new without typing raw cron (SYN-971)', async () => {
+		const listeningStart = makeStart();
+		vi.spyOn(core, 'issueStart').mockResolvedValue({ data: listeningStart, cursor: '1' });
+		const saveSpy = vi
+			.spyOn(core, 'updateStart')
+			.mockResolvedValue({ data: {} as never, cursor: '2' });
+
+		const screen = await render(NewWorkflow, { spaceId: 'sp_mkt', cut: null });
+		await screen.getByTestId('source-schedule').click();
+		await screen.getByTestId('edit-schedule').click();
+
+		// Friendly preset buttons & live next runs preview are visible
+		await expect.element(screen.getByTestId('schedule-next')).toBeVisible();
+		await screen.getByRole('radio', { name: 'Every hour' }).click();
+		await screen.getByTestId('save-schedule').click();
+
+		expect(saveSpy).toHaveBeenCalledWith(listeningStart.id, {
+			configuration: expect.objectContaining({ expression: '0 * * * *' })
+		});
+		await screen.unmount();
+	});
 });

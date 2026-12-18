@@ -16,6 +16,7 @@
 	import { liveState, useLive } from '#lib/live/use-live.svelte.js';
 	import { toolName } from '#lib/setup/copy.js';
 	import { setPage } from '#lib/shell/shell.svelte.js';
+	import ScheduleFields from '#lib/items/ScheduleFields.svelte';
 	import Button from '#lib/ui/Button.svelte';
 
 	// New workflow (06): where it starts → its address (live) → received.
@@ -35,6 +36,7 @@
 	let copied = $state(false);
 	let editingSchedule = $state(false);
 	let cronInput = $state('');
+	let scheduleTimeZone = $state('UTC');
 	let scheduleError = $state<string | null>(null);
 	let editedScheduleValue = $state<string | null>(null);
 	let workflowName = $state('');
@@ -188,6 +190,7 @@
 		if (!start) return;
 		const [first] = start.value.split(' · ');
 		cronInput = cron ?? (CRON_LIKE.test(first.trim()) ? first.trim() : '0 9 * * *');
+		scheduleTimeZone = app.workspace?.timeZone || 'UTC';
 		scheduleError = null;
 		editingSchedule = true;
 	}
@@ -200,7 +203,7 @@
 			scheduleError = 'Enter a 5-part cron schedule, e.g. 0 6 * * *.';
 			return;
 		}
-		const timeZone = app.workspace?.timeZone || 'UTC';
+		const timeZone = scheduleTimeZone || app.workspace?.timeZone || 'UTC';
 		savingSchedule = true;
 		try {
 			// The start keeps the schedule: what is saved here is what will run.
@@ -448,34 +451,38 @@
 			{/if}
 		</div>
 		{#if editingSchedule}
-			<div class="mt-3 flex flex-wrap items-center gap-2" data-testid="schedule-editor">
-				<input
-					class="h-8 min-w-45 flex-1 rounded-control border border-hairline px-2.5 mono focus:border-border-focus"
-					aria-label="Cron schedule"
-					bind:value={cronInput}
-					data-testid="schedule-cron-input"
+			<div
+				class="mt-3 rounded-container border border-hairline bg-white p-4"
+				data-testid="schedule-editor"
+			>
+				<ScheduleFields
+					bind:expression={cronInput}
+					bind:timezone={scheduleTimeZone}
+					cronTestId="schedule-cron-input"
 				/>
-				<Button
-					variant="primary"
-					onclick={() => void saveSchedule()}
-					disabled={savingSchedule}
-					testid="save-schedule"
-				>
-					Save
-				</Button>
-				<Button
-					variant="text"
-					onclick={() => {
-						editingSchedule = false;
-						scheduleError = null;
-					}}
-				>
-					Cancel
-				</Button>
+				{#if scheduleError}
+					<p class="mt-3 text-support text-failed-text" role="alert">{scheduleError}</p>
+				{/if}
+				<div class="mt-4 flex flex-wrap items-center gap-2">
+					<Button
+						variant="primary"
+						onclick={() => void saveSchedule()}
+						disabled={savingSchedule}
+						testid="save-schedule"
+					>
+						Save
+					</Button>
+					<Button
+						variant="text"
+						onclick={() => {
+							editingSchedule = false;
+							scheduleError = null;
+						}}
+					>
+						Cancel
+					</Button>
+				</div>
 			</div>
-			{#if scheduleError}
-				<p class="mt-2 text-support text-failed-text" role="alert">{scheduleError}</p>
-			{/if}
 		{/if}
 		<p class="mt-5 flex items-center gap-2 text-support" role="status" data-testid="listening">
 			<span class="size-1.75 animate-pulse rounded-full bg-waiting" aria-hidden="true"></span>

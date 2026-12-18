@@ -16,8 +16,9 @@
 	// next runs are worked out here, in the schedule's own time zone.
 	let {
 		expression = $bindable(),
-		timezone = $bindable()
-	}: { expression: string; timezone: string } = $props();
+		timezone = $bindable(),
+		cronTestId = 'schedule-cron'
+	}: { expression: string; timezone: string; cronTestId?: string } = $props();
 
 	const initial = untrack(() => presetOf(expression));
 	let preset = $state<Preset>(initial.preset);
@@ -147,7 +148,7 @@
 		value={expression}
 		oninput={(e) => fromCron(e.currentTarget.value)}
 		aria-invalid={!valid}
-		data-testid="schedule-cron"
+		data-testid={cronTestId}
 	/>
 	<span class="mt-1.5 block text-meta {valid ? 'text-muted' : 'text-failed-text'}">
 		{valid
