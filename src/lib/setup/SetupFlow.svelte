@@ -499,6 +499,21 @@
 			copied = false;
 		}
 	}
+	async function skipSetup() {
+		if (busy) return;
+		busy = true;
+		error = null;
+		try {
+			app.setup = (await onboarding.skipSetup()).data;
+			await reloadSpaces();
+			await goto(back ?? '/');
+		} catch (e) {
+			error = e instanceof ApiRequestError ? e.message : 'Setup could not be skipped.';
+		} finally {
+			busy = false;
+		}
+	}
+
 	async function finish() {
 		busy = true;
 		error = null;
@@ -557,12 +572,22 @@
 					</div>
 				{/each}
 			</div>{/if}
-		<span class="size-5.5 shrink-0"></span>
+		{#if !back && !setup.finished && !setup.skipped}
+			<Button size="sm" variant="text" onclick={() => void skipSetup()} disabled={busy} testid="setup-skip">
+				Skip for now
+			</Button>
+		{:else}
+			<span class="size-5.5 shrink-0"></span>
+		{/if}
 	</header>
 
 	<main class="mx-auto max-w-205 px-6 pt-16 pb-12" data-testid="setup-page" data-page={page}>
 		{#if page === 1}
-			<h1 bind:this={headingEl} tabindex="-1" class="flex min-h-two-lines items-end setup-heading">
+			<p class="text-body font-medium text-muted" data-testid="setup-intro">
+				Runtara automates repeatable business workflows and routes exceptions to your team for
+				approval.
+			</p>
+			<h1 bind:this={headingEl} tabindex="-1" class="mt-2 flex min-h-two-lines items-end setup-heading">
 				What should Runtara help with?
 			</h1>
 			<p class="mt-3 text-intro text-secondary">Pick any. You'll see starters for these first.</p>

@@ -1236,9 +1236,11 @@ export interface SetupState {
 	company: { name: string; description: string };
 	structure: Structure | null;
 	finished: boolean;
+	skipped?: boolean;
+	skippedAt?: string | null;
 }
 
-export type SetupPatch = Partial<Omit<SetupState, 'finished'>>;
+export type SetupPatch = Partial<Omit<SetupState, 'finished' | 'skipped' | 'skippedAt'>>;
 
 export interface SuggestedDimension {
 	key: string;

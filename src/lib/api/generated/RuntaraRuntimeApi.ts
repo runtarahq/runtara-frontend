@@ -614,6 +614,7 @@ export interface ApiResponseInvocationTrigger {
     single_instance: boolean;
     space_id?: string | null;
     start_source?: string | null;
+    suggestion_id?: string | null;
     tags?: string[];
     /**
      * Tenant identifier for multi-tenancy support
@@ -733,11 +734,23 @@ export interface ApiResponsePendingStart {
     source: string;
     spaceId: string;
     status: string;
+    suggestionId?: string | null;
     tags?: string[];
     updatedAt: string;
     value: string;
     valueAction?: string | null;
     waitingLine: string;
+  };
+  message: string;
+  success: boolean;
+}
+
+/** Generic API response wrapper */
+export interface ApiResponsePlatformOAuthAppsResponse {
+  /** Read-only list of configured platform OAuth apps allowed for this workspace (no secrets). */
+  data: {
+    apps: OAuthAppSummary[];
+    managedBy: string;
   };
   message: string;
   success: boolean;
@@ -837,6 +850,8 @@ export interface ApiResponseSetupState {
     finished: boolean;
     /** @format int32 */
     page: number;
+    skipped?: boolean;
+    skippedAt?: string | null;
     somethingElse: string;
     structure?: null | Structure;
   };
@@ -1086,6 +1101,20 @@ export interface ApiResponseUpgradeJobView {
 }
 
 /** Generic API response wrapper */
+export interface ApiResponseUserPreferences {
+  /** Per-user workspace preferences. */
+  data: {
+    compactDensity?: boolean | null;
+    defaultSpaceId?: string | null;
+    studioDefaultMode?: string | null;
+    theme?: string | null;
+    timezone?: string | null;
+  };
+  message: string;
+  success: boolean;
+}
+
+/** Generic API response wrapper */
 export interface ApiResponseVecInvocationTrigger {
   data: {
     /**
@@ -1133,6 +1162,7 @@ export interface ApiResponseVecInvocationTrigger {
     single_instance: boolean;
     space_id?: string | null;
     start_source?: string | null;
+    suggestion_id?: string | null;
     tags?: string[];
     /**
      * Tenant identifier for multi-tenancy support
@@ -1611,6 +1641,20 @@ export interface ApiResponseWorkspace {
   success: boolean;
 }
 
+/** Generic API response wrapper */
+export interface ApiResponseWorkspaceLimitsResponse {
+  /** Read-only workspace operational limits and current usage. */
+  data: {
+    /** Configured operational limits for a workspace (`None` means unlimited). */
+    limits: WorkspaceLimitsDto;
+    managedBy: string;
+    /** Live resource usage counts for a workspace. */
+    usage: WorkspaceUsageDto;
+  };
+  message: string;
+  success: boolean;
+}
+
 export type AttentionItem =
   | {
       at: string;
@@ -1825,6 +1869,7 @@ export interface CheckpointMetadataDto {
 
 export interface CloneWorkflowRequest {
   name: string;
+  spaceId?: string | null;
 }
 
 /**
@@ -2289,6 +2334,11 @@ export interface CreateInvocationTriggerRequest {
    * @example true
    */
   active?: boolean;
+  /**
+   * External app name for `APPLICATION` triggers (e.g. `"Shopify"`, `"Stripe"`).
+   * @example "Shopify"
+   */
+  app?: string | null;
   /** Trigger-specific configuration in JSON format */
   configuration?: object | null;
   /**
@@ -2344,6 +2394,7 @@ export interface CreateSpaceRequest {
 export interface CreateWorkflowFromTriggerRequest {
   name?: string | null;
   open?: boolean;
+  suggestionId?: string | null;
 }
 
 export interface CreateWorkflowRequest {
@@ -2506,6 +2557,20 @@ export interface Dimension {
   position: number;
 }
 
+/** Read-only in-memory blob fixture supplied to a dry run. */
+export interface DryRunBlobFixtureDto {
+  contentBase64?: string | null;
+  contentText?: string | null;
+  contentType?: string;
+  filename?: string | null;
+  sha256?: string | null;
+  /**
+   * @format int64
+   * @min 0
+   */
+  sizeBytes?: number | null;
+}
+
 /** Which workflow a dry run is of: a stored version, or source given inline. */
 export interface DryRunPrepareRequest {
   /** Source given inline, instead of a stored workflow. */
@@ -2521,6 +2586,8 @@ export interface DryRunPrepareRequest {
 
 /** A dry run of a workflow. */
 export interface DryRunRequest {
+  /** Optional read-only in-memory blob fixtures keyed by `blob_id`. */
+  blobFixtures?: Partial<Record<string, DryRunBlobFixtureDto>>;
   /**
    * What `wf/now` returns (epoch ms; default: now).
    * @format int64
@@ -2954,6 +3021,7 @@ export interface InvocationTrigger {
   single_instance: boolean;
   space_id?: string | null;
   start_source?: string | null;
+  suggestion_id?: string | null;
   tags?: string[];
   /**
    * Tenant identifier for multi-tenancy support
@@ -2980,6 +3048,7 @@ export interface IssueStartRequest {
   name?: string | null;
   source: string;
   spaceId?: string | null;
+  suggestionId?: string | null;
   tags?: string[] | null;
 }
 
@@ -3542,6 +3611,7 @@ export interface PendingStart {
   source: string;
   spaceId: string;
   status: string;
+  suggestionId?: string | null;
   tags?: string[];
   updatedAt: string;
   value: string;
@@ -3550,7 +3620,9 @@ export interface PendingStart {
 }
 
 export interface People {
+  authMode?: string;
   invitations: Invitation[];
+  invitationsSupported?: boolean;
   members: Member[];
 }
 
@@ -3585,6 +3657,12 @@ export interface PlainErrorResponse {
   code: string;
   error: string;
   message: string;
+}
+
+/** Read-only list of configured platform OAuth apps allowed for this workspace (no secrets). */
+export interface PlatformOAuthAppsResponse {
+  apps: OAuthAppSummary[];
+  managedBy: string;
 }
 
 /** Where one replay ended. */
@@ -3925,6 +4003,18 @@ export interface RunStepConnection {
   title: string;
 }
 
+/** Persisted human decision receipt joined onto a `WaitForSignal` step summary (SYN-987). */
+export interface RunStepDecision {
+  acceptedAt?: string | null;
+  answeredBy?: string | null;
+  answeredByName?: string | null;
+  note?: string | null;
+  requestId: string;
+  status: string;
+  stepId: string;
+  value?: any;
+}
+
 /** Compact run summary row returned by `GET /api/runtime/executions?view=summary` and `GET /api/runtime/search`. */
 export interface RunSummary {
   decisionId?: string | null;
@@ -4157,6 +4247,8 @@ export interface SetupState {
   finished: boolean;
   /** @format int32 */
   page: number;
+  skipped?: boolean;
+  skippedAt?: string | null;
   somethingElse: string;
   structure?: null | Structure;
 }
@@ -4392,6 +4484,8 @@ export interface StepSummaryResponse {
   completedAt?: string | null;
   /** Connection metadata for this step, if any */
   connection?: null | RunStepConnection;
+  /** Persisted decision metadata (note, approver, timestamp) for `WaitForSignal` steps. */
+  decision?: null | RunStepDecision;
   /**
    * Execution duration in milliseconds
    * @format int64
@@ -4605,6 +4699,15 @@ export interface UpdateSpaceRequest {
    * and the top space itself does not move.
    */
   parentId?: string | null;
+}
+
+/** Patch payload for per-user workspace preferences. */
+export interface UpdateUserPreferencesRequest {
+  compactDensity?: boolean | null;
+  defaultSpaceId?: string | null;
+  studioDefaultMode?: string | null;
+  theme?: string | null;
+  timezone?: string | null;
 }
 
 /**
@@ -4931,6 +5034,15 @@ export interface UpgradeRunsRequest {
    * @format int32
    */
   version?: number | null;
+}
+
+/** Per-user workspace preferences. */
+export interface UserPreferences {
+  compactDensity?: boolean | null;
+  defaultSpaceId?: string | null;
+  studioDefaultMode?: string | null;
+  theme?: string | null;
+  timezone?: string | null;
 }
 
 /** Structured validation error with step context for frontend highlighting */
@@ -5439,11 +5551,73 @@ export interface Workspace {
   topSpaceId: string;
 }
 
+/** Configured operational limits for a workspace (`None` means unlimited). */
+export interface WorkspaceLimitsDto {
+  /**
+   * @format int32
+   * @min 0
+   */
+  apiRequestsPerMinute?: number | null;
+  /**
+   * @format int32
+   * @min 0
+   */
+  compilationsPerHour?: number | null;
+  /**
+   * @format int32
+   * @min 0
+   */
+  maxApiKeys?: number | null;
+  /**
+   * @format int32
+   * @min 0
+   */
+  maxConcurrentExecutions?: number | null;
+  /**
+   * @format int32
+   * @min 0
+   */
+  maxWorkflows?: number | null;
+  /**
+   * @format int32
+   * @min 0
+   */
+  workflowCallsPerMinute?: number | null;
+}
+
+/** Read-only workspace operational limits and current usage. */
+export interface WorkspaceLimitsResponse {
+  /** Configured operational limits for a workspace (`None` means unlimited). */
+  limits: WorkspaceLimitsDto;
+  managedBy: string;
+  /** Live resource usage counts for a workspace. */
+  usage: WorkspaceUsageDto;
+}
+
 export interface WorkspaceMe {
   id: string;
   initials: string;
   name: string;
   teamIds: string[];
+}
+
+/** Live resource usage counts for a workspace. */
+export interface WorkspaceUsageDto {
+  /**
+   * @format int64
+   * @min 0
+   */
+  activeExecutions: number;
+  /**
+   * @format int64
+   * @min 0
+   */
+  apiKeys: number;
+  /**
+   * @format int64
+   * @min 0
+   */
+  workflows: number;
 }
 
 export type QueryParamsType = Record<string | number, any>;
@@ -5958,6 +6132,23 @@ export class Api<
     finishSetup: (params: RequestParams = {}) =>
       this.request<ApiResponseSetupState, ErrorResponse>({
         path: `/api/onboarding/setup/finish`,
+        method: "POST",
+        secure: true,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags onboarding-controller
+     * @name SkipSetup
+     * @request POST:/api/onboarding/setup/skip
+     * @secure
+     */
+    skipSetup: (params: RequestParams = {}) =>
+      this.request<ApiResponseSetupState, ErrorResponse>({
+        path: `/api/onboarding/setup/skip`,
         method: "POST",
         secure: true,
         format: "json",
@@ -6865,6 +7056,45 @@ export class Api<
       this.request<AcceptedInvitation, PlainErrorResponse>({
         path: `/api/runtime/invitations/accept`,
         method: "POST",
+        body: data,
+        secure: true,
+        type: "application/json",
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags workspace-controller
+     * @name GetUserPreferences
+     * @request GET:/api/runtime/me/preferences
+     * @secure
+     */
+    getUserPreferences: (params: RequestParams = {}) =>
+      this.request<ApiResponseUserPreferences, ErrorResponse>({
+        path: `/api/runtime/me/preferences`,
+        method: "GET",
+        secure: true,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags workspace-controller
+     * @name UpdateUserPreferences
+     * @request PATCH:/api/runtime/me/preferences
+     * @secure
+     */
+    updateUserPreferences: (
+      data: UpdateUserPreferencesRequest,
+      params: RequestParams = {},
+    ) =>
+      this.request<ApiResponseUserPreferences, ErrorResponse>({
+        path: `/api/runtime/me/preferences`,
+        method: "PATCH",
         body: data,
         secure: true,
         type: "application/json",
@@ -8788,6 +9018,40 @@ export class Api<
         body: data,
         secure: true,
         type: "application/json",
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags workspace-controller
+     * @name GetWorkspaceLimits
+     * @request GET:/api/runtime/workspace/limits
+     * @secure
+     */
+    getWorkspaceLimits: (params: RequestParams = {}) =>
+      this.request<ApiResponseWorkspaceLimitsResponse, ErrorResponse>({
+        path: `/api/runtime/workspace/limits`,
+        method: "GET",
+        secure: true,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags workspace-controller
+     * @name GetPlatformOauthApps
+     * @request GET:/api/runtime/workspace/oauth-apps
+     * @secure
+     */
+    getPlatformOauthApps: (params: RequestParams = {}) =>
+      this.request<ApiResponsePlatformOAuthAppsResponse, ErrorResponse>({
+        path: `/api/runtime/workspace/oauth-apps`,
+        method: "GET",
+        secure: true,
         format: "json",
         ...params,
       }),

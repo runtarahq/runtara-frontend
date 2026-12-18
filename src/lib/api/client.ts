@@ -714,6 +714,7 @@ export const onboarding = {
 	patchSetup: (patch: T.SetupPatch) =>
 		request<T.SetupState>('PATCH', `${OB}/setup`, { body: patch }),
 	finishSetup: () => post<T.SetupState>(`${OB}/setup/finish`),
+	skipSetup: () => post<T.SetupState>(`${OB}/setup/skip`),
 	suggestion: (s: T.Structure) =>
 		get<T.OrganisationSuggestion>(`${OB}/structures/${enc(s)}/suggestion`),
 	createOrganisation: (req: T.CreateOrganisationRequest) =>

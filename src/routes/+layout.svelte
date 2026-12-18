@@ -25,8 +25,9 @@
 	let retryCount = $state(0);
 
 	const loaded = $derived(session.phase === 'ready' && loadedTenant === session.tenant);
+	const setupDone = $derived(Boolean(app.setup?.finished || app.setup?.skipped));
 	const setupBlockedForMember = $derived(
-		loaded && Boolean(app.setup && !app.setup.finished) && !canManageWorkspace()
+		loaded && Boolean(app.setup && !setupDone) && !canManageWorkspace()
 	);
 
 	// Stop the SSE stream cleanly on route unmount or document navigation/unload.
@@ -83,10 +84,10 @@
 		});
 	});
 
-	// A workspace whose setup is not finished opens at setup for admins/owners (04).
+	// A workspace whose setup is not finished or skipped opens at setup for admins/owners (04).
 	$effect(() => {
 		if (!loaded || !app.setup || setupBlockedForMember) return;
-		if (!app.setup.finished && !page.url.pathname.startsWith('/welcome'))
+		if (!setupDone && !page.url.pathname.startsWith('/welcome'))
 			void goto('/welcome', { replace: true });
 	});
 
@@ -148,7 +149,7 @@
 			{/if}
 		</main>
 	</div>
-{:else if loaded && hasTree() && app.setup && (app.setup.finished || page.url.pathname.startsWith('/welcome'))}
+{:else if loaded && hasTree() && app.setup && (setupDone || page.url.pathname.startsWith('/welcome'))}
 	{@render children()}
 {/if}
 <Notices />
