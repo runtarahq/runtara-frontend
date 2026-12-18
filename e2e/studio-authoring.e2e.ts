@@ -1546,7 +1546,8 @@ test.describe('F11 · Validation, Save, Compile & Execute — Tier 2', () => {
 				expect(res.ok()).toBe(true);
 
 				await expectDraftSaved(page);
-				await expect(page.getByRole('button', { name: 'Discard draft' })).toBeVisible();
+				const menu = await openStudioMoreMenu(page);
+				await expect(menu.getByTestId('studio-discard-draft')).toBeVisible();
 			}
 		);
 	});
