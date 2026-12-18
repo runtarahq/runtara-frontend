@@ -281,7 +281,25 @@ describe('StepPickerDialog', () => {
 		expect(edits[0]).toEqual({
 			op: 'insertAt',
 			anchor: ANCHOR,
-			exprSource: '(wf/log :info "Order received")',
+			exprSource: '^{:id "log-2"} (wf/log :info "Order received")',
+			ensureRequires: [{ namespace: 'runtara.core', alias: 'wf' }]
+		});
+	});
+
+	it('gives Yes / no branch logs unique :id metadata so they never collide with existing logs (SYN-972)', async () => {
+		const { dialog, edits } = await mountPicker();
+		await userEvent.type(page.getByRole('combobox', { name: /Search steps/i }), 'yes');
+		await userEvent.keyboard('{Enter}');
+
+		const cond = dialog.getByLabelText('Yes when');
+		await userEvent.type(cond, '(:ok data)');
+		await userEvent.keyboard('{Enter}');
+		await expect.poll(() => edits.length).toBe(1);
+		expect(edits[0]).toEqual({
+			op: 'insertAt',
+			anchor: ANCHOR,
+			exprSource:
+				'(if (:ok data) ^{:id "then-log-1"} (wf/log :info "then") ^{:id "else-log-1"} (wf/log :info "else"))',
 			ensureRequires: [{ namespace: 'runtara.core', alias: 'wf' }]
 		});
 	});
