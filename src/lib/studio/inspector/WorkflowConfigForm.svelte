@@ -93,6 +93,14 @@
 	let newFieldType = $state<DataType>('string');
 	let newFieldRequired = $state(true);
 
+	let editingSchema = $state<{
+		target: SchemaTarget;
+		previousName: string;
+		name: string;
+		type: DataType;
+		required: boolean;
+	} | null>(null);
+
 	let errorMsg = $state<string | null>(null);
 	let lastSyncKey = '';
 	let lastNodeId = '';
@@ -290,6 +298,28 @@
 		}
 	}
 
+	async function handleSaveEditedSchemaField() {
+		if (readonly || !editingSchema) return;
+		const trimmed = editingSchema.name.trim();
+		if (!trimmed) {
+			errorMsg = 'Give the field a name.';
+			return;
+		}
+		errorMsg = null;
+		const ok = await onApplyEdit({
+			op: 'upsertSchemaField',
+			target: editingSchema.target,
+			fieldName: trimmed,
+			previousName: editingSchema.previousName,
+			field: { type: editingSchema.type, required: editingSchema.required }
+		});
+		if (ok) {
+			editingSchema = null;
+		} else {
+			errorMsg = `Could not update ${trimmed}.`;
+		}
+	}
+
 	function schemaEntries(
 		map?: Record<string, unknown>
 	): Array<{ name: string; type: string; required: boolean }> {
@@ -348,23 +378,89 @@
 			<p class="text-meta text-muted">{words.empty}</p>
 		{/if}
 		{#each fields as field (field.name)}
-			<div class="flex items-center justify-between gap-2 text-support">
-				<span class="min-w-0 truncate text-ink">{field.name}</span>
-				<span class="flex items-center gap-2 text-secondary">
-					{dataTypeWords(field.type)}{field.required ? '' : ' · optional'}
-					{#if !readonly}
-						<button
-							type="button"
-							aria-label={`Remove ${field.name}`}
-							class="text-muted hover:text-failed-text"
-							onclick={() =>
-								void onApplyEdit({ op: 'deleteSchemaField', target, fieldName: field.name })}
+			{#if editingSchema && editingSchema.target === target && editingSchema.previousName === field.name}
+				<div
+					class="space-y-1.5 rounded-control border border-hairline bg-tint p-2"
+					data-testid="edit-schema-field-form"
+				>
+					<div class="flex gap-1.5">
+						<input
+							type="text"
+							aria-label="Edit field name"
+							bind:value={editingSchema.name}
+							class="{FIELD_CLASS} flex-1"
+							data-testid="edit-schema-field-name"
+						/>
+						<select
+							aria-label="Edit field type"
+							bind:value={editingSchema.type}
+							class="h-8 w-36 rounded-control border border-line bg-white px-2 text-support"
+							data-testid="edit-schema-field-type"
 						>
-							×
-						</button>
-					{/if}
-				</span>
-			</div>
+							{#each Object.entries(DATA_TYPE_WORDS) as [value, w] (value)}
+								<option {value}>{w}</option>
+							{/each}
+						</select>
+					</div>
+					<label class="inline-flex items-center gap-1.5 text-meta text-secondary">
+						<input
+							type="checkbox"
+							bind:checked={editingSchema.required}
+							data-testid="edit-schema-field-required"
+						/>
+						<span>Required</span>
+					</label>
+					<div class="flex gap-2">
+						<Button
+							type="button"
+							variant="secondary"
+							onclick={() => void handleSaveEditedSchemaField()}
+							testid="save-schema-field"
+						>
+							Save
+						</Button>
+						<Button type="button" variant="text" onclick={() => (editingSchema = null)}>
+							Cancel
+						</Button>
+					</div>
+				</div>
+			{:else}
+				<div class="flex items-center justify-between gap-2 text-support">
+					<span class="min-w-0 truncate text-ink">{field.name}</span>
+					<span class="flex items-center gap-2 text-secondary">
+						{dataTypeWords(field.type)}{field.required ? '' : ' · optional'}
+						{#if !readonly}
+							<button
+								type="button"
+								aria-label={`Edit ${field.name}`}
+								class="text-meta text-muted hover:text-ink"
+								data-testid={`edit-schema-field-${field.name}`}
+								onclick={() => {
+									addingSchemaTarget = null;
+									editingSchema = {
+										target,
+										previousName: field.name,
+										name: field.name,
+										type: (field.type as DataType) || 'string',
+										required: field.required
+									};
+								}}
+							>
+								Edit
+							</button>
+							<button
+								type="button"
+								aria-label={`Remove ${field.name}`}
+								class="text-muted hover:text-failed-text"
+								onclick={() =>
+									void onApplyEdit({ op: 'deleteSchemaField', target, fieldName: field.name })}
+							>
+								×
+							</button>
+						{/if}
+					</span>
+				</div>
+			{/if}
 		{/each}
 		{#if !readonly}
 			{#if addingSchemaTarget === target}

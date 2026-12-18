@@ -22,10 +22,14 @@
 		onadded: (t: InvocationTrigger) => void;
 	} = $props();
 
-	type Step = 'pick' | 'schedule' | 'address';
+	type Step = 'pick' | 'schedule' | 'email' | 'app' | 'address';
 	let step = $state<Step>('pick');
 	let expression = $state('0 6 * * *');
 	let timezone = $state('UTC');
+	let emailSender = $state('');
+	let emailSubject = $state('');
+	let appName = $state('');
+	let appEvent = $state('');
 	let added = $state<InvocationTrigger | null>(null);
 	let busy = $state(false);
 	let error = $state<string | null>(null);
@@ -36,17 +40,38 @@
 		step = 'pick';
 		expression = '0 6 * * *';
 		timezone = zone;
+		emailSender = '';
+		emailSubject = '';
+		appName = '';
+		appEvent = '';
 		added = null;
 		error = null;
 		copied = false;
 	});
 
-	async function create(trigger_type: 'HTTP' | 'CRON') {
+	async function create(trigger_type: 'HTTP' | 'CRON' | 'EMAIL' | 'APPLICATION') {
 		if (busy) return;
 		const expr = expression.trim().replace(/\s+/g, ' ');
 		if (trigger_type === 'CRON' && !validCron(expr)) {
 			error = 'Enter a 5-part cron schedule, e.g. 0 6 * * *.';
 			return;
+		}
+		if (trigger_type === 'APPLICATION' && !appName.trim()) {
+			error = 'Enter the app name (for example, Shopify or Stripe).';
+			return;
+		}
+		let configuration: Record<string, unknown> | null = null;
+		if (trigger_type === 'CRON') {
+			configuration = { expression: expr, timezone };
+		} else if (trigger_type === 'EMAIL') {
+			const cfg: Record<string, unknown> = {};
+			if (emailSender.trim()) cfg.sender = emailSender.trim();
+			if (emailSubject.trim()) cfg.subject = emailSubject.trim();
+			configuration = Object.keys(cfg).length > 0 ? cfg : null;
+		} else if (trigger_type === 'APPLICATION') {
+			const cfg: Record<string, unknown> = { app: appName.trim() };
+			if (appEvent.trim()) cfg.event = appEvent.trim();
+			configuration = cfg;
 		}
 		busy = true;
 		error = null;
@@ -56,10 +81,11 @@
 				trigger_type,
 				active: true,
 				single_instance: false,
-				configuration: trigger_type === 'CRON' ? { expression: expr, timezone } : null
+				app: trigger_type === 'APPLICATION' ? appName.trim() : undefined,
+				configuration
 			});
 			onadded(r.data);
-			if (trigger_type === 'HTTP') {
+			if (trigger_type === 'HTTP' || trigger_type === 'EMAIL') {
 				added = r.data;
 				step = 'address';
 			} else {
@@ -88,6 +114,8 @@
 		if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 		if (e.key === '1') void create('HTTP');
 		if (e.key === '2') step = 'schedule';
+		if (e.key === '3') step = 'email';
+		if (e.key === '4') step = 'app';
 	}
 
 	const tile =
@@ -104,7 +132,11 @@
 		? 'Here is its address.'
 		: step === 'schedule'
 			? 'Add a schedule'
-			: 'Add a start'}
+			: step === 'email'
+				? 'Start from an email'
+				: step === 'app'
+					? 'Start from another app'
+					: 'Add a start'}
 	width={step === 'pick' ? 520 : 560}
 >
 	{#if step === 'pick'}
@@ -135,6 +167,30 @@
 					<kbd class={key}>2</kbd><span class="text-support font-medium">A schedule</span>
 				</span>
 				<span class="text-meta text-muted">Every day at 06:00, every hour…</span>
+			</button>
+			<button
+				type="button"
+				class={tile}
+				disabled={busy}
+				onclick={() => (step = 'email')}
+				data-testid="add-source-email"
+			>
+				<span class="flex items-center gap-2">
+					<kbd class={key}>3</kbd><span class="text-support font-medium">An email</span>
+				</span>
+				<span class="text-meta text-muted">Forward or send email to a workspace inbox</span>
+			</button>
+			<button
+				type="button"
+				class={tile}
+				disabled={busy}
+				onclick={() => (step = 'app')}
+				data-testid="add-source-app"
+			>
+				<span class="flex items-center gap-2">
+					<kbd class={key}>4</kbd><span class="text-support font-medium">Another app</span>
+				</span>
+				<span class="text-meta text-muted">Start when an event happens in Shopify, Stripe…</span>
 			</button>
 		</div>
 		<p class="mt-4 text-meta text-muted">
@@ -170,9 +226,109 @@
 				</Button>
 			</div>
 		</form>
+	{:else if step === 'email'}
+		<form
+			onsubmit={(e) => {
+				e.preventDefault();
+				void create('EMAIL');
+			}}
+		>
+			<p class="mt-2 text-support text-secondary">
+				Gives {workflowName} a dedicated inbound email address. Optionally filter by sender or
+				subject.
+			</p>
+			<div class="mt-4 flex flex-col gap-3">
+				<label class="flex flex-col gap-1">
+					<span class="text-support font-medium">From address filter (optional)</span>
+					<input
+						class="h-10 rounded-control border border-hairline px-3 text-body focus:border-border-focus"
+						placeholder="e.g. invoices@vendor.com"
+						bind:value={emailSender}
+						data-testid="add-email-sender"
+					/>
+				</label>
+				<label class="flex flex-col gap-1">
+					<span class="text-support font-medium">Subject contains (optional)</span>
+					<input
+						class="h-10 rounded-control border border-hairline px-3 text-body focus:border-border-focus"
+						placeholder="e.g. Invoice"
+						bind:value={emailSubject}
+						data-testid="add-email-subject"
+					/>
+				</label>
+			</div>
+			{#if error}<p class="mt-3 text-support text-failed-text" role="alert">{error}</p>{/if}
+			<div class="mt-6 flex justify-end gap-2">
+				<Button
+					variant="text"
+					onclick={() => {
+						error = null;
+						step = 'pick';
+					}}
+				>
+					Back
+				</Button>
+				<Button variant="primary" type="submit" disabled={busy} testid="add-email">
+					Add email start
+				</Button>
+			</div>
+		</form>
+	{:else if step === 'app'}
+		<form
+			onsubmit={(e) => {
+				e.preventDefault();
+				void create('APPLICATION');
+			}}
+		>
+			<p class="mt-2 text-support text-secondary">
+				Starts {workflowName} when an external application sends an event.
+			</p>
+			<div class="mt-4 flex flex-col gap-3">
+				<label class="flex flex-col gap-1">
+					<span class="text-support font-medium">App name</span>
+					<input
+						class="h-10 rounded-control border border-hairline px-3 text-body focus:border-border-focus"
+						placeholder="e.g. Shopify, Stripe, Jira"
+						bind:value={appName}
+						data-testid="add-app-name"
+					/>
+				</label>
+				<label class="flex flex-col gap-1">
+					<span class="text-support font-medium">Event name (optional)</span>
+					<input
+						class="h-10 rounded-control border border-hairline px-3 text-body focus:border-border-focus"
+						placeholder="e.g. order.created"
+						bind:value={appEvent}
+						data-testid="add-app-event"
+					/>
+				</label>
+			</div>
+			{#if error}<p class="mt-3 text-support text-failed-text" role="alert">{error}</p>{/if}
+			<div class="mt-6 flex justify-end gap-2">
+				<Button
+					variant="text"
+					onclick={() => {
+						error = null;
+						step = 'pick';
+					}}
+				>
+					Back
+				</Button>
+				<Button
+					variant="primary"
+					type="submit"
+					disabled={busy || !appName.trim()}
+					testid="add-app"
+				>
+					Add app start
+				</Button>
+			</div>
+		</form>
 	{:else if added}
 		<p class="mt-2 text-support text-secondary">
-			Send a request here and {workflowName} runs.
+			{added.trigger_type === 'EMAIL'
+				? `Send or forward an email here and ${workflowName} runs.`
+				: `Send a request here and ${workflowName} runs.`}
 		</p>
 		<div class="mt-5 flex items-center gap-2">
 			<code
@@ -186,7 +342,7 @@
 				{copied ? 'Copied' : 'Copy'}
 			</Button>
 		</div>
-		{#if added.address}
+		{#if added.address && added.trigger_type !== 'EMAIL'}
 			<pre
 				class="mt-3 overflow-x-auto rounded-control bg-tint px-3 py-2 mono text-meta whitespace-pre-wrap text-secondary"
 				data-testid="added-curl">{curlLine(added.address)}</pre>

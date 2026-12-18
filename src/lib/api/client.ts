@@ -587,6 +587,12 @@ export const core = {
 			(r) => r.data
 		),
 	deleteWorkflow: (id: string) => plain<void>('POST', `${RT}/workflows/${enc(id)}/delete`),
+	cloneWorkflow: (id: string, req: { name: string; spaceId?: string | null }) =>
+		plain<{ workflowId: string; newWorkflowId: string; slug?: string; spaceId?: string | null }>(
+			'POST',
+			`${RT}/workflows/${enc(id)}/clone`,
+			req
+		),
 	compileWorkflow: (id: string, version: string | number) =>
 		plain<T.CompileWorkflowResult>(
 			'POST',
