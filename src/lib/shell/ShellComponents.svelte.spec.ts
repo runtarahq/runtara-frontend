@@ -583,4 +583,24 @@ describe('Shell components (M2)', () => {
 		await expect.element(screen.getByText('My teams · 2')).toBeVisible();
 		await screen.unmount();
 	});
+
+	it('CommandMenu matches Waiting on me when searching for approvals or inbox (SYN-968, SYN-969)', async () => {
+		vi.spyOn(core, 'decisions').mockResolvedValue({
+			data: { items: [], counts: { me: 0, team: 0 } },
+			cursor: '1'
+		});
+		vi.spyOn(core, 'search').mockResolvedValue({
+			data: { spaces: [], workflows: [], runs: [] },
+			cursor: '1'
+		});
+
+		shell.commandOpen = true;
+		const screen = await render(CommandMenu);
+		const input = screen.getByTestId('jump-input');
+		await input.fill('approvals');
+		await expect.element(screen.getByRole('button', { name: /Waiting on me/i })).toBeVisible();
+		await screen.getByRole('button', { name: /Waiting on me/i }).click();
+		expect(mockGoto).toHaveBeenCalledWith('/waiting');
+		await screen.unmount();
+	});
 });
