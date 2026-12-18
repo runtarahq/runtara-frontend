@@ -1113,7 +1113,16 @@ describe('RunDetailView (M2)', () => {
 						...STEPS[0],
 						status: 'failed',
 						error: envelope,
-						attempts: [{ at: '2026-11-27T10:00:01Z', outcome: 'failed', text: envelope }]
+						attempts: [
+							{
+								at: '2026-11-27T10:00:01Z',
+								durationMs: 120,
+								waitedMsBefore: null,
+								outcome: 'failed',
+								text: envelope,
+								manual: false
+							}
+						]
 					}
 				]
 			},
