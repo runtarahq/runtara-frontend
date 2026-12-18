@@ -311,7 +311,11 @@
 				options={[
 					{ value: 'all', label: 'All' },
 					{ value: 'failed', label: 'Failed' },
-					{ value: 'turned_away', label: 'Turned away' },
+					{
+						value: 'turned_away',
+						label: 'Turned away',
+						title: 'Runs skipped or rejected because another run for the same record was active'
+					},
 					{ value: 'suspended', label: 'Waiting' },
 					{ value: 'running', label: 'Running' },
 					{ value: 'completed', label: 'Finished' },

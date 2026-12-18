@@ -1083,4 +1083,49 @@ describe('RunDetailView (M2)', () => {
 		await expect.element(missingScreen.getByTestId('step-blocked-badge')).not.toBeInTheDocument();
 		await missingScreen.unmount();
 	});
+
+	it('formats JSON error envelopes in ATTEMPTS and wraps long attempt text cleanly (SYN-985)', async () => {
+		const envelope = JSON.stringify({
+			code: 'HTTP_ERROR',
+			message: 'Upstream returned 502 Bad Gateway',
+			category: 'transient'
+		});
+		vi.spyOn(core, 'run').mockResolvedValue({
+			data: makeRun({
+				id: 'run_env',
+				status: 'failed',
+				failedStep: 1,
+				statusText: `Failed at step 1: ${envelope}`,
+				error: envelope
+			}),
+			cursor: '1'
+		});
+		vi.spyOn(core, 'steps').mockResolvedValue({
+			data: {
+				count: 1,
+				instanceId: 'run_env',
+				workflowId: 'wf_1',
+				limit: 50,
+				offset: 0,
+				totalCount: 1,
+				steps: [
+					{
+						...STEPS[0],
+						status: 'failed',
+						error: envelope,
+						attempts: [{ at: '2026-11-27T10:00:01Z', outcome: 'failed', text: envelope }]
+					}
+				]
+			},
+			cursor: '1'
+		});
+
+		const screen = await render(RunDetailView, { runId: 'run_env' });
+		const attempts = screen.getByTestId('attempts');
+		await expect
+			.element(attempts)
+			.toMatchTextContent(/Upstream returned 502 Bad Gateway \(HTTP_ERROR\)/);
+		expect(attempts.element().textContent).not.toContain('{"code":');
+		await screen.unmount();
+	});
 });
