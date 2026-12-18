@@ -13,7 +13,7 @@ import { ApiRequestError, core } from '#lib/api/client.js';
 import type { Page, ReplEvalRequest, RunDetail, RunStep, RunSummary } from '#lib/api/types.js';
 import HelpersDrawer from './inspector/HelpersDrawer.svelte';
 import NodeContextMenu from './inspector/NodeContextMenu.svelte';
-import { LispStudioState } from './studio.svelte';
+import { defaultLispTemplate, LispStudioState } from './studio.svelte';
 import StudioWorkspace from './StudioWorkspace.svelte';
 import type { UiEdit, WasmAgentInfo } from './types';
 import {
@@ -1641,6 +1641,87 @@ describe('StudioWorkspace.svelte (Chromium browser)', () => {
 			await expect.poll(() => store.lispSource).toBe(SMOKE_SOURCE);
 			expect(store.canUndo).toBe(false);
 			await expect.poll(stateText).toContain('Live · v1');
+			await screen.unmount();
+		});
+
+		it('Discard draft on an empty initial v1 saves the starter template and closes the dialog', async () => {
+			const starter = defaultLispTemplate('Ops Audit Workflow');
+			const edited = starter.replace('{:ok true}', '{:ok true :draft true}');
+			const { store, screen } = await mountWorkspace(edited);
+			store.workflowId = 'wf_empty_v1_ui';
+			store.workflowName = 'Ops Audit Workflow';
+			store.version = 2;
+			store.publishedVersion = 1;
+			store.sourceBase = { version: 2, checksum: 'sum-2' };
+			store.liveSource = null;
+			vi.spyOn(core, 'workflowSource').mockResolvedValue({
+				workflowId: 'wf_empty_v1_ui',
+				version: 1,
+				latestVersion: 2,
+				currentVersion: 1,
+				isLatest: false,
+				isCurrent: true,
+				checksum: 'sum-1',
+				compiled: false,
+				layoutSidecar: 'absent',
+				layoutSidecarJson: null,
+				source: ''
+			});
+			const saveSpy = vi.spyOn(core, 'saveWorkflowSource').mockResolvedValue({
+				version: 2,
+				createdVersion: false,
+				checksum: 'sum-2b',
+				warnings: [],
+				saved: true
+			});
+
+			await userEvent.click(page.getByTestId('studio-more'));
+			await userEvent.click(page.getByRole('menuitem', { name: /Discard draft/ }));
+			const dialogs = page.getByRole('dialog', { name: 'Discard the draft?' });
+			await userEvent.click(dialogs.getByRole('button', { name: /^Discard draft$/ }));
+
+			await expect.poll(() => store.lispSource).toBe(starter);
+			expect(saveSpy).toHaveBeenCalledWith(
+				'wf_empty_v1_ui',
+				expect.objectContaining({ source: starter })
+			);
+			expect(store.hasSyntaxError).toBe(false);
+			await expect
+				.poll(() => document.querySelector('[data-testid="studio-discard-error"]'))
+				.toBeNull();
+			await expect
+				.poll(() => page.getByRole('dialog', { name: 'Discard the draft?' }).elements().length)
+				.toBe(0);
+			await expect.poll(stateText).toContain('Live · v1');
+			await screen.unmount();
+		});
+
+		it('Discard draft shows an error inside the dialog and preserves the canvas if saving fails', async () => {
+			const edited = SMOKE_SOURCE.replace('" total="', '" sum="');
+			const { store, screen } = await mountWorkspace(edited);
+			store.workflowId = 'wf_discard_err_ui';
+			store.version = 2;
+			store.publishedVersion = 1;
+			store.sourceBase = { version: 2, checksum: 'sum-2' };
+			store.liveSource = SMOKE_SOURCE;
+			vi.spyOn(core, 'saveWorkflowSource').mockRejectedValue(
+				new ApiRequestError(400, 'validation_error', 'Server rejected source')
+			);
+
+			await userEvent.click(page.getByTestId('studio-more'));
+			await userEvent.click(page.getByRole('menuitem', { name: /Discard draft/ }));
+			const dialogs = page.getByRole('dialog', { name: 'Discard the draft?' });
+			await userEvent.click(dialogs.getByRole('button', { name: /^Discard draft$/ }));
+
+			await expect
+				.element(page.getByTestId('studio-discard-error'))
+				.toHaveTextContent('Server rejected source');
+			expect(store.lispSource).toBe(edited);
+			expect(store.hasSyntaxError).toBe(false);
+			await userEvent.click(dialogs.getByRole('button', { name: 'Keep editing' }));
+			await expect
+				.poll(() => page.getByRole('dialog', { name: 'Discard the draft?' }).elements().length)
+				.toBe(0);
 			await screen.unmount();
 		});
 

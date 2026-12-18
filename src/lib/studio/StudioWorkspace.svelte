@@ -183,6 +183,7 @@
 	let stepPickerAt = $state<{ x: number; y: number } | null>(null);
 	let publishOpen = $state(false);
 	let discardOpen = $state(false);
+	let discardError = $state<string | null>(null);
 	let problemsOpen = $state(false);
 
 	let contextMenuOpen = $state(false);
@@ -497,10 +498,16 @@
 	});
 
 	async function handleDiscard() {
-		if (readonly || editLocked) return;
+		if (readonly || editLocked || activeStore.discarding) return;
 		statusBanner = null;
+		discardError = null;
 		const ok = await activeStore.discardDraft();
-		if (ok) discardOpen = false;
+		if (ok || activeStore.conflict) {
+			discardOpen = false;
+		} else {
+			discardError =
+				activeStore.lastError ?? 'The draft could not be discarded. Try again in a moment.';
+		}
 	}
 
 	async function handleValidate() {
@@ -703,8 +710,11 @@
 		onUndo={() => void activeStore.undo()}
 		onRedo={() => void activeStore.redo()}
 		{editing}
-		discardDisabled={activeStore.publishing}
-		onDiscard={() => (discardOpen = true)}
+		discardDisabled={activeStore.publishing || activeStore.discarding || activeStore.compiling}
+		onDiscard={() => {
+			discardError = null;
+			discardOpen = true;
+		}}
 		viewMode={activeStore.viewMode}
 		showBindings={activeStore.showBindings}
 		showNotes={activeStore.showNotes}
@@ -1291,17 +1301,41 @@
 			</Button>
 		</div>
 	</Dialog>
-	<Dialog bind:open={discardOpen} title="Discard the draft?" width={420}>
+	<Dialog
+		bind:open={discardOpen}
+		title="Discard the draft?"
+		width={420}
+		onclose={() => (discardError = null)}
+	>
 		<p class="mt-2 text-support text-secondary">
 			The editor goes back to version {liveVersion}, the live one. Your changes since then are
 			removed, and Undo cannot bring them back.
 		</p>
+		{#if discardError}
+			<p role="alert" class="mt-3 text-support text-failed-text" data-testid="studio-discard-error">
+				{discardError}
+			</p>
+		{/if}
 		<div class="mt-5 flex items-center justify-end gap-2">
-			<Button type="button" variant="secondary" onclick={() => (discardOpen = false)}>
+			<Button
+				type="button"
+				variant="secondary"
+				disabled={activeStore.discarding}
+				onclick={() => {
+					discardError = null;
+					discardOpen = false;
+				}}
+			>
 				Keep editing
 			</Button>
-			<Button type="button" variant="danger" onclick={() => void handleDiscard()}>
-				Discard draft
+			<Button
+				type="button"
+				variant="danger"
+				disabled={activeStore.discarding}
+				aria-busy={activeStore.discarding}
+				onclick={() => void handleDiscard()}
+			>
+				{activeStore.discarding ? 'Discarding…' : 'Discard draft'}
 			</Button>
 		</div>
 	</Dialog>
