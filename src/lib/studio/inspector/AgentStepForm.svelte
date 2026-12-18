@@ -472,6 +472,8 @@
 		<PanelSection title="Values in">
 			{#if currentCapability && currentCapability.inputs.length > 0}
 				{#each currentCapability.inputs as field (field.name)}
+					{@const missingRequired =
+						!readonly && field.required && !(schemaInputsDraft[field.name] ?? '').trim()}
 					<div>
 						<label
 							for={`cap-input-${field.name}`}
@@ -491,14 +493,25 @@
 							list="agent-expr-suggestions"
 							disabled={readonly}
 							placeholder={field.description ?? ''}
+							aria-invalid={missingRequired ? true : undefined}
 							value={schemaInputsDraft[field.name] ?? ''}
 							oninput={(e) => {
 								schemaInputsDraft = { ...schemaInputsDraft, [field.name]: e.currentTarget.value };
 								typed();
 							}}
 							onblur={settle}
-							class={CODE_FIELD_CLASS}
+							class={missingRequired
+								? `${CODE_FIELD_CLASS} border-failed focus:border-failed`
+								: CODE_FIELD_CLASS}
 						/>
+						{#if missingRequired}
+							<p
+								class="mt-1 text-meta text-failed-text"
+								data-testid={`cap-input-required-${field.name}`}
+							>
+								Required
+							</p>
+						{/if}
 					</div>
 				{/each}
 				<datalist id="agent-expr-suggestions">
