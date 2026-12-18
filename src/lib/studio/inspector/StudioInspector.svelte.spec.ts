@@ -374,7 +374,7 @@ describe('StudioInspector.svelte (Chromium browser)', () => {
 	});
 
 	it('marks empty required app-step inputs inline as required and clears when filled (SYN-976)', async () => {
-		setAgentCatalog([
+		await setAgentCatalog([
 			{
 				id: 'http',
 				name: 'HTTP',

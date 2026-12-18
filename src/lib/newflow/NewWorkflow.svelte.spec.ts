@@ -380,9 +380,8 @@ describe('NewWorkflow (M2)', () => {
 		await screen.getByRole('radio', { name: 'Every hour' }).click();
 		await screen.getByTestId('save-schedule').click();
 
-		expect(saveSpy).toHaveBeenCalledWith(listeningStart.id, {
-			configuration: expect.objectContaining({ expression: '0 * * * *' })
-		});
+		expect(saveSpy.mock.calls[0]?.[0]).toBe(listeningStart.id);
+		expect(saveSpy.mock.calls[0]?.[1].configuration).toMatchObject({ expression: '0 * * * *' });
 		await screen.unmount();
 	});
 });

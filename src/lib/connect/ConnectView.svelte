@@ -63,12 +63,12 @@
 	let search = $state('');
 	let category = $state<string | null>(null);
 	const categories = $derived.by(() => {
-		const seen = new Set<string>();
+		const out: string[] = [];
 		for (const t of types ?? []) {
 			const c = t.category?.trim();
-			if (c) seen.add(c);
+			if (c && !out.includes(c)) out.push(c);
 		}
-		return [...seen].sort((a, b) => a.localeCompare(b));
+		return out.sort((a, b) => a.localeCompare(b));
 	});
 	const shown = $derived(
 		(types ?? []).filter((t) => {
