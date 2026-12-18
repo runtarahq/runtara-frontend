@@ -379,6 +379,50 @@ export interface Workspace {
 	me: { id: Id; name: string; initials: string; teamIds: Id[] };
 }
 
+export interface WorkspaceLimits {
+	maxConcurrentExecutions: number | null;
+	apiRequestsPerMinute: number | null;
+	compilationsPerHour: number | null;
+	workflowCallsPerMinute: number | null;
+	maxWorkflows: number | null;
+	maxApiKeys: number | null;
+}
+
+export interface WorkspaceUsage {
+	workflows: number;
+	apiKeys: number;
+	activeExecutions: number;
+}
+
+export interface WorkspaceLimitsResponse {
+	limits: WorkspaceLimits;
+	usage: WorkspaceUsage;
+	managedBy: string;
+}
+
+export interface PlatformOAuthAppSummary {
+	id: string;
+	integrationId: string;
+	displayName: string;
+	scopes: string;
+	requiredScopes: string;
+}
+
+export interface PlatformOAuthAppsResponse {
+	apps: PlatformOAuthAppSummary[];
+	managedBy: string;
+}
+
+export interface UserPreferences {
+	theme?: 'system' | 'light' | 'dark' | null;
+	timezone?: string | null;
+	defaultSpaceId?: string | null;
+	studioDefaultMode?: 'visual' | 'split' | 'code' | null;
+	compactDensity?: boolean | null;
+}
+
+export type UpdateUserPreferencesRequest = Partial<UserPreferences>;
+
 // ---------------------------------------------------------------- 1.2 spaces
 
 export interface Dimension {
