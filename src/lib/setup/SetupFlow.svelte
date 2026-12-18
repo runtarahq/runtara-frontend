@@ -481,6 +481,16 @@
 		void chooseTool(TOOLS[next].key);
 		toolButtons[next]?.focus();
 	}
+	const isLocalMcpAddress = $derived.by(() => {
+		const addr = tool?.mcpAddress;
+		if (!addr) return false;
+		try {
+			const host = new URL(addr).hostname.toLowerCase();
+			return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '0.0.0.0';
+		} catch {
+			return false;
+		}
+	});
 	async function copy(text: string) {
 		try {
 			await navigator.clipboard.writeText(text);
@@ -995,7 +1005,8 @@
 				Connect your AI tools.
 			</h1>
 			<p class="mt-3 text-intro text-secondary">
-				Optional. Runtara supports MCP: build, run and check workflows by asking your assistant.
+				Optional. Connect an AI assistant to build, run and check workflows by asking in plain
+				language.
 			</p>
 			<div
 				class="mt-8 grid grid-cols-1 gap-2 sm:grid-cols-2"
@@ -1036,6 +1047,17 @@
 					<p class="mt-3 text-body text-muted">
 						It asks you to sign in to Runtara once. Your AI tool never sees your app keys.
 					</p>
+					{#if isLocalMcpAddress}
+						<p
+							class="mt-3 rounded-control border border-waiting-border bg-waiting-surface px-3 py-2 text-body text-waiting-text"
+							role="note"
+							data-testid="mcp-local-notice"
+						>
+							This address points to a local server ({tool.mcpAddress}). Cloud assistants like
+							Claude, ChatGPT, or Gemini need a public HTTPS address (or a tunnel) to reach it;
+							desktop clients running on this machine can connect directly.
+						</p>
+					{/if}
 				</div>
 			{/if}
 			{#if error}<p class="mt-3 text-body text-failed-text" role="alert">{error}</p>{/if}

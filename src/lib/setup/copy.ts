@@ -8,7 +8,7 @@ import Inbox from '@lucide/svelte/icons/inbox';
 import MessageSquarePlus from '@lucide/svelte/icons/message-square-plus';
 import Package from '@lucide/svelte/icons/package';
 import { siClaude, siGooglegemini, siMistralai, siModelcontextprotocol } from 'simple-icons';
-import { OPENAI_BLOSSOM, SPACEXSI_SYMBOL, type BrandMark } from './brand-marks';
+import { OPENAI_BLOSSOM, XAI_SYMBOL, type BrandMark } from './brand-marks';
 
 /** A tile's picture: a line icon, or a brand's own mark (path in a 24×24 box, and its colour). */
 export type TileIcon = Component | BrandMark;
@@ -56,13 +56,13 @@ const mark = (i: { path: string; hex: string; title: string }): BrandMark => ({
 export const TOOLS: { key: AiTool; name: string; maker: string; icon: TileIcon }[] = [
 	{ key: 'claude', name: 'Claude', maker: 'by Anthropic', icon: mark(siClaude) },
 	{ key: 'chatgpt', name: 'ChatGPT', maker: 'by OpenAI', icon: OPENAI_BLOSSOM },
-	{ key: 'grok', name: 'Grok', maker: 'by SpaceXSI', icon: SPACEXSI_SYMBOL },
+	{ key: 'grok', name: 'Grok', maker: 'by xAI', icon: XAI_SYMBOL },
 	{ key: 'mistral', name: 'Mistral', maker: 'by Mistral AI', icon: mark(siMistralai) },
 	{ key: 'gemini', name: 'Gemini', maker: 'by Google', icon: mark(siGooglegemini) },
 	{
 		key: 'other',
 		name: 'Other',
-		maker: 'Any MCP app',
+		maker: 'Any connected AI app',
 		icon: mark(siModelcontextprotocol)
 	}
 ];
@@ -73,7 +73,8 @@ export function toolName(t: AiTool): string {
 
 /** Where to paste the address. The exact in-tool path per vendor must be verified before shipping (04). */
 export function connectHow(t: AiTool): string {
-	if (t === 'other') return 'In your AI tool, add an MCP server and paste this address.';
+	if (t === 'other')
+		return 'In your AI assistant, add a custom connector (MCP server) and paste this address.';
 	return `In ${toolName(t)}, open Settings › Connectors, add a custom connector and paste this address.`;
 }
 
