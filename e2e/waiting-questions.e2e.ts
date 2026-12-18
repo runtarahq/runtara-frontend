@@ -63,7 +63,7 @@ test.describe('Baseline', () => {
 		await open(page, '/waiting/questions?everyone=1');
 		await expect.poll(() => topicsHeld(page)).toContain('decisions:team');
 
-		await expect(page.getByRole('heading', { name: 'Waiting on me' })).toBeVisible();
+		await expect(page.getByRole('heading', { name: 'Waiting on everyone' })).toBeVisible();
 		await expect(page.getByRole('radio', { name: /^Everyone/ })).toHaveAttribute(
 			'aria-checked',
 			'true'

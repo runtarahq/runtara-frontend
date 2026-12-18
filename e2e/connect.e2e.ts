@@ -96,7 +96,9 @@ test('Connect prefills Lives in from ?space= (P1-11), handles empty search and 4
 	// Empty search shows helpful fallback.
 	await page.getByTestId('app-search').fill('nonexistent-xyz-app');
 	await expect(
-		page.getByText('No app like that. Try "Another API" for any HTTP API that takes a key.')
+		page.getByText(
+			'No app like that. Try "HTTP API Key" or "HTTP Bearer Token" for any HTTP API that takes a key.'
+		)
 	).toBeVisible();
 
 	// Pick Stripe: space is prefilled from ?space= and required secret disables save.

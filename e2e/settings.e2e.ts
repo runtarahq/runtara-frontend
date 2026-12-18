@@ -147,6 +147,18 @@ test.describe('Baseline', () => {
 			},
 			'GET'
 		);
+		await interceptApiStatus(
+			page,
+			'/api/runtime/people',
+			200,
+			{
+				members: [],
+				invitations: [],
+				authMode: 'oidc',
+				invitationsSupported: true
+			},
+			'GET'
+		);
 		await open(page, '/settings');
 		await page.getByTestId('open-team').click();
 		await expect(page).toHaveURL('/settings/members');
@@ -224,6 +236,18 @@ test.describe('Baseline', () => {
 			},
 			'GET'
 		);
+		await interceptApiStatus(
+			page,
+			'/api/runtime/people',
+			200,
+			{
+				members: [],
+				invitations: [],
+				authMode: 'oidc',
+				invitationsSupported: true
+			},
+			'GET'
+		);
 		await open(page, '/settings');
 		await expect(page.getByText('You can see these settings but not change them.')).toHaveCount(0);
 		await expect(page.getByTestId('workspace-name')).toBeEnabled();
@@ -233,6 +257,7 @@ test.describe('Baseline', () => {
 		await page.goto('/settings/members');
 		await expect(page.getByTestId('invite')).toBeVisible();
 		await expect(page.getByTestId('send-invites')).toBeVisible();
+		await clearApiIntercepts(page);
 	});
 });
 
