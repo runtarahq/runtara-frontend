@@ -770,11 +770,12 @@ export const management = {
 	removeMember: (userId: string) => plain<void>('DELETE', `${RT}/people/${enc(userId)}`),
 	/** Leave the workspace (any member but the last owner). */
 	leave: () => plain<void>('POST', `${RT}/people/leave`),
-	workspaceLimits: () => plain<T.WorkspaceLimitsResponse>('GET', `${RT}/workspace/limits`),
-	platformOAuthApps: () => plain<T.PlatformOAuthAppsResponse>('GET', `${RT}/workspace/oauth-apps`),
-	myPreferences: () => plain<T.UserPreferences>('GET', `${RT}/me/preferences`),
+	workspaceLimits: () => get<T.WorkspaceLimitsResponse>(`${RT}/workspace/limits`).then((r) => r.data),
+	platformOAuthApps: () =>
+		get<T.PlatformOAuthAppsResponse>(`${RT}/workspace/oauth-apps`).then((r) => r.data),
+	myPreferences: () => get<T.UserPreferences>(`${RT}/me/preferences`).then((r) => r.data),
 	updateMyPreferences: (patch: T.UpdateUserPreferencesRequest) =>
-		plain<T.UserPreferences>('PATCH', `${RT}/me/preferences`, patch),
+		request<T.UserPreferences>('PATCH', `${RT}/me/preferences`, { body: patch }).then((r) => r.data),
 	/** In the workspace the invitation is to, which the caller is not a member of yet. */
 	acceptInvitation: async (tenant: string, token: string) => {
 		const res = await send('POST', withTenant(`${RT}/invitations/accept`, tenant, ctx.strip), {
