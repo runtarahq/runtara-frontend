@@ -1,5 +1,6 @@
 <script lang="ts">
 	import LayoutGrid from '@lucide/svelte/icons/layout-grid';
+	import Inbox from '@lucide/svelte/icons/inbox';
 	import Search from '@lucide/svelte/icons/search';
 	import X from '@lucide/svelte/icons/x';
 	import RuntaraLogo from '#lib/ui/RuntaraLogo.svelte';
@@ -301,12 +302,18 @@
 			</a>
 		{:else if !app.noSpaces}
 			<!-- Nothing waits on you: the way to decisions (and your teams') stays, quietly. -->
+			<!-- On a phone it is an icon, so it still fits beside the menu (SYN-968). -->
 			<a
 				href="/waiting"
-				class="hidden h-7 items-center rounded-full px-2.5 text-support text-secondary hover:bg-tint hover:text-ink sm:inline-flex"
+				aria-label="Waiting"
+				class="inline-flex h-7 items-center rounded-full px-1.5 text-support text-secondary hover:bg-tint hover:text-ink sm:px-2.5"
 				data-testid="waiting-link"
 			>
-				Waiting
+				<Inbox class="size-4 sm:hidden" strokeWidth={1.6} aria-hidden="true" /><span
+					class="hidden sm:inline"
+				>
+					Waiting
+				</span>
 			</a>
 		{/if}
 		{#if liveState.connection === 'reconnecting'}
