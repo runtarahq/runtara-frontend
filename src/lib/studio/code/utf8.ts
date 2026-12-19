@@ -74,7 +74,9 @@ export function clampSpanToDoc(
 	span: SourceSpanView | null | undefined
 ): { from: number; to: number } | null {
 	if (!span) return null;
-	if (span.start === 0 && span.end === 0 && span.startLine === 0) {
+	// A span with no byte range is a position the sender could not place in the document
+	// (the server's validation errors give a line and column only): nothing to underline.
+	if (span.start === 0 && span.end === 0) {
 		return null;
 	}
 	const docText = doc.toString();

@@ -18,6 +18,7 @@ import type {
 	Viewport
 } from './types';
 import { diffDraft, type DraftChange } from './draft-diff';
+import { serverDiagnosticsOf } from './server-errors';
 import { loadCapabilities, missingCapabilities, workflowCapabilities } from './catalog';
 import {
 	applyLispUiEdit,
@@ -174,6 +175,16 @@ export class LispStudioState {
 	hasErrorDiagnostics = $derived<boolean>(
 		this.hasSyntaxError || this.diagnostics.some((d) => d.severity === 'error')
 	);
+	/**
+	 * What the server refused the source for (a missing connection, say), as diagnostics: it
+	 * knows the tenant's connections, the validator here does not (SYN-976). Kept apart from
+	 * `hasErrorDiagnostics` on purpose — that one stops saving, and a connection is fixed
+	 * outside the source, so the next save must still be tried.
+	 */
+	serverDiagnostics = $state.raw<DiagnosticView[]>([]);
+	hasServerErrors = $derived(this.serverDiagnostics.length > 0);
+	/** Everything wrong with the draft: what the browser found and what the server did. */
+	allDiagnostics = $derived<DiagnosticView[]>([...this.diagnostics, ...this.serverDiagnostics]);
 
 	private validateSeq = 0;
 	sourceSeq = $state(0);
@@ -243,6 +254,9 @@ export class LispStudioState {
 
 	private async reproject(source: string, sidecar: LayoutSidecar): Promise<boolean> {
 		const seq = ++this.validateSeq;
+		// A new projection is a new look at the source: what the server last refused it for
+		// is stale now (it may also have been fixed outside the source, by connecting an app).
+		this.serverDiagnostics = [];
 		const res = await validateLispWorkflow(source, sidecar, this.projectionOptions());
 		if (seq !== this.validateSeq || source !== this.lispSource) return false;
 
@@ -1192,7 +1206,10 @@ export class LispStudioState {
 	private async runSave(): Promise<SaveSourceResult | null> {
 		this.saving = true;
 		this.lastError = null;
+		// Every attempt asks the server again, so a refusal from an earlier attempt expires.
+		this.serverDiagnostics = [];
 		const saveLoadSeq = this.loadSeq;
+		const saveSourceSeq = this.sourceSeq;
 		const targetWorkflowId = this.workflowId;
 		try {
 			const sidecarToSave = await this.prepareSidecarForSave(saveLoadSeq, targetWorkflowId);
@@ -1202,6 +1219,11 @@ export class LispStudioState {
 			return await this.writeSource(targetWorkflowId, saveLoadSeq, sidecarToSave);
 		} catch (err) {
 			if (saveLoadSeq === this.loadSeq && targetWorkflowId === this.workflowId) {
+				// An edit during the request belongs to a newer source: its refusal says
+				// nothing about what is on screen now.
+				if (saveSourceSeq === this.sourceSeq) {
+					this.serverDiagnostics = serverDiagnosticsOf(err, this.flowGraph);
+				}
 				this.lastError = errorMessage(err);
 			}
 			return null;
