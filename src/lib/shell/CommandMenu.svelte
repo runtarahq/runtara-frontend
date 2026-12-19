@@ -14,7 +14,7 @@
 	import { can } from '#lib/app/session.svelte.js';
 	import { goto } from '$app/navigation';
 	import { core } from '#lib/api/client.js';
-	import type { SearchResponse } from '#lib/api/types.js';
+	import type { ConnectionSummary, SearchResponse } from '#lib/api/types.js';
 	import { app, scopeHref, spaceHref, spaceTree } from '#lib/app/app.svelte.js';
 	import { peopleMatching } from '#lib/app/people.svelte.js';
 	import { ago } from '#lib/domain/format.js';
@@ -36,6 +36,9 @@
 	const PER_KIND = 8;
 	let q = $state('');
 	let results = $state<SearchResponse>({ spaces: [], workflows: [], runs: [] });
+	// The search answers spaces, workflows and runs; connections come from the Library's own search,
+	// across the whole workspace (SYN-969).
+	let connections = $state<ConnectionSummary[]>([]);
 	let searching = $state(false);
 	let searchError = $state(false);
 	let searchedQuery = $state('');
@@ -86,6 +89,7 @@
 		activeIndex = -1;
 		if (!query.trim()) {
 			results = { spaces: [], workflows: [], runs: [] };
+			connections = [];
 			searching = false;
 			searchError = false;
 			searchedQuery = '';
@@ -94,17 +98,25 @@
 		searching = true;
 		searchError = false;
 		const t = setTimeout(() => {
-			core
-				.search(query)
-				.then((r) => {
+			// Best effort: a failed connection lookup leaves the rest of the answer standing.
+			const foundConnections = app.noSpaces
+				? Promise.resolve([])
+				: core
+						.connections({ spaceId: tree.top.id, deep: true, q: query.trim(), size: PER_KIND })
+						.then((r) => r.data.content)
+						.catch(() => [] as ConnectionSummary[]);
+			Promise.all([core.search(query), foundConnections])
+				.then(([r, cn]) => {
 					if (seq !== searchSeq || !shell.commandOpen || q.trim() !== query.trim()) return;
 					results = r.data;
+					connections = cn;
 					searchError = false;
 					searchedQuery = query.trim();
 				})
 				.catch(() => {
 					if (seq !== searchSeq || !shell.commandOpen || q.trim() !== query.trim()) return;
 					results = { spaces: [], workflows: [], runs: [] };
+					connections = [];
 					searchError = true;
 					searchedQuery = query.trim();
 				})
@@ -119,6 +131,7 @@
 		searchSeq += 1;
 		q = '';
 		results = { spaces: [], workflows: [], runs: [] };
+		connections = [];
 		searchedQuery = '';
 		searching = false;
 		searchError = false;
@@ -269,6 +282,15 @@
 				action: () => go(`/workflows/${w.id}`)
 			});
 		}
+		for (const c of connections) {
+			out.push({
+				key: `cn:${c.id}`,
+				icon: Plug,
+				label: c.title,
+				hint: c.app && c.app !== c.title ? `· Connection · ${c.app}` : '· Connection',
+				action: () => go(`/connections/${c.id}`)
+			});
+		}
 		for (const r of results.runs) {
 			out.push({
 				key: `run:${r.id}`,
@@ -322,7 +344,8 @@
 		!!searchedQuery &&
 			(results.spaces.length >= PER_KIND ||
 				results.workflows.length >= PER_KIND ||
-				results.runs.length >= PER_KIND)
+				results.runs.length >= PER_KIND ||
+				connections.length >= PER_KIND)
 	);
 
 	const emptySearch = $derived(
