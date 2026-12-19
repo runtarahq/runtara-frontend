@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FlowGraphView, FlowNode } from '../types';
 import {
+	actionWords,
 	connectionTypesWords,
+	fieldWords,
 	createAutoApply,
 	durationParts,
 	durationToMs,
@@ -119,7 +121,7 @@ describe('panel-words: connection types', () => {
 		expect(connectionTypesWords(undefined)).toBeNull();
 		expect(connectionTypesWords(['ai', 'llm'])).toBeNull();
 		expect(connectionTypesWords(['llm', 'connection:anthropic_api_key'])).toBe(
-			'Takes a connection of type Anthropic api key.'
+			'Takes a connection of type Anthropic API key.'
 		);
 		expect(
 			connectionTypesWords([
@@ -127,7 +129,7 @@ describe('panel-words: connection types', () => {
 				'connection:mistral_api_key',
 				'connection:openai_compatible'
 			])
-		).toBe('Takes a connection of type Anthropic api key, Mistral api key or Openai compatible.');
+		).toBe('Takes a connection of type Anthropic API key, Mistral API key or OpenAI compatible.');
 	});
 });
 
@@ -261,5 +263,16 @@ describe('panel-words: edits that apply as they are made', () => {
 		release();
 		await first;
 		expect(calls).toBe(2);
+	});
+});
+
+describe('action and field names (SYN-975)', () => {
+	it('prefers the catalog display name, else the name in words, never snake_case', () => {
+		expect(actionWords({ id: 'chat_completion', name: 'chat_completion' })).toBe('Chat completion');
+		expect(
+			actionWords({ id: 'http-request', name: 'http_request', displayName: 'Send a request' })
+		).toBe('Send a request');
+		expect(fieldWords({ name: 'base_url' })).toBe('Base URL');
+		expect(fieldWords({ name: 'system_prompt', displayName: 'Instructions' })).toBe('Instructions');
 	});
 });

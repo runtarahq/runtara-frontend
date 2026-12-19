@@ -32,10 +32,12 @@
 		FIELD_CLASS,
 		HINT_CLASS,
 		LABEL_CLASS,
+		actionWords,
 		connectionTypesWords,
 		createAutoApply,
 		dataTypeWords,
 		editHasChanges,
+		fieldWords,
 		sameRecord
 	} from './panel-words';
 
@@ -429,7 +431,7 @@
 						class={FIELD_CLASS}
 					>
 						{#each actionChoices as cap (cap.id)}
-							<option value={cap.id}>{cap.name || cap.id}</option>
+							<option value={cap.id}>{actionWords(cap)}</option>
 						{/each}
 						{#if actionsCursor}
 							<option value={MORE}>More actions…</option>
@@ -479,7 +481,7 @@
 							class="mb-1 flex items-center justify-between text-meta text-secondary"
 						>
 							<span>
-								{field.displayName || field.name}
+								{fieldWords(field)}
 								{#if field.required}
 									<span class="text-failed-text" aria-label="required">*</span>
 								{/if}
@@ -491,7 +493,7 @@
 							type="text"
 							list="agent-expr-suggestions"
 							disabled={readonly}
-							placeholder={field.description ?? ''}
+							aria-describedby={field.description ? `cap-input-hint-${field.name}` : undefined}
 							aria-invalid={missingRequired ? true : undefined}
 							value={schemaInputsDraft[field.name] ?? ''}
 							oninput={(e) => {
@@ -503,6 +505,10 @@
 								? `${CODE_FIELD_CLASS} border-failed focus:border-failed`
 								: CODE_FIELD_CLASS}
 						/>
+						<!-- What the field is for, in full: a placeholder would be cut off at the field's width. -->
+						{#if field.description}
+							<p id={`cap-input-hint-${field.name}`} class={HINT_CLASS}>{field.description}</p>
+						{/if}
 						{#if missingRequired}
 							<p
 								class="mt-1 text-meta text-failed-text"

@@ -35,3 +35,32 @@ export function dataFlowFieldWords(df: Pick<DataFlowEdge, 'binding' | 'paths'>):
 		? `${fields.slice(0, 2).join(', ')} +${fields.length - 2}`
 		: fields.join(', ');
 }
+
+export type Box = { left: number; top: number; right: number; bottom: number };
+
+/**
+ * How far to move a data-flow label down so it clears every branch pill ("Yes", "No") it would
+ * sit on (SYN-975). Boxes are in one coordinate space; the answer is in that space too. Moving
+ * down past one pill can land on the next, so it settles over all of them.
+ */
+export function clearOfPills(label: Box, pills: readonly Box[], gap = 4): number {
+	let shift = 0;
+	for (let pass = 0; pass < pills.length; pass++) {
+		let moved = false;
+		for (const p of pills) {
+			const top = label.top + shift;
+			const bottom = label.bottom + shift;
+			const overlaps =
+				label.left < p.right &&
+				label.right > p.left &&
+				top < p.bottom + gap &&
+				bottom > p.top - gap;
+			if (overlaps) {
+				shift = p.bottom + gap - label.top;
+				moved = true;
+			}
+		}
+		if (!moved) break;
+	}
+	return shift;
+}
