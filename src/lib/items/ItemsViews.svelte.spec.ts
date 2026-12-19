@@ -155,6 +155,98 @@ describe('Item views (M2)', () => {
 		await screen.unmount();
 	});
 
+	it('WorkflowPage disables Run now and says why when its live version did not build (SYN-978)', async () => {
+		const overview: WorkflowOverview = {
+			workflow: {
+				id: 'wf_1',
+				name: 'Ledger Sync',
+				spaceId: 'sp_mkt',
+				spacePath: 'Marketing',
+				tags: [],
+				shares: [],
+				owner: null,
+				start: null,
+				stepCount: 2,
+				needsConnection: null,
+				samplesReceived: 0,
+				lastRun: null,
+				latestFailedRunId: null,
+				status: { tone: 'ok', text: 'Running' },
+				needsAttention: false,
+				runsToday: 1,
+				updated: '2026-11-27T00:00:00Z'
+			},
+			version: 1,
+			steps: [{ number: 1, name: 'Read', kindLabel: 'HTTP · Ledger API' }],
+			attention: [],
+			connections: [
+				{
+					id: 'cn_ledger',
+					title: 'Ledger API',
+					app: 'HTTP',
+					spaceId: 'sp_mkt',
+					spacePath: 'Marketing',
+					tags: [],
+					shares: [],
+					owner: null,
+					usedBy: 1,
+					credentials: 'API key',
+					health: { tone: 'ok', text: 'Healthy' },
+					needsAttention: false,
+					status: 'ACTIVE',
+					validUntil: null
+				}
+			],
+			handsWorkTo: null,
+			startedFrom: []
+		};
+		vi.spyOn(core, 'workflowOverview').mockResolvedValue({ data: overview, cursor: '1' });
+		vi.spyOn(core, 'runs').mockResolvedValue({
+			data: {
+				content: [],
+				number: 0,
+				size: 10,
+				totalElements: 0,
+				totalPages: 0,
+				first: true,
+				last: true,
+				numberOfElements: 0
+			},
+			cursor: '1'
+		});
+
+		vi.spyOn(core, 'workflowVersions').mockResolvedValue({
+			data: [
+				{
+					versionId: 'wf_1-v1',
+					workflowId: 'wf_1',
+					versionNumber: 1,
+					compiled: false,
+					compilationStatus: 'failed',
+					isActive: true,
+					createdAt: '2026-01-01T00:00:00Z',
+					updatedAt: '2026-01-01T00:00:00Z'
+				}
+			],
+			cursor: '1'
+		});
+
+		// The page also looks up its records; let that settle before unmounting, so the late call
+		// does not land on the next test's spies.
+		const records = vi.spyOn(core, 'queryRuns').mockResolvedValue({
+			data: { columns: [], rows: [], total: 0, hasMore: false },
+			cursor: '1'
+		});
+
+		const screen = await render(WorkflowPage, { id: 'wf_1' });
+		await expect.poll(() => records.mock.calls.length).toBeGreaterThan(0);
+		await expect.element(screen.getByTestId('run-now')).toBeDisabled();
+		await expect
+			.element(screen.getByTestId('run-now-unbuilt'))
+			.toHaveTextContent('Did not build: fix it in the editor first');
+		await screen.unmount();
+	});
+
 	it('WorkflowPage offers a Records tab with its count when the workflow keeps records', async () => {
 		forgetStateSchemas();
 		vi.spyOn(core, 'workflowOverview').mockResolvedValue({

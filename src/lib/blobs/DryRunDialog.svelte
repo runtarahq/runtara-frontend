@@ -1,6 +1,11 @@
 <script lang="ts">
 	import { ApiRequestError, core } from '#lib/api/client.js';
-	import type { DryRunBlobFixture, DryRunResponse, DryRunUnmockedMode } from '#lib/api/types.js';
+	import type {
+		DryRunBlobFixture,
+		DryRunPrepareResponse,
+		DryRunResponse,
+		DryRunUnmockedMode
+	} from '#lib/api/types.js';
 	import { collectBlobRefs, formatBytes } from '#lib/domain/blob-ref.js';
 	import { duration } from '#lib/domain/format.js';
 	import Button from '#lib/ui/Button.svelte';
@@ -31,8 +36,19 @@
 		initialData?: unknown;
 	} = $props();
 
+	// One row per step that calls out (SYN-978): its prepared example answer, which the dry run
+	// gives the step instead of calling the app. Unticked, the step is left to "Unmocked effects".
+	interface MockRow {
+		key: string;
+		kind: string;
+		capability: string | null;
+		use: boolean;
+		answer: string;
+	}
+
 	let dataJson = $state('{}');
-	let mocksJson = $state('{}');
+	let mockRows = $state<MockRow[]>([]);
+	let prepared = $state(false);
 	let unmocked = $state<DryRunUnmockedMode>('synthesize');
 	let fixtures = $state<FixtureRow[]>([]);
 	let preparing = $state(false);
@@ -44,7 +60,8 @@
 	$effect(() => {
 		if (open && !lastOpen) {
 			dataJson = JSON.stringify(initialData ?? {}, null, 2);
-			mocksJson = '{}';
+			mockRows = [];
+			prepared = false;
 			fixtures = [];
 			error = null;
 			result = null;
@@ -128,6 +145,39 @@
 		dataJson = JSON.stringify(parsed, null, 2);
 	}
 
+	/** The steps that call out, each with its prepared answer; mocked steps the plan does not list last. */
+	function mockRowsOf(
+		effects: NonNullable<DryRunPrepareResponse['effects']>,
+		mocks: Record<string, unknown>
+	): MockRow[] {
+		const rows: MockRow[] = effects.map((e) => ({
+			key: e.key,
+			kind: e.kind,
+			capability: e.capability ?? null,
+			use: e.key in mocks,
+			answer: e.key in mocks ? JSON.stringify(mocks[e.key], null, 2) : ''
+		}));
+		for (const [key, value] of Object.entries(mocks)) {
+			if (rows.some((r) => r.key === key)) continue;
+			rows.push({
+				key,
+				kind: '',
+				capability: null,
+				use: true,
+				answer: JSON.stringify(value, null, 2)
+			});
+		}
+		return rows;
+	}
+
+	/** Words for a step's kind of call: `http/http-request` reads "http-request · http". */
+	function callWords(row: MockRow): string {
+		const what = row.capability ?? row.kind;
+		if (!what) return '';
+		const [ns, name] = what.includes('/') ? what.split('/', 2) : [null, what];
+		return (ns ? `${name} · ${ns}` : name).replace(/[-_]/g, ' ');
+	}
+
 	async function handlePrepare() {
 		if (preparing) return;
 		preparing = true;
@@ -138,9 +188,8 @@
 				version: source ? null : version,
 				source: source || null
 			});
-			if (prep.mocks) {
-				mocksJson = JSON.stringify(prep.mocks, null, 2);
-			}
+			mockRows = mockRowsOf(prep.effects ?? [], prep.mocks ?? {});
+			prepared = true;
 		} catch (err) {
 			error = err instanceof ApiRequestError ? err.message : 'Could not prepare dry-run mocks.';
 		} finally {
@@ -162,16 +211,15 @@
 			error = 'Input data must be valid JSON.';
 			return;
 		}
-		try {
-			const m: unknown = JSON.parse(mocksJson || '{}');
-			if (!m || typeof m !== 'object' || Array.isArray(m)) {
-				error = 'Mocks must be a JSON object.';
+		parsedMocks = {};
+		for (const row of mockRows) {
+			if (!row.use) continue;
+			try {
+				parsedMocks[row.key] = JSON.parse(row.answer.trim() || 'null');
+			} catch {
+				error = `The answer for ${row.key} must be valid JSON.`;
 				return;
 			}
-			parsedMocks = m as Record<string, unknown>;
-		} catch {
-			error = 'Mocks must be valid JSON.';
-			return;
 		}
 
 		const blobFixtures: Record<string, DryRunBlobFixture> = {};
@@ -240,24 +288,55 @@
 			</Button>
 		</div>
 
-		<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-			<label class="flex flex-col gap-1 text-support">
-				<span class="font-medium text-ink">Input data (JSON)</span>
-				<textarea
-					rows={5}
-					bind:value={dataJson}
-					class="rounded-control border border-hairline bg-white p-2 mono text-meta text-ink"
-					data-testid="dry-run-data"></textarea>
-			</label>
-			<label class="flex flex-col gap-1 text-support">
-				<span class="font-medium text-ink">Mocks (JSON)</span>
-				<textarea
-					rows={5}
-					bind:value={mocksJson}
-					class="rounded-control border border-hairline bg-white p-2 mono text-meta text-ink"
-					data-testid="dry-run-mocks"></textarea>
-			</label>
-		</div>
+		<label class="flex flex-col gap-1 text-support">
+			<span class="font-medium text-ink">Input data (JSON)</span>
+			<textarea
+				rows={5}
+				bind:value={dataJson}
+				class="rounded-control border border-hairline bg-white p-2 mono text-meta text-ink"
+				data-testid="dry-run-data"></textarea>
+		</label>
+
+		<section class="rounded-container border border-hairline p-3" data-testid="dry-run-mocks">
+			<div class="text-micro font-semibold tracking-eyebrow text-muted">STEPS THAT CALL APPS</div>
+			{#if !prepared}
+				<p class="mt-1 text-meta text-secondary">
+					Prepare mocks to list the steps that call an app, each with an example answer to use
+					instead of calling it.
+				</p>
+			{:else if mockRows.length === 0}
+				<p class="mt-1 text-meta text-secondary" data-testid="dry-run-mocks-none">
+					No step calls an app: nothing needs a mock.
+				</p>
+			{:else}
+				<ul class="mt-2 flex flex-col gap-2.5">
+					{#each mockRows as row (row.key)}
+						<li
+							class="rounded-control border border-hairline bg-tint p-2.5"
+							data-testid="dry-run-mock-row"
+						>
+							<label class="flex items-center gap-2 text-support">
+								<input type="checkbox" bind:checked={row.use} data-testid="dry-run-mock-use" />
+								<span class="mono font-medium text-ink">{row.key}</span>
+								{#if callWords(row)}<span class="text-meta text-muted">{callWords(row)}</span>{/if}
+							</label>
+							{#if row.use}
+								<textarea
+									rows={3}
+									bind:value={row.answer}
+									aria-label="Answer for {row.key}"
+									class="mt-2 w-full rounded-control border border-hairline bg-white p-2 mono text-meta text-ink"
+									data-testid="dry-run-mock-answer"></textarea>
+							{:else}
+								<p class="mt-1 text-meta text-muted">
+									Not mocked: handled as “Unmocked effects” says.
+								</p>
+							{/if}
+						</li>
+					{/each}
+				</ul>
+			{/if}
+		</section>
 
 		<div class="rounded-container border border-hairline p-3" data-testid="dry-run-blob-fixtures">
 			<div class="flex items-center justify-between gap-2">

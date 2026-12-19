@@ -27,6 +27,7 @@
 	import {
 		asksFirst,
 		isUnbuiltWorkflowError,
+		liveVersionRunnable,
 		loadRunPlan,
 		type RunPlan
 	} from '#lib/run/run-plan.js';
@@ -132,6 +133,21 @@
 	// Deleting: confirmed, then back to where it lived. Its runs and their history go with it.
 	// Run now: a workflow that takes inputs (or a label) asks for them first; one that takes
 	// nothing starts at once. Either way it is the live version that runs.
+	// A live version whose build failed cannot run: Run now says so before it is clicked (SYN-978).
+	// One not built yet can: the server builds it on start. Read again when the live version changes.
+	let liveRunnable = $state<boolean | null>(null);
+	$effect(() => {
+		const wid = id;
+		const live = d?.version;
+		if (live === undefined) return;
+		let stale = false;
+		void liveVersionRunnable(wid, live).then((runnable) => {
+			if (!stale) liveRunnable = runnable;
+		});
+		return () => {
+			stale = true;
+		};
+	});
 	let runningNow = $state(false);
 	let runPlan = $state<RunPlan | null>(null);
 	let runDialogOpen = $state(false);
@@ -150,12 +166,12 @@
 			});
 			return;
 		}
-		if (plan.compiled === false) {
+		if (plan.buildFailed) {
 			runningNow = false;
 			notify({
 				tone: 'error',
-				title: `${w.name} hasn't been built yet`,
-				text: 'Open it in the editor and save a version before running it.'
+				title: `${w.name} did not build`,
+				text: 'Open it in the editor and fix its problems before running it.'
 			});
 			return;
 		}
@@ -176,9 +192,9 @@
 			const unbuilt = e instanceof ApiRequestError && isUnbuiltWorkflowError(e.message, e.code);
 			notify({
 				tone: 'error',
-				title: unbuilt ? `${w.name} hasn't been built yet` : `${w.name} could not be started`,
+				title: unbuilt ? `${w.name} did not build` : `${w.name} could not be started`,
 				text: unbuilt
-					? 'Open it in the editor and save a version before running it.'
+					? 'Open it in the editor and fix its problems before running it.'
 					: e instanceof ApiRequestError
 						? e.message
 						: 'Try again in a moment.'
@@ -224,12 +240,19 @@
 					{#if can('workflow:execute')}
 						<Button
 							variant="primary"
-							disabled={runningNow}
+							disabled={runningNow || liveRunnable === false}
+							title={liveRunnable === false ? 'Fix its problems in the editor first' : undefined}
+							aria-describedby={liveRunnable === false ? 'run-now-unbuilt' : undefined}
 							onclick={() => void runNow()}
 							testid="run-now"
 						>
 							{runningNow ? 'Starting…' : 'Run now'}
 						</Button>
+						{#if liveRunnable === false}
+							<span id="run-now-unbuilt" class="text-meta text-muted" data-testid="run-now-unbuilt">
+								Did not build: fix it in the editor first
+							</span>
+						{/if}
 					{/if}
 					{#if canOn('workflow:update', ownerId)}
 						<Button href="/workflows/{w.id}/edit" testid="open-editor">Edit</Button>

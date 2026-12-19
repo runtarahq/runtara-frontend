@@ -2,6 +2,7 @@
 	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { ApiRequestError, core } from '#lib/api/client.js';
+	import { STEPS_PENDING_MAX_RETRIES, STEPS_PENDING_RETRY_MS, stepsSoFar } from './steps-so-far.js';
 	import type { RunDetail, RunStep, RunSummary } from '#lib/api/types.js';
 	import { app, spaceTree } from '#lib/app/app.svelte.js';
 	import { ago, clock, clockSeconds, duration } from '#lib/domain/format.js';
@@ -61,13 +62,13 @@
 	let { runId }: { runId: string } = $props();
 	const tz = $derived(app.workspace?.timeZone);
 
-	const live = useLive<{ run: RunDetail; steps: RunStep[] }>(() => ({
+	const live = useLive<{ run: RunDetail; steps: RunStep[]; stepsPending?: boolean }>(() => ({
 		topics: [topics.run(runId)],
 		load: async () => {
 			const run = await core.run(runId);
-			const steps = await core.steps(run.data.workflowId, runId);
+			const steps = await stepsSoFar(run.data.workflowId, runId);
 			return {
-				data: { run: run.data, steps: steps.data.steps },
+				data: { run: run.data, steps: steps.data.steps, stepsPending: steps.pending },
 				cursor: minCursor(run.cursor, steps.cursor)
 			};
 		},
@@ -122,6 +123,20 @@
 			notFoundTries += 1;
 			void live.refresh();
 		}, 500);
+		return () => clearTimeout(t);
+	});
+	// A run whose steps are not listed yet (SYN-978): ask again shortly, a bounded number of times.
+	let pendingTries = $state(0);
+	$effect(() => {
+		void runId;
+		pendingTries = 0;
+	});
+	$effect(() => {
+		if (!live.data?.stepsPending || pendingTries >= STEPS_PENDING_MAX_RETRIES) return;
+		const t = setTimeout(() => {
+			pendingTries += 1;
+			void live.refresh();
+		}, STEPS_PENDING_RETRY_MS);
 		return () => clearTimeout(t);
 	});
 	let selectedId = $state<string | null>(null);

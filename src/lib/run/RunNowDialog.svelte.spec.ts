@@ -294,7 +294,7 @@ describe('RunNowDialog', () => {
 		expect(mockGoto).not.toHaveBeenCalled();
 	});
 
-	it('explains when a workflow has not been built yet instead of blaming inputs (SYN-978)', async () => {
+	it('explains when a workflow did not build instead of blaming inputs (SYN-978)', async () => {
 		vi.spyOn(core, 'executeWorkflow').mockRejectedValue(
 			new ApiRequestError(
 				422,
@@ -313,7 +313,7 @@ describe('RunNowDialog', () => {
 		await expect
 			.element(page.getByTestId('run-now-error'))
 			.toHaveTextContent(
-				"Daily Order Check hasn't been built yet. Open it in the editor and save a version first."
+				'Daily Order Check did not build. Open it in the editor and fix its problems first.'
 			);
 	});
 });

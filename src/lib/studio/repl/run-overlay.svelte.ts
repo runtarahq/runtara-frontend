@@ -4,10 +4,17 @@ import { topics } from '#lib/domain/topics.js';
 import type { LiveClient } from '#lib/live/live.js';
 import { minCursor, LiveResource, REFETCH } from '#lib/live/resource.js';
 import { liveClient } from '#lib/live/use-live.svelte.js';
+import {
+	STEPS_PENDING_MAX_RETRIES,
+	STEPS_PENDING_RETRY_MS,
+	stepsSoFar
+} from '#lib/run/steps-so-far.js';
 
 interface RunOverlaySnapshot {
 	run: RunDetail;
 	steps: RunStep[];
+	/** The run's steps are not listed yet (a just-started run): ask again shortly. */
+	stepsPending?: boolean;
 }
 
 export interface RunOverlayOptions {
@@ -139,9 +146,9 @@ export class RunOverlayController {
 				topics: [topics.run(normalized)],
 				load: async () => {
 					const run = await core.run(normalized);
-					const steps = await core.steps(run.data.workflowId, normalized);
+					const steps = await stepsSoFar(run.data.workflowId, normalized);
 					return {
-						data: { run: run.data, steps: steps.data.steps },
+						data: { run: run.data, steps: steps.data.steps, stepsPending: steps.pending },
 						cursor: minCursor(run.cursor, steps.cursor)
 					};
 				},
@@ -176,6 +183,8 @@ export class RunOverlayController {
 					this.notFound = false;
 					this.error = null;
 					this.maybeScheduleFallbackPoll(normalized, mySeq);
+					if (snapshot.stepsPending) this.scheduleStepsPendingRetry(normalized, mySeq);
+					else this.stepsPendingRetries = 0;
 				},
 				onError: (err) => {
 					if (mySeq !== this.seq) return;
@@ -261,6 +270,22 @@ export class RunOverlayController {
 		}
 	}
 
+	private stepsPendingRetries = 0;
+	private stepsPendingTimer: ReturnType<typeof setTimeout> | null = null;
+
+	/** A run listed before its steps (SYN-978): refetch shortly, a bounded number of times. */
+	private scheduleStepsPendingRetry(targetRunId: string, mySeq: number): void {
+		if (this.stepsPendingTimer !== null || this.stepsPendingRetries >= STEPS_PENDING_MAX_RETRIES) {
+			return;
+		}
+		this.stepsPendingRetries += 1;
+		this.stepsPendingTimer = setTimeout(() => {
+			this.stepsPendingTimer = null;
+			if (mySeq !== this.seq || this.activeRunKey !== targetRunId) return;
+			void this.resource?.refresh();
+		}, STEPS_PENDING_RETRY_MS);
+	}
+
 	private scheduleFreshNotFoundRetry(targetRunId: string, mySeq: number): void {
 		if (
 			mySeq !== this.seq ||
@@ -322,7 +347,7 @@ export class RunOverlayController {
 			if (mySeq !== this.seq || this.isSseConnected() || mySnapshotGen !== this.snapshotGen) {
 				return;
 			}
-			const stepsRes = await core.steps(runRes.data.workflowId, targetRunId);
+			const stepsRes = await stepsSoFar(runRes.data.workflowId, targetRunId);
 			if (mySeq !== this.seq || this.isSseConnected() || mySnapshotGen !== this.snapshotGen) {
 				return;
 			}
@@ -356,7 +381,7 @@ export class RunOverlayController {
 		try {
 			const runRes = await core.run(targetRunId);
 			if (mySeq !== this.seq) return;
-			const stepsRes = await core.steps(runRes.data.workflowId, targetRunId);
+			const stepsRes = await stepsSoFar(runRes.data.workflowId, targetRunId);
 			if (mySeq !== this.seq) return;
 			this.clearNotFoundRetryTimer();
 			this.freshNotFoundRetries = 0;
@@ -398,6 +423,9 @@ export class RunOverlayController {
 		this.pollInFlight = false;
 		this.isFreshRun = false;
 		this.freshNotFoundRetries = 0;
+		if (this.stepsPendingTimer !== null) clearTimeout(this.stepsPendingTimer);
+		this.stepsPendingTimer = null;
+		this.stepsPendingRetries = 0;
 		this.snapshotGen += 1;
 		if (this.unsubscribeLiveState) {
 			this.unsubscribeLiveState();
