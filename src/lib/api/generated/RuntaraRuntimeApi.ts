@@ -51,6 +51,9 @@ export type TriggerType = "HTTP" | "CRON" | "EMAIL" | "APPLICATION";
 
 export type Tone = "ok" | "waiting" | "failed" | "running" | "muted";
 
+/** What a test found. */
+export type TestResult = "ok" | "refused" | "unreachable" | "failed";
+
 /** Termination type providing context for why an execution terminated */
 export type TerminationType =
   | "normal_completion"
@@ -470,6 +473,37 @@ export interface ApiResponseBatchCreateSpacesResponse {
   data: {
     refs: Partial<Record<string, string>>;
     spaces: Space[];
+  };
+  message: string;
+  success: boolean;
+}
+
+/** Generic API response wrapper */
+export interface ApiResponseConnectionTestResult {
+  /** The answer of `POST /connections/{id}/test` and `POST /connections/test`. */
+  data: {
+    /** @format date-time */
+    checkedAt: string;
+    /**
+     * @format int64
+     * @min 0
+     */
+    durationMs: number;
+    /** One plain sentence to show: no secret, nothing of the provider's body. */
+    message: string;
+    /**
+     * The HTTP status the provider answered with, where it answered.
+     * @format int32
+     * @min 0
+     */
+    providerStatus?: number | null;
+    /** What a test found. */
+    result: TestResult;
+    /**
+     * The connection's status after the test; absent for a connection not
+     * saved yet.
+     */
+    status?: string | null;
   };
   message: string;
   success: boolean;
@@ -1718,11 +1752,14 @@ export interface CapabilityField {
    * Provides detailed structure hints for strongly-typed objects.
    */
   schema?: any;
+  /** One plain sentence for a person filling it in; `description` when absent. */
+  summary?: string | null;
   type: string;
 }
 
 /** API-compatible capability info */
 export interface CapabilityInfo {
+  /** For AI agents and tools: what it does and how to call it. */
   description?: string | null;
   displayName?: string | null;
   hasSideEffects: boolean;
@@ -1742,6 +1779,8 @@ export interface CapabilityInfo {
    */
   output: FieldTypeInfo;
   rateLimited: boolean;
+  /** One plain sentence for a person choosing it; `description` when absent. */
+  summary?: string | null;
   /**
    * May answer with a typed suspension instead of a result. Omitted when
    * false, so existing catalogs stay byte-identical.
@@ -1812,12 +1851,25 @@ export interface CapabilitySearchResponse {
  * and `POST /api/runtime/capabilities/schemas` answer those).
  */
 export interface CapabilitySummary {
+  /**
+   * The connection types this capability takes, each with its own display
+   * name: those its `connection:<id>` tags name, else its agent's
+   * `integrationIds`. Empty for a capability of an agent that takes none.
+   * Only types this deployment offers are listed.
+   */
+  connectionTypes?: ConnectionTypeRef[];
+  /** For AI agents and tools: what it does and how to call it. */
   description?: string | null;
   displayName?: string | null;
   hasSideEffects: boolean;
   /** The id an Agent step's `capabilityId` takes (e.g. `http-request`). */
   id: string;
   name: string;
+  /**
+   * One plain sentence for a person choosing it. Show `description` where
+   * it is absent.
+   */
+  summary?: string | null;
   tags?: string[];
 }
 
@@ -2211,13 +2263,39 @@ export interface ConnectionSummary {
   validUntil?: string | null;
 }
 
+/** The answer of `POST /connections/{id}/test` and `POST /connections/test`. */
+export interface ConnectionTestResult {
+  /** @format date-time */
+  checkedAt: string;
+  /**
+   * @format int64
+   * @min 0
+   */
+  durationMs: number;
+  /** One plain sentence to show: no secret, nothing of the provider's body. */
+  message: string;
+  /**
+   * The HTTP status the provider answered with, where it answered.
+   * @format int32
+   * @min 0
+   */
+  providerStatus?: number | null;
+  /** What a test found. */
+  result: TestResult;
+  /**
+   * The connection's status after the test; absent for a connection not
+   * saved yet.
+   */
+  status?: string | null;
+}
+
 /** A connection type with its parameter schema */
 export interface ConnectionTypeDto {
   /** Category for grouping (e.g., "ecommerce", "file_storage", "llm") */
   category?: string | null;
   /** Default rate limit configuration for this connection type (if applicable) */
   defaultRateLimitConfig?: null | RateLimitConfigDto;
-  /** Description of this connection type */
+  /** Description of this connection type, for AI agents and tools (MCP) */
   description?: string | null;
   /** Display name for UI */
   displayName: string;
@@ -2248,6 +2326,21 @@ export interface ConnectionTypeDto {
    */
   sealedFields: string[];
   /**
+   * One plain sentence for a person choosing the app. Show `description`
+   * where it is absent.
+   */
+  summary?: string | null;
+  /**
+   * Whether a connection of the type can be tested
+   * (`POST /connections/{id}/test`).
+   */
+  testable?: boolean;
+  /**
+   * Whether a connection of the type can be tested before it is saved
+   * (`POST /connections/test`). Implies `testable`.
+   */
+  testableBeforeSave?: boolean;
+  /**
    * The `sealedFields` whose values a caller can trim before sealing them:
    * keys and tokens a provider issued, which never begin or end with
    * whitespace. A pasted one often ends in a newline or a space, and the
@@ -2257,6 +2350,14 @@ export interface ConnectionTypeDto {
    * trimmed by the server.
    */
   trimmedFields?: string[];
+}
+
+/** A connection type a capability takes. */
+export interface ConnectionTypeRef {
+  /** The connection type's own display name (e.g. `Anthropic`). */
+  displayName: string;
+  /** The connection type's id (a connection's `integrationId`). */
+  integrationId: string;
 }
 
 /** Response for getting a single connection type */
@@ -2737,6 +2838,13 @@ export interface ExecutionSummaryRequest {
   /** @format date-time */
   createdTo?: string | null;
   cut?: string | null;
+  /** A dimension branch cut within `handoffFromSpaceId`. */
+  handoffCut?: string | null;
+  /**
+   * Only the runs this space's workflows handed to another space, as for
+   * the listing: the totals of the runs `handoffFromSpaceId` lists.
+   */
+  handoffFromSpaceId?: string | null;
   parentInstanceId?: string | null;
   range?: null | RunRange;
   runLabel?: string | null;
@@ -2841,6 +2949,11 @@ export type FormField = SchemaField & {
   control?: null | FormControl;
   secret?: boolean;
   section?: string | null;
+  /**
+   * One plain sentence for a person filling the field in. The schema's
+   * `description` stays what AI agents read; show it where this is absent.
+   */
+  summary?: string | null;
 };
 
 export interface FormOption {
@@ -3693,6 +3806,13 @@ export interface QueryExecutionsRequest {
   createdFrom?: string | null;
   /** @format date-time */
   createdTo?: string | null;
+  /** A dimension branch cut within `handoffFromSpaceId`. */
+  handoffCut?: string | null;
+  /**
+   * Only the runs this space's workflows handed to another space, as for
+   * the GET listing.
+   */
+  handoffFromSpaceId?: string | null;
   /**
    * Page number (0-based, default 0).
    * @format int32
@@ -3931,7 +4051,20 @@ export interface Rollup {
   connections: number;
   /** @format int64 */
   failing: number;
-  /** @format int64 */
+  /**
+   * The start of the day `handoffsToday` counts, in the workspace's time
+   * zone. Pass it as `createdFrom`, with `handoffFromSpaceId` (and
+   * `handoffCut`), to list the runs counted.
+   * @format date-time
+   */
+  handoffsSince?: string | null;
+  /**
+   * Runs this scope's workflows handed to another space today: runs
+   * started by a run of one of its workflows whose own workflow is in a
+   * different space from that parent's (a sub-space counts). Only runs that
+   * launched; a call of another workflow within a run is no hand-off.
+   * @format int64
+   */
   handoffsToday: number;
   handsWorkTo: Handoff[];
   /** @format int64 */
@@ -6590,6 +6723,27 @@ export class Api<
       }),
 
     /**
+     * No description
+     *
+     * @tags connections
+     * @name TestUnsavedConnectionHandler
+     * @summary Test a connection before it is saved: the body is the request `POST /connections` would save, its secrets sealed under an offer (`POST /connections/offer`). Nothing is stored. Only a type whose request carries the connection's own credential can be tested before it is saved.
+     * @request POST:/api/runtime/connections/test
+     */
+    testUnsavedConnectionHandler: (
+      data: CreateConnectionRequest,
+      params: RequestParams = {},
+    ) =>
+      this.request<ApiResponseConnectionTestResult, void>({
+        path: `/api/runtime/connections/test`,
+        method: "POST",
+        body: data,
+        type: "application/json",
+        format: "json",
+        ...params,
+      }),
+
+    /**
      * @description Returns all registered connection types with their parameter schemas. This endpoint is used by the frontend to dynamically generate connection forms.
      *
      * @tags connections-controller
@@ -6854,6 +7008,22 @@ export class Api<
     /**
      * No description
      *
+     * @tags connections
+     * @name TestConnectionHandler
+     * @summary Test a saved connection: one cheap request through it, as a run makes one. Its status follows the answer: `ACTIVE` when the credentials were accepted, `INVALID_CREDENTIALS` when they were refused, unchanged when the provider could not be reached or answered otherwise.
+     * @request POST:/api/runtime/connections/{id}/test
+     */
+    testConnectionHandler: (id: string, params: RequestParams = {}) =>
+      this.request<ApiResponseConnectionTestResult, void>({
+        path: `/api/runtime/connections/${id}/test`,
+        method: "POST",
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
      * @tags spaces-controller
      * @name CreateDimension
      * @request POST:/api/runtime/dimensions
@@ -6947,6 +7117,17 @@ export class Api<
          * steps started.
          */
         parentInstanceId?: string;
+        /**
+         * Only the runs this space's workflows handed to another space: runs
+         * started by a run of one of its workflows whose own workflow is in a
+         * different space from that parent's (a sub-space counts). Only runs that
+         * launched; it is the space rollup's `handoffsToday` when given its
+         * `handoffsSince` as `createdFrom`. Combine with `workflowId` for one of
+         * its `handsWorkTo` rows.
+         */
+        handoffFromSpaceId?: string;
+        /** A dimension branch cut within `handoffFromSpaceId`, as the rollup's. */
+        handoffCut?: string;
         /**
          * Page number (0-based, default: 0)
          * @format int32
