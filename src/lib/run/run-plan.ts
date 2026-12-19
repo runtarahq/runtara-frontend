@@ -11,8 +11,11 @@ export interface RunPlan {
 	/** The live version's inputs, by name. */
 	inputs: Record<string, SchemaField>;
 	label: TestRunLabel;
-	/** False when the backend explicitly reports the live version has not been compiled yet. */
-	compiled?: boolean;
+	/**
+	 * True when the live version's build failed: the server refuses to run it until it is fixed.
+	 * A version not built yet is not refused: the server builds it when it starts.
+	 */
+	buildFailed?: boolean;
 }
 
 function asRecord(v: unknown): Record<string, unknown> {
@@ -74,9 +77,32 @@ export async function loadRunPlan(workflowId: string): Promise<RunPlan> {
 		const target =
 			versions.data.find((v) => v.versionNumber === plan.version) ??
 			versions.data.find((v) => v.isActive);
-		if (target && target.compiled === false) {
-			plan.compiled = false;
+		if (target && buildFailed(target)) {
+			plan.buildFailed = true;
 		}
 	}
 	return plan;
+}
+
+/** A version the server will refuse to start: its build failed (runtara refuses only then). */
+function buildFailed(v: { compilationStatus?: string | null }): boolean {
+	return v.compilationStatus === 'failed';
+}
+
+/**
+ * Whether Run now can start the live version (SYN-978): `false` only when its build failed, the
+ * one case the server refuses a launch. A version not built yet runs: the server builds it on
+ * start. `null` when it cannot be told.
+ */
+export async function liveVersionRunnable(
+	workflowId: string,
+	liveVersion: number | null | undefined
+): Promise<boolean | null> {
+	const versions = await core.workflowVersions(workflowId).catch(() => null);
+	const list = versions?.data ?? [];
+	const target =
+		(liveVersion != null ? list.find((v) => v.versionNumber === liveVersion) : undefined) ??
+		list.find((v) => v.isActive);
+	if (!target) return null;
+	return !buildFailed(target);
 }

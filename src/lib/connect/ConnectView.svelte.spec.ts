@@ -589,6 +589,45 @@ describe('ConnectView (M2)', () => {
 
 		await screen.getByRole('button', { name: 'All' }).click();
 		expect(screen.container.querySelectorAll('[data-testid="app"]')).toHaveLength(2);
+
+		// A sign-in app is shown but cannot be picked: no dead end after the click.
+		const cards = [...screen.container.querySelectorAll<HTMLButtonElement>('[data-testid="app"]')];
+		const drive = cards.find((c) => c.textContent?.includes('Google Drive'));
+		const stripe = cards.find((c) => !c.textContent?.includes('Google Drive'));
+		expect(drive?.disabled).toBe(true);
+		expect(stripe?.disabled).toBe(false);
+
+		// Cancel leads back to the workspace's connections.
+		await expect
+			.element(screen.getByTestId('connect-cancel'))
+			.toHaveAttribute('href', '/library/connections');
+		await screen.unmount();
+	});
+
+	it('offers Back to the workflow when Connect was opened from one (SYN-982)', async () => {
+		mockPageUrl.current = new URL('http://localhost/connect?return=%2Fworkflows%2Fwf_1%2Fedit');
+		vi.spyOn(core, 'connectionTypes').mockResolvedValue({
+			connectionTypes: [STRIPE],
+			count: 1,
+			success: true
+		});
+		vi.spyOn(core, 'connections').mockResolvedValue({
+			data: {
+				content: [],
+				number: 0,
+				size: 200,
+				totalElements: 0,
+				totalPages: 0,
+				first: true,
+				last: true,
+				numberOfElements: 0
+			},
+			cursor: '1'
+		});
+		const screen = await render(ConnectView);
+		const back = screen.getByTestId('connect-cancel');
+		await expect.element(back).toHaveTextContent('Back');
+		await expect.element(back).toHaveAttribute('href', '/workflows/wf_1/edit');
 		await screen.unmount();
 	});
 });

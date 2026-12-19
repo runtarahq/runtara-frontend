@@ -158,6 +158,11 @@ describe('Shell components (M2)', () => {
 		await expect.element(settingsLink).toHaveAttribute('role', 'menuitem');
 		await expect.element(settingsLink).toHaveAttribute('href', '/settings');
 		await expect.poll(() => document.activeElement === settingsLink.element()).toBe(true);
+		// Help & docs (SYN-970): the documentation, in a new tab.
+		const help = screen.getByTestId('help-link');
+		await expect.element(help).toHaveAttribute('role', 'menuitem');
+		await expect.element(help).toHaveAttribute('target', '_blank');
+		await expect.element(help).toHaveTextContent('Help & docs');
 
 		const backdrop = screen.getByRole('button', { name: 'Close the menu' });
 		await expect.element(backdrop).toHaveAttribute('tabindex', '-1');
@@ -344,6 +349,62 @@ describe('Shell components (M2)', () => {
 		await expect.element(screen.getByRole('button', { name: /^Library/ })).not.toBeInTheDocument();
 		await userEvent.keyboard('{Enter}');
 		expect(mockGoto).toHaveBeenCalledWith('/settings');
+		await screen.unmount();
+	});
+
+	it('CommandMenu finds connections by name across the workspace (SYN-969)', async () => {
+		vi.spyOn(core, 'decisions').mockResolvedValue({
+			data: { items: [], counts: { me: 0, team: 0 } },
+			cursor: '1'
+		});
+		vi.spyOn(core, 'search').mockResolvedValue({
+			data: { spaces: [], workflows: [], runs: [] },
+			cursor: '1'
+		});
+		const conn = vi.spyOn(core, 'connections').mockResolvedValue({
+			data: {
+				content: [
+					{
+						id: 'cn_orders',
+						title: 'Orders API Sandbox',
+						app: 'HTTP Bearer Token',
+						spaceId: 'sp_top',
+						spacePath: '',
+						tags: [],
+						shares: [],
+						owner: null,
+						usedBy: 1,
+						credentials: 'Key sealed',
+						health: { tone: 'ok', text: 'Healthy' },
+						needsAttention: false,
+						status: 'ACTIVE',
+						validUntil: null
+					}
+				],
+				number: 0,
+				size: 8,
+				totalElements: 1,
+				totalPages: 1,
+				first: true,
+				last: true,
+				numberOfElements: 1
+			},
+			cursor: '1'
+		});
+		setPage({ scope: { spaceId: 'sp_mkt' } });
+		shell.commandOpen = true;
+		const screen = await render(CommandMenu);
+		await screen.getByTestId('jump-input').fill('Orders');
+		const row = screen.getByRole('button', { name: /Orders API Sandbox/ });
+		await expect.element(row).toBeVisible();
+		expect(row.element().textContent?.replace(/\s+/g, ' ')).toContain(
+			'· Connection · HTTP Bearer Token'
+		);
+		expect(conn).toHaveBeenCalledWith(
+			expect.objectContaining({ spaceId: 'sp_top', deep: true, q: 'Orders' })
+		);
+		await row.click();
+		expect(mockGoto).toHaveBeenCalledWith('/connections/cn_orders');
 		await screen.unmount();
 	});
 

@@ -521,10 +521,9 @@
 									</div>
 								</td>
 								<td class="hidden max-w-50 truncate pr-4 text-secondary sm:table-cell">
-									{r.spacePath ||
-										(r.spaceId === tree.top.id && tree.spaces.length > 1
-											? 'Not in a space'
-											: space.name)}
+									<!-- Where the run's workflow lives: a run at the top lives in the workspace, so it reads
+									     the workspace's name, as the connection's Used by does (SYN-984). -->
+									{r.spacePath || (r.spaceId ? tree.get(r.spaceId)?.name : null) || space.name}
 								</td>
 								<td class="hidden max-w-55 truncate pr-4 text-secondary sm:table-cell">
 									{starterColumn(r)}

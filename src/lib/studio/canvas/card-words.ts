@@ -8,7 +8,8 @@ import {
 	kindWords,
 	returnsWords,
 	sentenceCase,
-	stepName
+	stepName,
+	THROWAWAY_BINDING
 } from '../words';
 
 const BRANCH_KINDS = new Set(['If', 'Cond', 'Case']);
@@ -206,6 +207,14 @@ export function cardName(node: FlowNode): string {
 		return kindWords('Parallel');
 	}
 	if (node.named === false) return kindWords(node.kind);
+	// A binding kept only for the code (`res`, `sig`, `delay-1`): name the step by what it does.
+	// A plain value keeps its name: there the name is the point.
+	if (node.kind !== 'Binding' && (!label || label === node.id) && THROWAWAY_BINDING.test(node.id)) {
+		if (node.detail.kind === 'agent' && node.detail.capabilityId) {
+			return sentenceCase(node.detail.capabilityId);
+		}
+		return kindWords(node.kind);
+	}
 	// Before runtara 16 the projection did not say `named`; its made-up ids were `<kind>:<n>` or `<kind>-<n>`.
 	if (node.named === undefined && LEGACY_SYNTHETIC_ID.test(node.id) && label === node.id) {
 		return kindWords(node.kind);

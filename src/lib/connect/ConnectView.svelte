@@ -10,7 +10,7 @@
 		SshKeyscanKey
 	} from '#lib/api/types.js';
 	import { safePath } from '#lib/app/access.js';
-	import { spaceTree } from '#lib/app/app.svelte.js';
+	import { spaceHref, spaceTree } from '#lib/app/app.svelte.js';
 	import { notify } from '#lib/app/notices.svelte.js';
 	import { can } from '#lib/app/session.svelte.js';
 	import SectionHead from '#lib/items/SectionHead.svelte';
@@ -48,6 +48,15 @@
 	// ?app= names the app (an integration id or its name, as a "Connect" button gives it).
 	const wanted = $derived(page.url.searchParams.get('app'));
 	const returnTo = $derived(safePath(page.url.searchParams.get('return')));
+	// Cancel (SYN-982): back to where Connect was opened from, else the connections of the space
+	// it was opened for (the workspace's when none).
+	const cancelHref = $derived.by(() => {
+		if (returnTo) return returnTo;
+		const tree = spaceTree();
+		const asked = page.url.searchParams.get('space');
+		const sid = asked && tree.get(asked) ? asked : tree.top.id;
+		return spaceHref(sid, 'library', undefined, 'connections');
+	});
 	const type = $derived(
 		types?.find(
 			(t) => t.integrationId === wanted || t.displayName.toLowerCase() === wanted?.toLowerCase()
@@ -289,7 +298,16 @@
 </script>
 
 <div class="mx-auto max-w-narrow px-4 pt-8 pb-16 sm:px-8" data-testid="connect">
-	<h1 class="workspace-heading">{type ? `Connect ${type.displayName}` : 'Connect an app'}</h1>
+	<div class="flex items-start justify-between gap-4">
+		<h1 class="workspace-heading">{type ? `Connect ${type.displayName}` : 'Connect an app'}</h1>
+		<a
+			href={cancelHref}
+			class="inline-flex min-h-7 shrink-0 items-center text-support text-secondary hover:text-ink"
+			data-testid="connect-cancel"
+		>
+			{returnTo ? 'Back' : 'Cancel'}
+		</a>
+	</div>
 	<p class="mt-2 text-secondary">
 		Runtara keeps the key sealed: it is used to call the app, and nobody can read it back, you
 		included.
@@ -345,9 +363,16 @@
 			<div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
 				{#each shown as t (t.integrationId)}
 					{@const count = existing.filter((c) => c.app === t.displayName).length}
+					<!-- A sign-in app cannot be connected from here yet: it is shown, but not offered (SYN-982). -->
 					<button
 						type="button"
-						class="flex flex-col items-start rounded-container border border-hairline bg-white p-4 text-left hover:border-border-strong"
+						class="flex flex-col items-start rounded-container border border-hairline p-4 text-left {t.oauthConfig
+							? 'cursor-not-allowed bg-tint'
+							: 'bg-white hover:border-border-strong'}"
+						disabled={!!t.oauthConfig}
+						title={t.oauthConfig
+							? `${t.displayName} uses sign-in, which the console does not offer yet`
+							: undefined}
 						onclick={() => choose(t)}
 						data-testid="app"
 					>

@@ -238,7 +238,7 @@
 		connections:
 			'No connections yet. You connect an app the first time a workflow needs one, and it is kept here.',
 		records:
-			'No records here yet. A workflow keeps one record per label (for example, one per order or customer) once its runs carry a label — configure this under Workflow settings › Records in the editor.'
+			'No records here yet. A record is what a workflow remembers about one thing, such as an order or a customer, across all of its runs. A run names its thing with a label (the order number, say), and runs with the same label update the same record. Turn it on under Workflow settings › Records in the editor.'
 	});
 	const primaryHref = $derived(
 		kind === 'workflows'

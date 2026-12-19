@@ -6,6 +6,7 @@
 	import { goto } from '$app/navigation';
 	import { notify } from '#lib/app/notices.svelte.js';
 	import Dialog from '#lib/ui/Dialog.svelte';
+	import DuplicateWorkflowDialog from './DuplicateWorkflowDialog.svelte';
 	import PlaceWorkflowDialog from './PlaceWorkflowDialog.svelte';
 	import WorkflowSettings from './WorkflowSettings.svelte';
 	import { runHref } from '#lib/domain/activity.js';
@@ -26,6 +27,7 @@
 	import {
 		asksFirst,
 		isUnbuiltWorkflowError,
+		liveVersionRunnable,
 		loadRunPlan,
 		type RunPlan
 	} from '#lib/run/run-plan.js';
@@ -131,6 +133,21 @@
 	// Deleting: confirmed, then back to where it lived. Its runs and their history go with it.
 	// Run now: a workflow that takes inputs (or a label) asks for them first; one that takes
 	// nothing starts at once. Either way it is the live version that runs.
+	// A live version whose build failed cannot run: Run now says so before it is clicked (SYN-978).
+	// One not built yet can: the server builds it on start. Read again when the live version changes.
+	let liveRunnable = $state<boolean | null>(null);
+	$effect(() => {
+		const wid = id;
+		const live = d?.version;
+		if (live === undefined) return;
+		let stale = false;
+		void liveVersionRunnable(wid, live).then((runnable) => {
+			if (!stale) liveRunnable = runnable;
+		});
+		return () => {
+			stale = true;
+		};
+	});
 	let runningNow = $state(false);
 	let runPlan = $state<RunPlan | null>(null);
 	let runDialogOpen = $state(false);
@@ -149,12 +166,12 @@
 			});
 			return;
 		}
-		if (plan.compiled === false) {
+		if (plan.buildFailed) {
 			runningNow = false;
 			notify({
 				tone: 'error',
-				title: `${w.name} hasn't been built yet`,
-				text: 'Open it in the editor and save a version before running it.'
+				title: `${w.name} did not build`,
+				text: 'Open it in the editor and fix its problems before running it.'
 			});
 			return;
 		}
@@ -175,9 +192,9 @@
 			const unbuilt = e instanceof ApiRequestError && isUnbuiltWorkflowError(e.message, e.code);
 			notify({
 				tone: 'error',
-				title: unbuilt ? `${w.name} hasn't been built yet` : `${w.name} could not be started`,
+				title: unbuilt ? `${w.name} did not build` : `${w.name} could not be started`,
 				text: unbuilt
-					? 'Open it in the editor and save a version before running it.'
+					? 'Open it in the editor and fix its problems before running it.'
 					: e instanceof ApiRequestError
 						? e.message
 						: 'Try again in a moment.'
@@ -188,30 +205,6 @@
 	}
 
 	let duplicating = $state(false);
-	let duplicateName = $state('');
-	let duplicateBusy = $state(false);
-	let duplicateError = $state<string | null>(null);
-	async function duplicateWorkflow(e: SubmitEvent) {
-		e.preventDefault();
-		if (!w || duplicateBusy) return;
-		const trimmed = duplicateName.trim();
-		if (!trimmed) {
-			duplicateError = 'Give the copy a name.';
-			return;
-		}
-		duplicateBusy = true;
-		duplicateError = null;
-		try {
-			const res = await core.cloneWorkflow(w.id, { name: trimmed, spaceId: w.spaceId });
-			duplicating = false;
-			notify({ tone: 'plain', title: `Duplicated as ${trimmed}`, text: null });
-			void goto(`/workflows/${res.workflowId}/edit`);
-		} catch (err) {
-			duplicateError = err instanceof ApiRequestError ? err.message : 'It could not be duplicated.';
-		} finally {
-			duplicateBusy = false;
-		}
-	}
 
 	let deleting = $state(false);
 	let deleteBusy = $state(false);
@@ -247,12 +240,19 @@
 					{#if can('workflow:execute')}
 						<Button
 							variant="primary"
-							disabled={runningNow}
+							disabled={runningNow || liveRunnable === false}
+							title={liveRunnable === false ? 'Fix its problems in the editor first' : undefined}
+							aria-describedby={liveRunnable === false ? 'run-now-unbuilt' : undefined}
 							onclick={() => void runNow()}
 							testid="run-now"
 						>
 							{runningNow ? 'Starting…' : 'Run now'}
 						</Button>
+						{#if liveRunnable === false}
+							<span id="run-now-unbuilt" class="text-meta text-muted" data-testid="run-now-unbuilt">
+								Did not build: fix it in the editor first
+							</span>
+						{/if}
 					{/if}
 					{#if canOn('workflow:update', ownerId)}
 						<Button href="/workflows/{w.id}/edit" testid="open-editor">Edit</Button>
@@ -263,15 +263,7 @@
 						</Button>
 					{/if}
 					{#if can('workflow:create')}
-						<Button
-							variant="text"
-							onclick={() => {
-								duplicateName = `${w.name} (copy)`;
-								duplicateError = null;
-								duplicating = true;
-							}}
-							testid="duplicate-workflow"
-						>
+						<Button variant="text" onclick={() => (duplicating = true)} testid="duplicate-workflow">
 							Duplicate…
 						</Button>
 					{/if}
@@ -480,35 +472,12 @@
 {/if}
 
 {#if duplicating && w}
-	<Dialog open={true} title="Duplicate workflow" onclose={() => (duplicating = false)}>
-		<form class="mt-3 flex flex-col gap-3" onsubmit={duplicateWorkflow}>
-			<label class="flex flex-col gap-1.5">
-				<span class="text-support font-medium">New workflow name</span>
-				<input
-					class="h-10 rounded-control border border-hairline px-3 text-body focus:border-border-focus"
-					bind:value={duplicateName}
-					maxlength={120}
-					data-testid="duplicate-workflow-name"
-				/>
-			</label>
-			{#if duplicateError}
-				<p class="text-support text-failed-text" role="alert">{duplicateError}</p>
-			{/if}
-			<div class="mt-2 flex justify-end gap-2">
-				<Button variant="text" onclick={() => (duplicating = false)} disabled={duplicateBusy}>
-					Cancel
-				</Button>
-				<Button
-					variant="primary"
-					type="submit"
-					disabled={duplicateBusy || !duplicateName.trim()}
-					testid="confirm-duplicate-workflow"
-				>
-					{duplicateBusy ? 'Duplicating…' : 'Duplicate'}
-				</Button>
-			</div>
-		</form>
-	</Dialog>
+	<DuplicateWorkflowDialog
+		workflowId={w.id}
+		name={w.name}
+		spaceId={w.spaceId}
+		onclose={() => (duplicating = false)}
+	/>
 {/if}
 
 {#if deleting && w}

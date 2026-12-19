@@ -6,6 +6,7 @@
 	import { notify } from '#lib/app/notices.svelte.js';
 	import { can } from '#lib/app/session.svelte.js';
 	import EditConnectionDialog from '#lib/connect/EditConnectionDialog.svelte';
+	import { editFields, settingsOf, type SettingLine } from '#lib/connect/update-connection.js';
 	import { topics } from '#lib/domain/topics.js';
 	import { REFETCH, useLive } from '#lib/live/use-live.svelte.js';
 	import { setPage } from '#lib/shell/shell.svelte.js';
@@ -82,6 +83,29 @@
 		void overview.refresh();
 	}
 
+	// What it is set to (SYN-981): the base URL and the other settings that are not secrets, and
+	// whether each secret is set. Read again whenever the connection changes (an edit, a reconnect).
+	let settings = $state<SettingLine[] | null>(null);
+	let settingsSeq = 0;
+	async function loadSettings(cid: string) {
+		const seq = ++settingsSeq;
+		try {
+			const [res, types] = await Promise.all([core.connection(cid), core.connectionTypes()]);
+			const detail = res.connection;
+			const type = types.connectionTypes.find((t) => t.integrationId === detail.integrationId);
+			if (seq !== settingsSeq) return;
+			settings =
+				type && detail.editProjection ? settingsOf(editFields(type), detail.editProjection) : [];
+		} catch {
+			// Best effort: the page reads fine without them.
+			if (seq === settingsSeq) settings = [];
+		}
+	}
+	$effect(() => {
+		// Keyed on the overview's copy of the connection, so a save or reconnect reloads them.
+		if (c) void loadSettings(c.id);
+	});
+
 	$effect(() => {
 		if (c) setPage({ scope: { spaceId: c.spaceId }, extra: [{ label: c.title }] });
 	});
@@ -146,6 +170,23 @@
 					{/if}
 				{/snippet}
 			</ItemHeader>
+
+			{#if settings?.length}
+				<section class="mt-8" aria-label="Settings" data-testid="connection-settings">
+					<SectionHead title="SETTINGS" />
+					<dl class="mt-2 grid grid-cols-kv-md gap-x-6 gap-y-1.5 text-support">
+						{#each settings as line (line.name)}
+							<dt class="text-secondary">{line.label}</dt>
+							<dd
+								class="min-w-0 break-words {line.secret ? 'text-muted' : 'mono text-ink'}"
+								data-testid="connection-setting-{line.name}"
+							>
+								{line.value}
+							</dd>
+						{/each}
+					</dl>
+				</section>
+			{/if}
 
 			<section class="mt-8" aria-label="Used by" data-testid="used-by">
 				<SectionHead title="USED BY · {d.usedBy.length}" />

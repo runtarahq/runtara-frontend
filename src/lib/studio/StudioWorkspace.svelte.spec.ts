@@ -1531,7 +1531,7 @@ describe('StudioWorkspace.svelte (Chromium browser)', () => {
 			await screen.unmount();
 		});
 
-		it('lists Format, Validate, Helpers, the views and the toggles; Code view has no toggles', async () => {
+		it('lists Format, Validate, Helpers, Duplicate, the views and the toggles; Code view has no toggles', async () => {
 			const { screen } = await mountWorkspace(SMOKE_SOURCE, { viewMode: 'flow' });
 			let menu = await openMore();
 			const items = () =>
@@ -1545,6 +1545,7 @@ describe('StudioWorkspace.svelte (Chromium browser)', () => {
 				'Format',
 				'Validate',
 				'Helpers',
+				'Duplicate…',
 				'Flow',
 				'Split',
 				'Code',
@@ -1557,7 +1558,15 @@ describe('StudioWorkspace.svelte (Chromium browser)', () => {
 
 			await userEvent.click(menu.getByRole('menuitemradio', { name: 'Code' }));
 			menu = await openMore();
-			expect(items()).toEqual(['Format', 'Validate', 'Helpers', 'Flow', 'Split', 'Code']);
+			expect(items()).toEqual([
+				'Format',
+				'Validate',
+				'Helpers',
+				'Duplicate…',
+				'Flow',
+				'Split',
+				'Code'
+			]);
 			await userEvent.keyboard('{Escape}');
 			await expect
 				.poll(() => document.querySelector('[data-testid="studio-more-menu"]'))

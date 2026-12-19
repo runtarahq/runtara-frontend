@@ -21,6 +21,10 @@ describe('studio words', () => {
 		expect(sentenceCase('sendSlackMessage')).toBe('Send slack message');
 		expect(sentenceCase('fetch_SKU_list')).toBe('Fetch SKU list');
 		expect(sentenceCase('')).toBe('');
+		// Known words keep their spelling (SYN-975).
+		expect(sentenceCase('openai_api_key')).toBe('OpenAI API key');
+		expect(sentenceCase('aws_credentials')).toBe('AWS credentials');
+		expect(sentenceCase('http_request')).toBe('HTTP request');
 	});
 
 	it('prefers what the author wrote, then the id, then the kind', () => {
