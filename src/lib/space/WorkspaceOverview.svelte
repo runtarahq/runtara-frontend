@@ -201,10 +201,12 @@
 				data-testid="numbers"
 			>
 				<Figure label="Runs today" value={r.runsToday} href="/activity" testid="n-runs" />
+				<!-- The runs counted, by runtara's same rule (SYN-970). -->
 				<Figure
 					label="Hand-offs"
 					value={r.handoffsToday}
-					hint="One workflow passing work to another"
+					href="/activity?handoffs=1"
+					hint="Runs one space's workflows handed to another space"
 					testid="n-handoffs"
 				/>
 				<Figure

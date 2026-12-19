@@ -117,19 +117,19 @@ describe('panel-words: text without code quotes', () => {
 });
 
 describe('panel-words: connection types', () => {
-	it('names the connections an action takes from its connection: tags, and nothing without', () => {
+	it("names the connections an action takes by runtara's own names, and nothing without", () => {
 		expect(connectionTypesWords(undefined)).toBeNull();
-		expect(connectionTypesWords(['ai', 'llm'])).toBeNull();
-		expect(connectionTypesWords(['llm', 'connection:anthropic_api_key'])).toBe(
-			'Takes a connection of type Anthropic API key.'
-		);
+		expect(connectionTypesWords([])).toBeNull();
+		expect(
+			connectionTypesWords([{ integrationId: 'anthropic_api_key', displayName: 'Anthropic' }])
+		).toBe('Takes a connection of type Anthropic.');
 		expect(
 			connectionTypesWords([
-				'connection:anthropic_api_key',
-				'connection:mistral_api_key',
-				'connection:openai_compatible'
+				{ integrationId: 'anthropic_api_key', displayName: 'Anthropic' },
+				{ integrationId: 'mistral_api_key', displayName: 'Mistral' },
+				{ integrationId: 'openai_compatible', displayName: 'OpenAI-compatible API' }
 			])
-		).toBe('Takes a connection of type Anthropic API key, Mistral API key or OpenAI compatible.');
+		).toBe('Takes a connection of type Anthropic, Mistral or OpenAI-compatible API.');
 	});
 });
 

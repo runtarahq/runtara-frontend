@@ -783,7 +783,10 @@ export interface WasmOutputField {
 export interface WasmCapabilityField {
 	name: string;
 	displayName?: string;
+	/** For AI agents and tools; people read `summary`. */
 	description?: string;
+	/** One plain sentence for a person filling the field in (runtara #581). */
+	summary?: string | null;
 	type: string;
 	format?: string;
 	items?: WasmFieldTypeInfo;
@@ -798,7 +801,10 @@ export interface WasmCapabilityInfo {
 	id: string;
 	name: string;
 	displayName?: string;
+	/** For AI agents and tools; people read `summary`. */
 	description?: string;
+	/** One plain sentence for a person choosing it (runtara #581). */
+	summary?: string | null;
 	inputType: string;
 	inputs: WasmCapabilityField[];
 	output: WasmFieldTypeInfo;

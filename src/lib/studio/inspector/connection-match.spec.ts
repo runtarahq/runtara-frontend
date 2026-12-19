@@ -19,9 +19,13 @@ describe('stepConnectionChoice', () => {
 		expect(choice.connect).toEqual({ integrationId: 'exa_api_key', name: 'Exa' });
 	});
 
-	it("reads the action's connection: tags too", () => {
-		const choice = stepConnectionChoice(all, { tags: ['connection:Thulium', 'other'] });
+	it("offers the action's own connection types, by name, over the app's", () => {
+		const choice = stepConnectionChoice(all, {
+			integrationIds: ['exa_api_key', 'thulium_api_key'],
+			connectionTypes: [{ integrationId: 'thulium_api_key', displayName: 'Thulium' }]
+		});
 		expect(choice.connections.map((c) => c.id)).toEqual(['thulium-1']);
+		expect(choice.connect).toEqual({ integrationId: 'thulium_api_key', name: 'Thulium' });
 	});
 
 	it('is empty, with something to connect, when the app has no connection yet', () => {
@@ -42,9 +46,16 @@ describe('stepConnectionChoice', () => {
 });
 
 describe('stepIntegrationIds', () => {
-	it('joins ids and tags without repeats', () => {
+	it("takes the action's connection types when it names them, else the app's ids, without repeats", () => {
+		expect(stepIntegrationIds({ integrationIds: ['a', 'B', 'b'] })).toEqual(['a', 'B']);
 		expect(
-			stepIntegrationIds({ integrationIds: ['a', 'B'], tags: ['connection:b', 'connection:c'] })
-		).toEqual(['a', 'B', 'c']);
+			stepIntegrationIds({
+				integrationIds: ['a', 'b'],
+				connectionTypes: [
+					{ integrationId: 'c', displayName: 'C' },
+					{ integrationId: 'C', displayName: 'C' }
+				]
+			})
+		).toEqual(['c']);
 	});
 });

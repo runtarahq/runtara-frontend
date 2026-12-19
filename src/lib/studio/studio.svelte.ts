@@ -131,7 +131,6 @@ export class LispStudioState {
 	running = $state<boolean>(false);
 	lastError = $state<string | null>(null);
 	activeRunId = $state<string | null>(null);
-	freshlyStartedRunId = $state<string | null>(null);
 	/** Publish in progress: save, compile, then make the draft live. */
 	publishing = $state<boolean>(false);
 	/** Discard in progress: restoring the live version over the draft. */
@@ -369,7 +368,6 @@ export class LispStudioState {
 		this.running = false;
 		this.lastError = null;
 		this.activeRunId = null;
-		this.freshlyStartedRunId = null;
 		this.hasViewportBaseline = Boolean(sidecar.viewport);
 		this.resetDraftState();
 		if (stored && this.publishedVersion !== null && this.publishedVersion < this.version) {
@@ -450,7 +448,6 @@ export class LispStudioState {
 		this.running = false;
 		this.lastError = null;
 		this.activeRunId = null;
-		this.freshlyStartedRunId = null;
 		this.hasViewportBaseline = Boolean(normalizedSidecar.viewport);
 		this.resetDraftState();
 		this.liveSource = source;
@@ -1308,7 +1305,6 @@ export class LispStudioState {
 			if (runLoadSeq !== this.loadSeq || targetWorkflowId !== this.workflowId) {
 				return null;
 			}
-			this.freshlyStartedRunId = res.instanceId;
 			this.activeRunId = res.instanceId;
 			return res.instanceId;
 		} catch (err) {

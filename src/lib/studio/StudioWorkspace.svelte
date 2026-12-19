@@ -38,7 +38,7 @@
 	import RunInputsForm from '#lib/run/RunInputsForm.svelte';
 	import { readStudioView, writeStudioView } from './view-pref';
 	import { readRunStep, runName, runReach, runStatusWords, runTook } from './run-words';
-	import { stepName } from './words';
+	import { cardName } from './canvas/card-words';
 	import { runLabelFromDraft, testRunLabel } from './inspector/records-words';
 	import './studio-workspace.css';
 	import type {
@@ -147,10 +147,6 @@
 		if (nextProp !== lastPropRunId) {
 			lastPropRunId = nextProp;
 			dismissedPropRunId = null;
-			// The route echoing a run just started keeps its "freshly started" grace.
-			if (untrack(() => activeStore.freshlyStartedRunId) !== nextProp) {
-				activeStore.freshlyStartedRunId = null;
-			}
 			if (nextProp !== null) {
 				activeStore.activeRunId = nextProp;
 			} else if (activeStore.activeRunId !== null) {
@@ -162,12 +158,8 @@
 	const activeOverlayRunId = $derived(
 		activeStore.activeRunId ?? (runId && runId !== dismissedPropRunId ? runId : null)
 	);
-	const isFreshlyStartedRun = $derived(
-		activeOverlayRunId !== null && activeStore.freshlyStartedRunId === activeOverlayRunId
-	);
-
 	$effect(() => {
-		runOverlay.setRunId(activeOverlayRunId, { freshlyStarted: isFreshlyStartedRun });
+		runOverlay.setRunId(activeOverlayRunId);
 	});
 
 	let splitPercent = $state(54);
@@ -360,7 +352,6 @@
 	function selectRun(id: string) {
 		runPickerOpen = false;
 		runModeOn = true;
-		activeStore.freshlyStartedRunId = null;
 		activeStore.activeRunId = id;
 		onSelectRun?.(id);
 	}
@@ -373,7 +364,6 @@
 		runModeOn = false;
 		dismissedPropRunId = runId?.trim() || null;
 		activeStore.activeRunId = null;
-		activeStore.freshlyStartedRunId = null;
 		runOverlay.clear();
 		onExitRun?.();
 	}
@@ -695,12 +685,12 @@
 				const names = consumers
 					.map((cid) => {
 						const found = activeFlowGraph.nodes.find((n) => n.id === cid);
-						return found ? stepName(found) : cid;
+						return found ? cardName(found) : cid;
 					})
 					.join(', ');
 				handleRequestConfirmWarning(
 					'Later steps use this step',
-					`Removing “${stepName(node)}” may break the steps that use its result: ${names}.`,
+					`Removing “${cardName(node)}” may break the steps that use its result: ${names}.`,
 					edit
 				);
 			} else {

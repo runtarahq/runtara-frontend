@@ -6,7 +6,9 @@
 	import type {
 		ConnectionFormField,
 		ConnectionSummary,
+		ConnectionTestResult,
 		ConnectionType,
+		CreateConnectionRequest,
 		SshKeyscanKey
 	} from '#lib/api/types.js';
 	import { safePath } from '#lib/app/access.js';
@@ -20,6 +22,9 @@
 	import Status from '#lib/ui/Status.svelte';
 	import { evalCondition, primitiveStr, strVal } from './form-conditions';
 	import { sealSecrets } from './seal';
+	import SignInNotes from './SignInNotes.svelte';
+	import TestResultNote from './TestResultNote.svelte';
+	import { openSignInWindow, SignInFlow } from './sign-in.svelte';
 
 	// Connecting an app (08, "Connect an app"): pick the app, use a connection the workspace
 	// already has, or make a new one. Keys are sealed in the browser before they are sent.
@@ -82,7 +87,7 @@
 	const shown = $derived(
 		(types ?? []).filter((t) => {
 			if (category && (t.category?.trim() ?? '') !== category) return false;
-			return `${t.displayName} ${t.category ?? ''} ${t.description ?? ''}`
+			return `${t.displayName} ${t.category ?? ''} ${t.summary ?? ''} ${t.description ?? ''}`
 				.toLowerCase()
 				.includes(search.trim().toLowerCase());
 		})
@@ -96,6 +101,13 @@
 				)
 			: []
 	);
+	// A type connected by signing in to the app (OAuth): saved, then signed in to (SYN-982).
+	const signsIn = $derived(!!type?.oauthConfig);
+	const managedApps = $derived(type?.managedApps ?? []);
+	/** The platform's app to sign in with, or null for the workspace's own app's id and secret. */
+	let managedApp = $state<string | null>(null);
+	// A platform app stands in for the client id and secret of one's own.
+	const OWN_APP_FIELDS = new Set(['client_id', 'client_secret']);
 	const allFields = $derived(
 		Object.entries(type?.formDefinition.fields ?? {}).sort(
 			([, a], [, b]) => (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER)
@@ -114,7 +126,10 @@
 	let scannedKeys = $state<SshKeyscanKey[]>([]);
 
 	const fields = $derived(
-		allFields.filter(([, f]) => evalCondition(f.conditions?.visible, values))
+		allFields.filter(
+			([n, f]) =>
+				evalCondition(f.conditions?.visible, values) && !(managedApp && OWN_APP_FIELDS.has(n))
+		)
 	);
 	const fieldRequired = (f: ConnectionFormField): boolean =>
 		!!f.required || (!!f.conditions?.required && evalCondition(f.conditions.required, values));
@@ -160,6 +175,12 @@
 				}
 			}
 			values = defaults;
+			managedApp = currentType.managedApps?.[0]?.id ?? null;
+			tested = null;
+			testError = null;
+			created = null;
+			signIn.error = null;
+			signIn.stopped = false;
 			error = null;
 			keyscanError = null;
 			scannedKeys = [];
@@ -223,12 +244,35 @@
 		return [];
 	}
 
-	async function connect(e: SubmitEvent) {
-		e.preventDefault();
-		if (!type || missing || saving) return;
-		saving = true;
-		error = null;
+	// Signing in after saving (SYN-982): the connection saved, then its app signed in to.
+	const signIn = new SignInFlow();
+	/** The connection this form saved, still to be signed in to. */
+	let created = $state<{ id: string; title: string } | null>(null);
+
+	async function finishSignIn(c: { id: string; title: string }, win: Window | null) {
+		const done = await signIn.start(c.id, win);
+		if (!done) return;
+		created = null;
+		values = {};
+		notify(
+			done.pending
+				? {
+						tone: 'plain',
+						title: `${c.title} is signed in`,
+						text: 'A member confirms it on its page before workflows can use it.'
+					}
+				: { tone: 'plain', title: `${c.title} is connected`, text: 'Workflows can use it now.' }
+		);
+		await goto(returnTo ?? `/connections/${c.id}`);
+	}
+
+	/** The request the form would save, and the fields whose values are to be sealed. */
+	function formRequest(t: ConnectionType): {
+		req: CreateConnectionRequest;
+		secretsToSeal: string[];
+	} {
 		const connectionParameters: Record<string, unknown> = {};
+		if (signsIn && managedApp) connectionParameters.oauth_app = managedApp;
 		const secretsToSeal: string[] = [];
 		for (const [n, f] of fields) {
 			const raw = strVal(values[n]);
@@ -242,7 +286,10 @@
 				if (lines.length || fieldRequired(f)) {
 					connectionParameters[n] = lines;
 				}
-			} else if (f.type === 'number') {
+			} else if (f.type === 'boolean') {
+				// A yes/no field is sent as one, not as the text "true".
+				if (raw) connectionParameters[n] = raw === 'true';
+			} else if (f.type === 'number' || f.type === 'integer') {
 				const trimmed = raw.trim();
 				if (trimmed) {
 					const num = Number(trimmed);
@@ -255,28 +302,77 @@
 				}
 			}
 		}
-		const req = {
-			title: title.trim(),
-			integrationId: type.integrationId,
-			connectionParameters,
-			spaceId
+		return {
+			req: { title: title.trim(), integrationId: t.integrationId, connectionParameters, spaceId },
+			secretsToSeal
 		};
+	}
+
+	/** `req` with the secrets entered for it sealed in this browser, under a fresh offer. */
+	async function sealedRequest(
+		req: CreateConnectionRequest,
+		secretsToSeal: string[]
+	): Promise<CreateConnectionRequest> {
+		if (!secretsToSeal.length) return req;
+		const offer = await core.connectionOffer(req);
+		const plain = Object.fromEntries(
+			secretsToSeal.map((n) => {
+				const raw = strVal(values[n]);
+				return [offer.fields?.[n] ?? n, trimmedSet.has(n) ? raw.trim() : raw];
+			})
+		);
+		return {
+			...req,
+			connectionId: offer.connectionId,
+			sealedSecrets: await sealSecrets(offer.offer, plain)
+		};
+	}
+
+	// Testing before saving (SYN-981): the request Save would send, sealed the same way; nothing
+	// is stored.
+	let testing = $state(false);
+	let tested = $state<ConnectionTestResult | null>(null);
+	let testError = $state<string | null>(null);
+	async function test() {
+		if (!type || missing || testing || saving) return;
+		testing = true;
+		tested = null;
+		testError = null;
 		try {
-			let sealed: { connectionId?: string; sealedSecrets?: Record<string, unknown> } = {};
-			if (secretsToSeal.length) {
-				const offer = await core.connectionOffer(req);
-				const plain = Object.fromEntries(
-					secretsToSeal.map((n) => {
-						const raw = strVal(values[n]);
-						return [offer.fields?.[n] ?? n, trimmedSet.has(n) ? raw.trim() : raw];
-					})
-				);
-				sealed = {
-					connectionId: offer.connectionId,
-					sealedSecrets: await sealSecrets(offer.offer, plain)
-				};
+			const { req, secretsToSeal } = formRequest(type);
+			tested = await core.testUnsavedConnection(await sealedRequest(req, secretsToSeal));
+		} catch (err) {
+			testError =
+				err instanceof ApiRequestError && err.code === 'not_testable'
+					? `${type.displayName} is tested once it is saved: save it, then test it on its page.`
+					: err instanceof ApiRequestError
+						? err.message
+						: 'The test could not run.';
+		} finally {
+			testing = false;
+		}
+	}
+
+	async function connect(e: SubmitEvent) {
+		e.preventDefault();
+		if (!type || missing || saving || signIn.busy) return;
+		if (created) {
+			void finishSignIn(created, openSignInWindow());
+			return;
+		}
+		// Opened now, while the click still counts: the requests below come first.
+		const win = signsIn ? openSignInWindow() : null;
+		saving = true;
+		error = null;
+		const { req, secretsToSeal } = formRequest(type);
+		try {
+			const { connectionId } = await core.createConnection(await sealedRequest(req, secretsToSeal));
+			if (signsIn) {
+				created = { id: connectionId, title: req.title };
+				saving = false;
+				await finishSignIn(created, win);
+				return;
 			}
-			const { connectionId } = await core.createConnection({ ...req, ...sealed });
 			values = {};
 			notify({
 				tone: 'plain',
@@ -285,6 +381,7 @@
 			});
 			await goto(returnTo ?? `/connections/${connectionId}`);
 		} catch (err) {
+			win?.close();
 			error = err instanceof ApiRequestError ? err.message : 'The connection could not be saved.';
 		} finally {
 			saving = false;
@@ -363,26 +460,19 @@
 			<div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
 				{#each shown as t (t.integrationId)}
 					{@const count = existing.filter((c) => c.app === t.displayName).length}
-					<!-- A sign-in app cannot be connected from here yet: it is shown, but not offered (SYN-982). -->
 					<button
 						type="button"
-						class="flex flex-col items-start rounded-container border border-hairline p-4 text-left {t.oauthConfig
-							? 'cursor-not-allowed bg-tint'
-							: 'bg-white hover:border-border-strong'}"
-						disabled={!!t.oauthConfig}
-						title={t.oauthConfig
-							? `${t.displayName} uses sign-in, which the console does not offer yet`
-							: undefined}
+						class="flex flex-col items-start rounded-container border border-hairline bg-white p-4 text-left hover:border-border-strong"
 						onclick={() => choose(t)}
 						data-testid="app"
 					>
 						<span class="font-semibold">{t.displayName}</span>
-						<span class="mt-1 text-support text-muted">{t.description ?? ''}</span>
+						<span class="mt-1 text-support text-muted">{t.summary || t.description || ''}</span>
 						{#if t.oauthConfig}<span
 								class="mt-2 inline-flex rounded-full border border-hairline bg-tint px-2 py-0.5 text-2xs font-medium text-muted"
 								data-testid="app-oauth-badge"
 							>
-								Sign-in · coming soon
+								Sign in to connect
 							</span>{/if}
 						{#if count}<span class="mt-2 text-support text-secondary">
 								{count} already connected
@@ -445,11 +535,7 @@
 
 		<section class="mt-8" aria-label="New connection" data-testid="new-connection">
 			<SectionHead title={have.length ? 'OR A NEW CONNECTION' : 'NEW CONNECTION'} />
-			{#if type.oauthConfig}
-				<p class="mt-3 text-support text-muted" data-testid="oauth-not-designed">
-					{type.displayName} uses sign-in authentication, which is not available in the console yet.
-				</p>
-			{:else if !allowed}
+			{#if !allowed}
 				<p class="mt-3 text-support text-muted">You can see the apps but not connect them.</p>
 			{:else}
 				<form
@@ -469,6 +555,45 @@
 							data-testid="connection-title"
 						/>
 					</label>
+					{#if signsIn && managedApps.length}
+						<fieldset class={row} data-testid="sign-in-app">
+							<legend class="pt-2 text-support font-medium">Sign in with</legend>
+							<span class="flex flex-col gap-2 text-support">
+								{#each managedApps as a (a.id)}
+									<label class="flex items-start gap-2">
+										<input
+											type="radio"
+											name="managed-app"
+											class="mt-1"
+											checked={managedApp === a.id}
+											onchange={() => (managedApp = a.id)}
+										/>
+										<span>
+											<span class="font-medium">{a.displayName}</span>
+											<span class="block text-muted">
+												Runtara's own app: you only sign in and allow it.
+											</span>
+										</span>
+									</label>
+								{/each}
+								<label class="flex items-start gap-2">
+									<input
+										type="radio"
+										name="managed-app"
+										class="mt-1"
+										checked={managedApp === null}
+										onchange={() => (managedApp = null)}
+									/>
+									<span>
+										<span class="font-medium">Your own app</span>
+										<span class="block text-muted">
+											The client ID and secret of an app you registered with {type.displayName}.
+										</span>
+									</span>
+								</label>
+							</span>
+						</fieldset>
+					{/if}
 					<label class={row}>
 						<span class="pt-2 text-support font-medium">Lives in</span>
 						<select class="{field} bg-white" bind:value={spaceId} data-testid="connection-space">
@@ -494,7 +619,16 @@
 									<span class="ml-1 text-failed-text" aria-hidden="true">*</span>{/if}
 							</label>
 							<span class="flex flex-col gap-1">
-								{#if isSelect}
+								{#if f.type === 'boolean' && !isSelect}
+									<input
+										id="field-{name}"
+										type="checkbox"
+										class="mt-2.5 size-4 self-start"
+										checked={strVal(values[name]) === 'true'}
+										onchange={(e) => (values[name] = e.currentTarget.checked ? 'true' : 'false')}
+										data-testid="field-{name}"
+									/>
+								{:else if isSelect}
 									<select
 										id="field-{name}"
 										class="{field} bg-white"
@@ -523,7 +657,11 @@
 									<input
 										id="field-{name}"
 										class="{field} {f.secret ? 'mono' : ''}"
-										type={f.secret ? 'password' : f.type === 'number' ? 'number' : 'text'}
+										type={f.secret
+											? 'password'
+											: f.type === 'number' || f.type === 'integer'
+												? 'number'
+												: 'text'}
 										autocomplete={f.secret ? 'new-password' : 'off'}
 										placeholder={f.placeholder ?? ''}
 										required={isRequired}
@@ -590,8 +728,8 @@
 										{/if}
 									</div>
 								{/if}
-								{#if f.description}
-									<span class="text-support text-muted">{f.description}</span>
+								{#if f.summary || f.description}
+									<span class="text-support text-muted">{f.summary || f.description}</span>
 								{/if}
 								{#if f.secret}
 									<span class="text-meta text-muted">
@@ -602,14 +740,44 @@
 						</div>
 					{/each}
 					{#if error}<p class="text-support text-failed-text" role="alert">{error}</p>{/if}
+					{#if signsIn}
+						<SignInNotes flow={signIn} saved={created} app={type.displayName} />
+					{/if}
+					{#if tested || testError}
+						<TestResultNote result={tested} error={testError} />
+					{/if}
 					<div class="flex justify-end gap-2">
+						{#if type.testableBeforeSave && !signsIn}
+							<Button
+								variant="secondary"
+								type="button"
+								disabled={missing || testing || saving}
+								onclick={() => void test()}
+								testid="test-unsaved-connection"
+							>
+								{testing ? 'Testing…' : 'Test'}
+							</Button>
+						{/if}
+						{#if signIn.busy}
+							<Button variant="text" type="button" onclick={() => signIn.cancel()}>
+								Stop waiting
+							</Button>
+						{/if}
 						<Button
 							variant="primary"
 							type="submit"
-							disabled={missing || saving}
+							disabled={missing || saving || signIn.busy}
 							testid="save-connection"
 						>
-							{saving ? 'Connecting…' : `Connect ${type.displayName}`}
+							{saving
+								? 'Connecting…'
+								: signIn.busy
+									? 'Signing in…'
+									: created
+										? `Sign in to ${type.displayName} again`
+										: signsIn
+											? `Sign in to ${type.displayName}`
+											: `Connect ${type.displayName}`}
 						</Button>
 					</div>
 				</form>

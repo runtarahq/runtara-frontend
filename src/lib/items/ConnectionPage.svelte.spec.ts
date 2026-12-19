@@ -266,6 +266,93 @@ describe('ConnectionPage removal', () => {
 		await screen.unmount();
 	});
 
+	it('tests a testable connection and says what runtara found, also when it cannot run (SYN-981)', async () => {
+		vi.spyOn(core, 'connectionOverview').mockResolvedValue({ data: overview([]), cursor: '1' });
+		vi.spyOn(core, 'connection').mockResolvedValue({
+			connection: {
+				id: 'cn_1',
+				title: 'HubSpot',
+				integrationId: 'hubspot_token',
+				status: 'ACTIVE',
+				updatedAt: 'v1',
+				editProjection: { values: {}, secretState: {}, version: 'v1' }
+			},
+			success: true
+		});
+		vi.spyOn(core, 'connectionTypes').mockResolvedValue({
+			connectionTypes: [
+				{
+					integrationId: 'hubspot_token',
+					displayName: 'HubSpot',
+					testable: true,
+					formDefinition: { fields: {} }
+				}
+			],
+			count: 1,
+			success: true
+		});
+		const test = vi
+			.spyOn(core, 'testConnection')
+			.mockResolvedValueOnce({
+				result: 'refused',
+				status: 'INVALID_CREDENTIALS',
+				message: 'HubSpot refused the key.',
+				providerStatus: 401,
+				checkedAt: '2026-12-19T10:00:00Z',
+				durationMs: 120
+			})
+			.mockRejectedValueOnce(
+				new ApiRequestError(
+					429,
+					'too_soon',
+					'This connection was just tested. Try again in a few seconds.'
+				)
+			);
+
+		const screen = await render(ConnectionPage, { id: 'cn_1' });
+		await screen.getByTestId('test-connection').click();
+		await expect
+			.element(screen.getByTestId('test-result-message'))
+			.toHaveTextContent('HubSpot refused the key.');
+		await expect
+			.element(screen.getByTestId('test-result-head'))
+			.toHaveTextContent('The key was refused');
+		expect(test).toHaveBeenCalledWith('cn_1');
+
+		await screen.getByTestId('test-connection').click();
+		await expect
+			.element(screen.getByTestId('test-result-error'))
+			.toHaveTextContent('This connection was just tested. Try again in a few seconds.');
+		await screen.unmount();
+	});
+
+	it('offers no Test for a type runtara cannot test (SYN-981)', async () => {
+		vi.spyOn(core, 'connectionOverview').mockResolvedValue({ data: overview([]), cursor: '1' });
+		const types = vi.spyOn(core, 'connectionTypes').mockResolvedValue({
+			connectionTypes: [
+				{ integrationId: 'hubspot_token', displayName: 'HubSpot', formDefinition: { fields: {} } }
+			],
+			count: 1,
+			success: true
+		});
+		vi.spyOn(core, 'connection').mockResolvedValue({
+			connection: {
+				id: 'cn_1',
+				title: 'HubSpot',
+				integrationId: 'hubspot_token',
+				status: 'ACTIVE',
+				updatedAt: 'v1',
+				editProjection: { values: {}, secretState: {}, version: 'v1' }
+			},
+			success: true
+		});
+		const screen = await render(ConnectionPage, { id: 'cn_1' });
+		await expect.element(screen.getByTestId('edit-connection')).toBeVisible();
+		await expect.poll(() => types.mock.calls.length).toBeGreaterThan(0);
+		await expect.element(screen.getByTestId('test-connection')).not.toBeInTheDocument();
+		await screen.unmount();
+	});
+
 	it('shows workspace name instead of em-dash in Used by for top-level workflows (SYN-984)', async () => {
 		const rootWorkflow = { ...workflow('wf_root', 'Root Sync'), spaceId: 'sp_top', spacePath: '' };
 		vi.spyOn(core, 'connectionOverview').mockResolvedValue({

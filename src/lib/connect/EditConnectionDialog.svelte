@@ -395,8 +395,8 @@
 						<p class="text-meta text-failed-text" data-testid="edit-field-error">
 							{fieldErrors[f.name]}
 						</p>
-					{:else if f.field.description && f.kind !== 'secret'}
-						<p class="text-meta text-muted">{f.field.description}</p>
+					{:else if (f.field.summary || f.field.description) && f.kind !== 'secret'}
+						<p class="text-meta text-muted">{f.field.summary || f.field.description}</p>
 					{/if}
 				</div>
 			{/each}

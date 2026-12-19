@@ -7,7 +7,8 @@
 	import { runName, runStatusWords } from './run-words';
 	import type { LispStudioState } from './studio.svelte';
 	import type { FlowNode } from './types';
-	import { kindWords, stepName } from './words';
+	import { cardName } from './canvas/card-words';
+	import { kindWords } from './words';
 
 	let { store }: { store: LispStudioState } = $props();
 
@@ -38,7 +39,7 @@
 	function title(n: FlowNode): string {
 		if (n.kind === 'Start') return 'Starts';
 		if (n.kind === 'Finish') return 'Done';
-		return stepName(n);
+		return cardName(n);
 	}
 
 	let runs = $state.raw<RunSummary[] | null>(null);

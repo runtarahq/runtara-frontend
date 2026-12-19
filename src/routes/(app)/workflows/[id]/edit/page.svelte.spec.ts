@@ -205,7 +205,8 @@ describe('/workflows/[id]/edit/+page.svelte (Chromium browser)', () => {
 		mockPageState.url = new URL('http://localhost/workflows/wf_1/edit?step=credit_limit_increase');
 		const screen = await render(PageComponent);
 		await expect.element(screen.getByTestId('studio-canvas')).toBeVisible();
-		await expect.poll(panelHeading).toBe('Answer');
+		// Named as its card names it: `answer` is only a code name, so by what it does (SYN-975).
+		await expect.poll(panelHeading).toBe('Wait for a signal');
 		await screen.unmount();
 	});
 

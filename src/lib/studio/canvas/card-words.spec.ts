@@ -1,5 +1,16 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { FlowEdge, FlowNode, FlowNodeDetail } from '../types';
+
+// The catalog as the server answered it: only what a test loads into it.
+const catalog = vi.hoisted(() => ({
+	capabilities: new Map<string, { displayName?: string }>(),
+	agents: new Map<string, string>()
+}));
+vi.mock('../catalog', () => ({
+	capabilityInfo: (agentId: string, capabilityId: string) =>
+		catalog.capabilities.get(`${agentId}/${capabilityId}`) ?? null,
+	agentName: (agentId: string) => catalog.agents.get(agentId) ?? null
+}));
 import {
 	branchPillWords,
 	cardName,
@@ -199,6 +210,20 @@ describe('card names for code-only bindings (SYN-975)', () => {
 		expect(cardName(node('delay-1', 'Delay', { kind: 'delay' } as FlowNodeDetail))).toBe(
 			'Wait for a while'
 		);
+	});
+
+	it("uses the catalog's names for the action and its app once they are loaded", () => {
+		catalog.capabilities.set('openai/chat-completion', { displayName: 'Chat with a model' });
+		catalog.agents.set('openai', 'OpenAI');
+		const step = node('res', 'Agent', {
+			kind: 'agent',
+			agentId: 'openai',
+			capabilityId: 'chat-completion'
+		} as FlowNodeDetail);
+		expect(cardName(step)).toBe('Chat with a model');
+		expect(cardSettings(step)).toBe('OpenAI · Chat with a model');
+		catalog.capabilities.clear();
+		catalog.agents.clear();
 	});
 
 	it('keeps a name the author chose, and the name of a plain value', () => {

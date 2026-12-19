@@ -1,11 +1,21 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { ApiRequestError, core } from '#lib/api/client.js';
-	import type { ConnectionDetail, ConnectionOverview, ConnectionStatus } from '#lib/api/types.js';
+	import type {
+		ConnectionDetail,
+		ConnectionOverview,
+		ConnectionStatus,
+		ConnectionTestResult,
+		ConnectionType,
+		PendingConfirmation
+	} from '#lib/api/types.js';
 	import { app, spaceHref, spaceTree } from '#lib/app/app.svelte.js';
 	import { notify } from '#lib/app/notices.svelte.js';
 	import { can } from '#lib/app/session.svelte.js';
 	import EditConnectionDialog from '#lib/connect/EditConnectionDialog.svelte';
+	import SignInNotes from '#lib/connect/SignInNotes.svelte';
+	import TestResultNote from '#lib/connect/TestResultNote.svelte';
+	import { SignInFlow } from '#lib/connect/sign-in.svelte.js';
 	import { editFields, settingsOf, type SettingLine } from '#lib/connect/update-connection.js';
 	import { topics } from '#lib/domain/topics.js';
 	import { REFETCH, useLive } from '#lib/live/use-live.svelte.js';
@@ -86,6 +96,8 @@
 	// What it is set to (SYN-981): the base URL and the other settings that are not secrets, and
 	// whether each secret is set. Read again whenever the connection changes (an edit, a reconnect).
 	let settings = $state<SettingLine[] | null>(null);
+	/** Its connection type: whether it is signed in to (OAuth), and can be tested. */
+	let connType = $state<ConnectionType | null>(null);
 	let settingsSeq = 0;
 	async function loadSettings(cid: string) {
 		const seq = ++settingsSeq;
@@ -94,6 +106,7 @@
 			const detail = res.connection;
 			const type = types.connectionTypes.find((t) => t.integrationId === detail.integrationId);
 			if (seq !== settingsSeq) return;
+			connType = type ?? null;
 			settings =
 				type && detail.editProjection ? settingsOf(editFields(type), detail.editProjection) : [];
 		} catch {
@@ -109,6 +122,87 @@
 	$effect(() => {
 		if (c) setPage({ scope: { spaceId: c.spaceId }, extra: [{ label: c.title }] });
 	});
+
+	// Signing in to its app again (SYN-982): a connection made by signing in gets its new tokens
+	// the same way, into the same connection.
+	const signsIn = $derived(!!connType?.oauthConfig);
+	const signIn = new SignInFlow();
+	async function signInAgain() {
+		if (!c) return;
+		const done = await signIn.start(c.id);
+		if (!done) return;
+		notify(
+			done.pending
+				? { tone: 'plain', title: `${c.title} is signed in`, text: 'Confirm it below to use it.' }
+				: { tone: 'plain', title: `${c.title} is connected`, text: 'Workflows can use it now.' }
+		);
+		void overview.refresh();
+	}
+
+	// Testing it (SYN-981): one cheap request through it, as a run makes one; its status follows.
+	const testable = $derived(!!connType?.testable);
+	let testing = $state(false);
+	let tested = $state<ConnectionTestResult | null>(null);
+	let testError = $state<string | null>(null);
+	$effect(() => {
+		void id;
+		tested = null;
+		testError = null;
+	});
+	async function test() {
+		if (!c || testing) return;
+		testing = true;
+		testError = null;
+		try {
+			tested = await core.testConnection(c.id);
+			void overview.refresh();
+		} catch (e) {
+			tested = null;
+			testError = e instanceof ApiRequestError ? e.message : 'The test could not run.';
+		} finally {
+			testing = false;
+		}
+	}
+
+	// A sign-in that finished without the console waits for a member to confirm it here.
+	let pending = $state<PendingConfirmation | null>(null);
+	let deciding = $state(false);
+	let decideError = $state<string | null>(null);
+	$effect(() => {
+		const cid = c?.id;
+		const waiting = c?.status === 'PENDING_CONFIRMATION';
+		pending = null;
+		if (!cid || !waiting) return;
+		let live = true;
+		core.oauthPending(cid).then(
+			(p) => {
+				if (live) pending = p;
+			},
+			() => {}
+		);
+		return () => {
+			live = false;
+		};
+	});
+	async function decide(decision: 'confirm' | 'reject') {
+		if (!c || !pending || deciding) return;
+		deciding = true;
+		decideError = null;
+		try {
+			await core.oauthDecide(c.id, pending.id, decision);
+			notify({
+				tone: 'plain',
+				title: decision === 'confirm' ? `${c.title} is connected` : 'Sign-in turned down',
+				text: decision === 'confirm' ? 'Workflows can use it now.' : null
+			});
+			pending = null;
+			void overview.refresh();
+		} catch (e) {
+			decideError = e instanceof ApiRequestError ? e.message : 'That did not go through.';
+		} finally {
+			deciding = false;
+		}
+	}
 
 	const facts = $derived(
 		c
@@ -140,17 +234,27 @@
 		{#if d && c}
 			<ItemHeader name={c.title} status={c.health} {facts}>
 				{#snippet actions()}
-					{#if BROKEN.includes(c.status) && can('connection:update')}
+					{#if signsIn && can('connection:update') && c.status !== 'PENDING_CONFIRMATION'}
+						<!-- Signing in again puts new tokens into this connection, not into a new one. -->
+						<Button
+							variant={BROKEN.includes(c.status) || c.status === 'UNKNOWN'
+								? 'primary'
+								: 'secondary'}
+							disabled={signIn.busy}
+							onclick={() => void signInAgain()}
+							testid="sign-in-again"
+						>
+							{signIn.busy ? 'Signing in…' : 'Sign in again'}
+						</Button>
+					{:else if BROKEN.includes(c.status) && can('connection:update')}
 						<!-- Reconnect puts the new key into this connection, not into a new one. -->
 						<Button variant="primary" onclick={() => edit(true)} testid="reconnect-connection">
 							Reconnect
 						</Button>
-					{:else if c.status === 'PENDING_CONFIRMATION' && can('connection:create')}
-						<Button
-							variant="primary"
-							href="/connect?app={encodeURIComponent(c.app)}&space={encodeURIComponent(c.spaceId)}"
-						>
-							Connect
+					{/if}
+					{#if testable && c.status !== 'PENDING_CONFIRMATION'}
+						<Button disabled={testing} onclick={() => void test()} testid="test-connection">
+							{testing ? 'Testing…' : 'Test'}
 						</Button>
 					{/if}
 					{#if can('connection:update')}
@@ -170,6 +274,71 @@
 					{/if}
 				{/snippet}
 			</ItemHeader>
+
+			{#if tested || testError}
+				<div class="mt-4">
+					<TestResultNote result={tested} error={testError} />
+				</div>
+			{/if}
+
+			{#if signsIn && (signIn.busy || signIn.error || signIn.stopped)}
+				<div class="mt-4 flex flex-wrap items-start gap-3">
+					<SignInNotes flow={signIn} app={c.app} />
+					{#if signIn.busy}
+						<Button variant="text" onclick={() => signIn.cancel()}>Stop waiting</Button>
+					{/if}
+				</div>
+			{/if}
+
+			{#if c.status === 'PENDING_CONFIRMATION'}
+				<section
+					class="mt-8 rounded-container border border-hairline p-4"
+					aria-label="Waiting for confirmation"
+					data-testid="oauth-pending"
+				>
+					<SectionHead title="WAITING FOR CONFIRMATION" />
+					{#if pending}
+						<p class="mt-2 text-support text-secondary">
+							Someone signed in to {c.app}{pending.account?.display
+								? ` as ${pending.account.display}`
+								: ''}. Workflows can use {c.title} once a member confirms it, until
+							{new Date(pending.pendingUntil).toLocaleTimeString('en-GB', {
+								hour: '2-digit',
+								minute: '2-digit',
+								timeZone: app.workspace?.timeZone
+							})}.
+						</p>
+						{#if decideError}
+							<p class="mt-2 text-support text-failed-text" role="alert">{decideError}</p>
+						{/if}
+						{#if can('connection:update')}
+							<div class="mt-3 flex gap-2">
+								<Button
+									variant="primary"
+									disabled={deciding}
+									onclick={() => void decide('confirm')}
+									testid="oauth-confirm"
+								>
+									Confirm
+								</Button>
+								<Button
+									variant="text"
+									disabled={deciding}
+									onclick={() => void decide('reject')}
+									testid="oauth-reject"
+								>
+									Turn it down
+								</Button>
+							</div>
+						{/if}
+					{:else}
+						<p class="mt-2 text-support text-muted">
+							Nothing is waiting any more: the sign-in was confirmed, turned down, or ran out of
+							time. Sign in again to use it.
+						</p>
+					{/if}
+				</section>
+			{/if}
 
 			{#if settings?.length}
 				<section class="mt-8" aria-label="Settings" data-testid="connection-settings">

@@ -42,8 +42,9 @@
 			{c.title}
 		</a><span class="text-muted">{detail}</span>
 	</span>
-	{#if connectSpace !== undefined && c.status === 'PENDING_CONFIRMATION' && can('connection:create')}
-		<Button href="/connect?app={encodeURIComponent(c.app)}&space={connectSpace}">Connect</Button>
+	{#if connectSpace !== undefined && c.status === 'PENDING_CONFIRMATION' && can('connection:update')}
+		<!-- A sign-in waiting for a member: confirmed on the connection's page (SYN-982). -->
+		<Button href="/connections/{c.id}">Confirm…</Button>
 	{/if}
 	<span class="shrink-0 whitespace-nowrap sm:w-52.5">
 		<Status tone={c.health.tone} text={c.health.text} />

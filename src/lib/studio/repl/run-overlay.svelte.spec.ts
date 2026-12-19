@@ -161,114 +161,12 @@ describe('RunOverlayController (Chromium browser)', () => {
 		).toBe('Finished');
 	});
 
-	it('regression (T4-S01 live 404 race): defers initial fetch and retries transient 404s for freshlyStarted runs in direct-fallback mode', async () => {
-		const runSpy = vi
-			.spyOn(core, 'run')
-			.mockRejectedValueOnce(new ApiRequestError(404, 'not_found', 'Instance not committed yet'))
-			.mockRejectedValueOnce(new ApiRequestError(404, 'not_found', 'Still committing'))
-			.mockResolvedValueOnce({
-				data: makeRunDetail({
-					id: 'run_fresh_direct',
-					status: 'completed',
-					statusText: 'Finished'
-				}),
-				cursor: '1'
-			});
-		const stepsSpy = vi.spyOn(core, 'steps').mockResolvedValue({
-			data: {
-				count: 1,
-				instanceId: 'run_fresh_direct',
-				workflowId: 'wf_1',
-				limit: 100,
-				offset: 0,
-				totalCount: 1,
-				steps: [makeStep('log-total', { status: 'completed', durationMs: 11 })]
-			},
-			cursor: '1'
-		});
-
-		const controller = new RunOverlayController({
-			freshStartDelayMs: 40,
-			freshNotFoundRetryIntervalMs: 25,
-			maxFreshNotFoundRetries: 3
-		});
-
-		controller.setRunId('run_fresh_direct', { freshlyStarted: true });
-		expect(controller.runId).toBe('run_fresh_direct');
-		expect(controller.loading).toBe(true);
-		expect(controller.notFound).toBe(false);
-
-		// Must NOT fire GET immediately before initial settle delay
-		await new Promise((r) => setTimeout(r, 15));
-		expect(runSpy).toHaveBeenCalledTimes(0);
-
-		// After delay + 2 transient 404s, transitions cleanly to finished steps without locking notFound
-		await vi.waitFor(() => {
-			expect(controller.stepsById?.['log-total']?.status).toBe('completed');
-		});
-		expect(runSpy).toHaveBeenCalledTimes(3);
-		expect(stepsSpy).toHaveBeenCalledTimes(1);
-		expect(controller.notFound).toBe(false);
-		expect(controller.loading).toBe(false);
-		expect(controller.error).toBeNull();
-		controller.destroy();
-
-		// Exhausting maxFreshNotFoundRetries eventually sets notFound = true
-		runSpy.mockReset();
-		runSpy.mockRejectedValue(new ApiRequestError(404, 'not_found', 'Never appeared'));
-		const bounded = new RunOverlayController({
-			freshStartDelayMs: 15,
-			freshNotFoundRetryIntervalMs: 15,
-			maxFreshNotFoundRetries: 2
-		});
-		bounded.setRunId('run_never_commits', { freshlyStarted: true });
-		await vi.waitFor(() => {
-			expect(bounded.notFound).toBe(true);
-		});
-		expect(bounded.loading).toBe(false);
-		expect(runSpy).toHaveBeenCalledTimes(3); // 1 initial + 2 retries
-		bounded.destroy();
-
-		// Switching/clearing setRunId during initial settle delay or retry backoff leaks zero stale fetches
-		runSpy.mockReset();
-		runSpy.mockResolvedValue({
-			data: makeRunDetail({ id: 'run_replacement', status: 'completed' }),
-			cursor: '2'
-		});
-		const cancelController = new RunOverlayController({
-			freshStartDelayMs: 45,
-			freshNotFoundRetryIntervalMs: 45,
-			maxFreshNotFoundRetries: 3
-		});
-		cancelController.setRunId('run_cancelled_before_delay', { freshlyStarted: true });
-		await new Promise((r) => setTimeout(r, 10));
-		cancelController.setRunId(null);
-		await new Promise((r) => setTimeout(r, 60));
-		expect(runSpy).toHaveBeenCalledTimes(0);
-		expect(cancelController.loading).toBe(false);
-
-		// Also verify switching from one fresh run to another during delay only fetches the second
-		cancelController.setRunId('run_stale_first', { freshlyStarted: true });
-		await new Promise((r) => setTimeout(r, 10));
-		cancelController.setRunId('run_replacement', { freshlyStarted: true });
-		await vi.waitFor(() => {
-			expect(cancelController.runDetail?.id).toBe('run_replacement');
-		});
-		expect(runSpy).toHaveBeenCalledTimes(1);
-		expect(runSpy).toHaveBeenCalledWith('run_replacement');
-		cancelController.destroy();
-	});
-
-	it('regression (T2-F13-04): non-fresh setRunId fetches immediately and sets notFound = true on first 404 without retries', async () => {
+	it('regression (T2-F13-04): setRunId fetches immediately and sets notFound = true on first 404 without retries', async () => {
 		const runSpy = vi
 			.spyOn(core, 'run')
 			.mockRejectedValueOnce(new ApiRequestError(404, 'not_found', 'Missing historical run'));
 
-		const controller = new RunOverlayController({
-			freshStartDelayMs: 100,
-			freshNotFoundRetryIntervalMs: 50,
-			maxFreshNotFoundRetries: 5
-		});
+		const controller = new RunOverlayController();
 		controller.setRunId('run_missing_immediate');
 
 		await vi.waitFor(() => {
@@ -960,7 +858,7 @@ describe('RunOverlayController (Chromium browser)', () => {
 		primaryController.destroy();
 	});
 
-	it('regression (T4-S01 live 404 race): defers initial fetch, retries transient 404s, and applies SSE in LiveResource mode', async () => {
+	it('a run just started reads at once with no steps, and its first step arrives live (SYN-978)', async () => {
 		vi.spyOn(liveApi, 'setTopics').mockResolvedValue({
 			data: { topics: ['run:run_fresh_sse'], cursor: '1' },
 			cursor: '1'
@@ -974,50 +872,52 @@ describe('RunOverlayController (Chromium browser)', () => {
 			topics: []
 		});
 
-		const runSpy = vi
-			.spyOn(core, 'run')
-			.mockRejectedValueOnce(new ApiRequestError(404, 'not_found', 'Not visible yet'))
-			.mockResolvedValueOnce({
-				data: makeRunDetail({ id: 'run_fresh_sse', status: 'running' }),
-				cursor: '2'
-			});
+		// runtara answers a run its executor has not taken yet with its status and no steps.
+		const runSpy = vi.spyOn(core, 'run').mockResolvedValue({
+			data: makeRunDetail({ id: 'run_fresh_sse', status: 'running' }),
+			cursor: '2'
+		});
 		vi.spyOn(core, 'steps').mockResolvedValue({
 			data: {
-				count: 1,
+				count: 0,
 				instanceId: 'run_fresh_sse',
 				workflowId: 'wf_1',
 				limit: 100,
 				offset: 0,
-				totalCount: 1,
-				steps: [makeStep('log-total', { status: 'running', durationMs: null })]
+				totalCount: 0,
+				steps: []
 			},
 			cursor: '2'
 		});
 
-		const controller = new RunOverlayController({
-			freshStartDelayMs: 35,
-			freshNotFoundRetryIntervalMs: 25,
-			maxFreshNotFoundRetries: 3
-		});
-		controller.setRunId('run_fresh_sse', { freshlyStarted: true });
-		expect(controller.loading).toBe(true);
-		expect(controller.notFound).toBe(false);
-
-		await new Promise((r) => setTimeout(r, 15));
-		expect(runSpy).toHaveBeenCalledTimes(0);
+		const controller = new RunOverlayController();
+		controller.setRunId('run_fresh_sse');
 
 		await vi.waitFor(() => {
-			expect(controller.stepsById?.['log-total']?.status).toBe('running');
+			expect(controller.runDetail?.status).toBe('running');
 		});
-		expect(runSpy).toHaveBeenCalledTimes(2);
+		expect(runSpy).toHaveBeenCalledTimes(1);
+		expect(controller.stepsById).toEqual({});
 		expect(controller.notFound).toBe(false);
 		expect(controller.loading).toBe(false);
 
-		// Subsequent SSE event still updates step in place
 		activeLiveClient.manager.handleEvent({
 			cursor: '3',
 			type: 'run.step',
 			at: '2026-11-28T00:00:01Z',
+			topics: ['run:run_fresh_sse'],
+			data: {
+				runId: 'run_fresh_sse',
+				step: makeStep('log-total', { status: 'running', durationMs: null })
+			}
+		});
+		expect(controller.stepsById?.['log-total']?.status).toBe('running');
+
+		// The next event updates the step in place.
+		activeLiveClient.manager.handleEvent({
+			cursor: '4',
+			type: 'run.step',
+			at: '2026-11-28T00:00:02Z',
 			topics: ['run:run_fresh_sse'],
 			data: {
 				runId: 'run_fresh_sse',
