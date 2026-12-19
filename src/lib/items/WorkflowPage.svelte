@@ -6,6 +6,7 @@
 	import { goto } from '$app/navigation';
 	import { notify } from '#lib/app/notices.svelte.js';
 	import Dialog from '#lib/ui/Dialog.svelte';
+	import DuplicateWorkflowDialog from './DuplicateWorkflowDialog.svelte';
 	import PlaceWorkflowDialog from './PlaceWorkflowDialog.svelte';
 	import WorkflowSettings from './WorkflowSettings.svelte';
 	import { runHref } from '#lib/domain/activity.js';
@@ -188,30 +189,6 @@
 	}
 
 	let duplicating = $state(false);
-	let duplicateName = $state('');
-	let duplicateBusy = $state(false);
-	let duplicateError = $state<string | null>(null);
-	async function duplicateWorkflow(e: SubmitEvent) {
-		e.preventDefault();
-		if (!w || duplicateBusy) return;
-		const trimmed = duplicateName.trim();
-		if (!trimmed) {
-			duplicateError = 'Give the copy a name.';
-			return;
-		}
-		duplicateBusy = true;
-		duplicateError = null;
-		try {
-			const res = await core.cloneWorkflow(w.id, { name: trimmed, spaceId: w.spaceId });
-			duplicating = false;
-			notify({ tone: 'plain', title: `Duplicated as ${trimmed}`, text: null });
-			void goto(`/workflows/${res.workflowId}/edit`);
-		} catch (err) {
-			duplicateError = err instanceof ApiRequestError ? err.message : 'It could not be duplicated.';
-		} finally {
-			duplicateBusy = false;
-		}
-	}
 
 	let deleting = $state(false);
 	let deleteBusy = $state(false);
@@ -263,15 +240,7 @@
 						</Button>
 					{/if}
 					{#if can('workflow:create')}
-						<Button
-							variant="text"
-							onclick={() => {
-								duplicateName = `${w.name} (copy)`;
-								duplicateError = null;
-								duplicating = true;
-							}}
-							testid="duplicate-workflow"
-						>
+						<Button variant="text" onclick={() => (duplicating = true)} testid="duplicate-workflow">
 							Duplicate…
 						</Button>
 					{/if}
@@ -480,35 +449,12 @@
 {/if}
 
 {#if duplicating && w}
-	<Dialog open={true} title="Duplicate workflow" onclose={() => (duplicating = false)}>
-		<form class="mt-3 flex flex-col gap-3" onsubmit={duplicateWorkflow}>
-			<label class="flex flex-col gap-1.5">
-				<span class="text-support font-medium">New workflow name</span>
-				<input
-					class="h-10 rounded-control border border-hairline px-3 text-body focus:border-border-focus"
-					bind:value={duplicateName}
-					maxlength={120}
-					data-testid="duplicate-workflow-name"
-				/>
-			</label>
-			{#if duplicateError}
-				<p class="text-support text-failed-text" role="alert">{duplicateError}</p>
-			{/if}
-			<div class="mt-2 flex justify-end gap-2">
-				<Button variant="text" onclick={() => (duplicating = false)} disabled={duplicateBusy}>
-					Cancel
-				</Button>
-				<Button
-					variant="primary"
-					type="submit"
-					disabled={duplicateBusy || !duplicateName.trim()}
-					testid="confirm-duplicate-workflow"
-				>
-					{duplicateBusy ? 'Duplicating…' : 'Duplicate'}
-				</Button>
-			</div>
-		</form>
-	</Dialog>
+	<DuplicateWorkflowDialog
+		workflowId={w.id}
+		name={w.name}
+		spaceId={w.spaceId}
+		onclose={() => (duplicating = false)}
+	/>
 {/if}
 
 {#if deleting && w}

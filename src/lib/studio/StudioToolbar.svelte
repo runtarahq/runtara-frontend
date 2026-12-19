@@ -31,6 +31,7 @@
 		onFormat,
 		onValidate,
 		onHelpers,
+		onDuplicate,
 		canRun,
 		runDisabled,
 		running,
@@ -64,6 +65,7 @@
 		onFormat: () => void;
 		onValidate: () => void;
 		onHelpers: () => void;
+		onDuplicate?: () => void;
 		canRun: boolean;
 		runDisabled: boolean;
 		running: boolean;
@@ -137,6 +139,7 @@
 			{onFormat}
 			{onValidate}
 			{onHelpers}
+			{onDuplicate}
 			onDiscard={editing ? onDiscard : undefined}
 			{discardDisabled}
 		/>
