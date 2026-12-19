@@ -176,6 +176,60 @@ export function statusWords(text: string): string {
 	return before ? `${before}: ${envelopeWords(e)}` : envelopeWords(e);
 }
 
+/**
+ * Whether `text` is a JSON object or array: something the engine recorded as data, which reads
+ * as raw JSON rather than as words a person can read.
+ */
+export function isJsonText(text: string | null | undefined): boolean {
+	const t = text?.trim();
+	if (!t || (t[0] !== '{' && t[0] !== '[')) return false;
+	try {
+		const v: unknown = JSON.parse(t);
+		return typeof v === 'object' && v !== null;
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * The words inside a structured (JSON) result, when it carries any: `{"message":"…"}` becomes
+ * "… (HTTP_ERROR)" with the code in brackets. Null when the text is not JSON, or is JSON that
+ * says nothing in words (an agent call record, a bare data blob).
+ */
+export function structuredWords(text: string | null | undefined): string | null {
+	if (!isJsonText(text)) return null;
+	let v: unknown;
+	try {
+		v = JSON.parse(text!.trim());
+	} catch {
+		return null;
+	}
+	return wordsOf(v, 0);
+}
+
+// The keys a structured result keeps its words under, most specific first.
+const WORD_KEYS = ['message', 'reason', 'detail', 'summary', 'statusText', 'error'] as const;
+
+function wordsOf(v: unknown, depth: number): string | null {
+	if (!v || typeof v !== 'object' || Array.isArray(v) || depth > 2) return null;
+	const o = v as Record<string, unknown>;
+	for (const key of WORD_KEYS) {
+		const raw = o[key];
+		if (typeof raw === 'string' && raw.trim()) return withCode(raw.trim(), o);
+		if (raw && typeof raw === 'object') {
+			const nested = wordsOf(raw, depth + 1);
+			if (nested) return withCode(nested, o);
+		}
+	}
+	return null;
+}
+
+function withCode(words: string, o: Record<string, unknown>): string {
+	const said = words.charAt(0).toUpperCase() + words.slice(1);
+	const code = typeof o.code === 'string' && o.code.trim() ? o.code.trim() : null;
+	return code && !said.includes(code) ? `${said} (${code})` : said;
+}
+
 /** The run's status for its pill: the words before any error, which has its own line. */
 export function statusHead(text: string): string {
 	if (!errorEnvelope(text)) return text;

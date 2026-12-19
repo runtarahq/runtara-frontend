@@ -836,6 +836,10 @@ describe('ActivityView (M2)', () => {
 		await expect.poll(() => rowOf('run_failed')).toBeNull();
 		expect(rowOf('run_held')).toBeTruthy();
 		expect(rowOf('run_used_away')).toBeTruthy();
+		// Turned away says what it filters, in words rather than a name alone (SYN-985).
+		await expect
+			.element(screen.getByTestId('turned-away-explained'))
+			.toMatchTextContent(/another run for the same record was still under way/);
 		// The rows filter at once; the refetch asking for all runs follows.
 		await expect
 			.poll(

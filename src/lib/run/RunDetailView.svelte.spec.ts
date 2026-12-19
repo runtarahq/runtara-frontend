@@ -597,15 +597,18 @@ describe('RunDetailView (M2)', () => {
 			.element(detail)
 			.toMatchTextContent(/Called through Stripe · the key stayed sealed/);
 
-		// Retry from step 2 (error then success)
+		// Retry from step 2 (error then success), behind a confirmation like Pause and Stop
 		const retryBtn = screen.getByTestId('retry');
 		await expect.element(retryBtn).toHaveTextContent('Retry from step 2');
 		await retryBtn.click();
+		expect(retrySpy).not.toHaveBeenCalled();
+		await screen.getByTestId('confirm').click();
 		await expect
 			.element(screen.getByRole('alert'))
 			.toHaveTextContent('The run could not be retried.');
 
 		await retryBtn.click();
+		await screen.getByTestId('confirm').click();
 		expect(retrySpy).toHaveBeenCalledWith('run_1', 2);
 		await expect.poll(() => runSpy.mock.calls.length).toBe(2);
 
@@ -1135,6 +1138,57 @@ describe('RunDetailView (M2)', () => {
 			.element(attempts)
 			.toMatchTextContent(/Upstream returned 502 Bad Gateway \(HTTP_ERROR\)/);
 		expect(attempts.element().textContent).not.toContain('{"code":');
+		await screen.unmount();
+	});
+
+	it('summarises a raw JSON attempt and folds the data away (SYN-985)', async () => {
+		const raw = JSON.stringify({
+			agentId: 'http',
+			capabilityId: 'http-request',
+			attributes: { url: 'https://example.test/orders', method: 'GET' },
+			status: 502
+		});
+		vi.spyOn(core, 'run').mockResolvedValue({
+			data: makeRun({ id: 'run_raw', status: 'failed', failedStep: 1 }),
+			cursor: '1'
+		});
+		vi.spyOn(core, 'steps').mockResolvedValue({
+			data: {
+				count: 1,
+				instanceId: 'run_raw',
+				workflowId: 'wf_1',
+				limit: 50,
+				offset: 0,
+				totalCount: 1,
+				steps: [
+					{
+						...STEPS[0],
+						status: 'failed',
+						error: null,
+						attempts: [
+							{
+								at: '2026-11-27T10:00:01Z',
+								durationMs: 120,
+								waitedMsBefore: null,
+								outcome: 'failed',
+								text: raw,
+								manual: true
+							}
+						]
+					}
+				]
+			},
+			cursor: '1'
+		});
+
+		const screen = await render(RunDetailView, { runId: 'run_raw' });
+		const attempts = screen.getByTestId('attempts');
+		await expect
+			.element(attempts)
+			.toMatchTextContent('Its result was recorded as data, not a message.');
+		// The JSON stays available, folded away rather than printed inline.
+		expect(attempts.element().querySelector('p')?.textContent).not.toContain(raw);
+		await expect.element(screen.getByText('What it recorded')).toBeVisible();
 		await screen.unmount();
 	});
 });
