@@ -10,6 +10,8 @@
 		endReason,
 		statusHead,
 		statusWords,
+		structuredWords,
+		isJsonText,
 		stepTitle,
 		errorEnvelope,
 		envelopeWords,
@@ -248,6 +250,7 @@
 
 	async function retry() {
 		if (!run?.failedStep) return;
+		confirming = null;
 		busy = true;
 		error = null;
 		try {
@@ -277,7 +280,7 @@
 	// Controls by state (10), each behind workflow:execute (03).
 	const actions = $derived(run ? runActions(run) : null);
 	const mayRun = $derived(can('workflow:execute'));
-	let confirming = $state<'pause' | 'stop' | 'again' | 'restart' | null>(null);
+	let confirming = $state<'pause' | 'stop' | 'again' | 'restart' | 'retry' | null>(null);
 	let pausedNote = $state<string | null>(null);
 	let copiedId = $state(false);
 	let copiedTimer: ReturnType<typeof setTimeout> | null = null;
@@ -416,7 +419,18 @@
 		const raw = a.text ?? '';
 		if (a.outcome === 'failed' && /_error=true/.test(raw)) return stepErrorWords(step);
 		if (errorEnvelope(raw)) return statusWords(raw);
+		const words = structuredWords(raw);
+		if (words) return words;
+		if (isJsonText(raw)) return 'Its result was recorded as data, not a message.';
 		return raw;
+	}
+	// The raw JSON behind an attempt's summary, offered folded away: it is diagnostic detail, not
+	// something to read at a glance, and its long unbroken tokens break a phone's layout.
+	function attemptRaw(a: RunStep['attempts'][number]): string | null {
+		const raw = a.text ?? '';
+		if (a.outcome === 'failed' && /_error=true/.test(raw)) return null;
+		if (errorEnvelope(raw)) return null;
+		return isJsonText(raw) ? raw : null;
 	}
 	function stepPermissionRefusal(step: RunStep) {
 		const runs = run ? errorEnvelope(run.error ?? run.statusText) : null;
@@ -584,7 +598,12 @@
 					{/if}
 					{#if mayRun}
 						{#if actions.retry && !permanentError}
-							<Button variant="primary" onclick={retry} disabled={busy} testid="retry">
+							<Button
+								variant="primary"
+								onclick={() => (confirming = 'retry')}
+								disabled={busy}
+								testid="retry"
+							>
 								Retry from step {run.failedStep}
 							</Button>
 						{/if}
@@ -774,15 +793,26 @@
 							{#each selected.attempts as a, i (i)}
 								<li class="flex gap-3 border-t border-row py-1.5 first:border-t-0">
 									<span class="shrink-0 mono text-muted">{clockSeconds(a.at, tz)}</span>
-									<span
-										class="min-w-0 flex-1 break-words {a.outcome === 'completed'
-											? 'text-ok-text'
-											: a.outcome === 'failed' || a.outcome === 'timed_out'
-												? 'text-failed-text'
-												: 'text-waiting-text'}"
-									>
-										{attemptText(a, selected)}
-									</span>
+									<div class="min-w-0 flex-1">
+										<p
+											class="break-words {a.outcome === 'completed'
+												? 'text-ok-text'
+												: a.outcome === 'failed' || a.outcome === 'timed_out'
+													? 'text-failed-text'
+													: 'text-waiting-text'}"
+										>
+											{attemptText(a, selected)}
+										</p>
+										{#if attemptRaw(a)}
+											<details class="mt-1">
+												<summary class="cursor-pointer text-meta text-muted">
+													What it recorded
+												</summary>
+												<pre
+													class="mt-1 max-h-40 overflow-auto rounded-control bg-tint p-2 mono text-meta break-all whitespace-pre-wrap">{a.text}</pre>
+											</details>
+										{/if}
+									</div>
 								</li>
 							{/each}
 						</ol>
@@ -1243,9 +1273,11 @@
 			? 'Pause this run?'
 			: confirming === 'stop'
 				? 'Stop this run?'
-				: confirming === 'restart'
-					? 'Start it again?'
-					: 'Run again from the start?'}
+				: confirming === 'retry'
+					? `Retry from step ${run.failedStep}?`
+					: confirming === 'restart'
+						? 'Start it again?'
+						: 'Run again from the start?'}
 	>
 		<p class="mt-3 text-body text-secondary" data-testid="confirm-text">
 			{#if confirming === 'pause'}
@@ -1258,6 +1290,9 @@
 			{:else if confirming === 'restart'}
 				A new run starts with the same data, for {recordLabel}. If {recordLabel} is still in use, it is
 				turned away again.
+			{:else if confirming === 'retry'}
+				Step {run.failedStep} and the steps after it run again, using the data the run already has. Steps
+				before it are not run again. Anything those steps send, write or pay for can happen a second time.
 			{:else}
 				Every step runs again, including steps that send messages, write to other apps or move
 				money. The new run starts with the same data.
@@ -1271,6 +1306,8 @@
 				<Button variant="danger" onclick={() => act('stop')} testid="confirm">Stop the run</Button>
 			{:else if confirming === 'restart'}
 				<Button variant="primary" onclick={again} testid="confirm">Start it again</Button>
+			{:else if confirming === 'retry'}
+				<Button variant="primary" onclick={retry} testid="confirm">Retry it</Button>
 			{:else}
 				<Button variant="primary" onclick={again} testid="confirm">Run it again</Button>
 			{/if}

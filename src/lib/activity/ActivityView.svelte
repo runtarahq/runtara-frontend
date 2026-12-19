@@ -297,7 +297,7 @@
 		>
 			<option value="all">All</option>
 			<option value="failed">Failed</option>
-			<option value="turned_away">Turned away</option>
+			<option value="turned_away">Turned away — runs a workflow turned down</option>
 			<option value="suspended">Waiting</option>
 			<option value="running">Running</option>
 			<option value="completed">Finished</option>
@@ -415,6 +415,14 @@
 			</span>
 		{/if}
 	</div>
+
+	{#if show === 'turned_away'}
+		<p class="mt-3 text-support text-secondary" data-testid="turned-away-explained">
+			Turned away runs are starts a workflow turned down without running: another run for the same
+			record was still under way, or that record had already run and the workflow runs each record
+			only once. Nothing ran and nothing changed, so these are not failures.
+		</p>
+	{/if}
 
 	{#if runs.error && !runs.data}
 		<LoadError what="Activity" onretry={() => void runs.refresh()} />

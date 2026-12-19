@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RunDetail, RunStep } from '#lib/api/types.js';
-import { defaultStep, explanation, stepTitle, timeline } from './run';
+import { defaultStep, explanation, isJsonText, stepTitle, structuredWords, timeline } from './run';
 
 const step = (
 	n: number,
@@ -136,5 +136,40 @@ describe('stepTitle', () => {
 		const s = { ...step(1, 'completed', null, null), stepId: 'cond-1', stepName: 'cond-1' };
 		expect(stepTitle({ ...s, named: true })).toBe('cond-1');
 		expect(stepTitle({ ...s, stepId: 'fetch', stepName: 'Fetch orders' })).toBe('Fetch orders');
+	});
+});
+
+describe('structuredWords (SYN-985)', () => {
+	it('reads the words out of a structured result, with its code', () => {
+		expect(
+			structuredWords(JSON.stringify({ message: 'upstream returned 502', code: 'HTTP_ERROR' }))
+		).toBe('Upstream returned 502 (HTTP_ERROR)');
+		expect(structuredWords(JSON.stringify({ error: { message: 'no route to host' } }))).toBe(
+			'No route to host'
+		);
+		expect(structuredWords(JSON.stringify({ reason: 'Bad gateway' }))).toBe('Bad gateway');
+	});
+
+	it('says nothing for JSON that carries no words, and for text that is not JSON', () => {
+		expect(
+			structuredWords(
+				JSON.stringify({
+					agentId: 'http',
+					capabilityId: 'http-request',
+					attributes: { url: 'https://example.test' }
+				})
+			)
+		).toBeNull();
+		expect(structuredWords(JSON.stringify([1, 2, 3]))).toBeNull();
+		expect(structuredWords('HTTP 502: Bad Gateway')).toBeNull();
+		expect(structuredWords('')).toBeNull();
+		expect(structuredWords(null)).toBeNull();
+	});
+
+	it('tells structured data apart from words', () => {
+		expect(isJsonText('{"a":1}')).toBe(true);
+		expect(isJsonText('[1,2]')).toBe(true);
+		expect(isJsonText('not json {oops')).toBe(false);
+		expect(isJsonText('502 Bad Gateway')).toBe(false);
 	});
 });
