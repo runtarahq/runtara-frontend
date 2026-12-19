@@ -1207,6 +1207,8 @@ export interface SubmitDecisionResponse {
 export interface SearchResponse {
 	spaces: Space[];
 	workflows: WorkflowSummary[];
+	/** Connections whose name matches, across the workspace (runtara #492). */
+	connections?: ConnectionSummary[];
 	runs: RunSummary[];
 }
 

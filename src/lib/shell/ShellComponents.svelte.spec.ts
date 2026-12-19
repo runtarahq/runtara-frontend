@@ -357,13 +357,13 @@ describe('Shell components (M2)', () => {
 			data: { items: [], counts: { me: 0, team: 0 } },
 			cursor: '1'
 		});
+		const conn = vi.spyOn(core, 'connections');
 		vi.spyOn(core, 'search').mockResolvedValue({
-			data: { spaces: [], workflows: [], runs: [] },
-			cursor: '1'
-		});
-		const conn = vi.spyOn(core, 'connections').mockResolvedValue({
 			data: {
-				content: [
+				spaces: [],
+				workflows: [],
+				runs: [],
+				connections: [
 					{
 						id: 'cn_orders',
 						title: 'Orders API Sandbox',
@@ -380,14 +380,7 @@ describe('Shell components (M2)', () => {
 						status: 'ACTIVE',
 						validUntil: null
 					}
-				],
-				number: 0,
-				size: 8,
-				totalElements: 1,
-				totalPages: 1,
-				first: true,
-				last: true,
-				numberOfElements: 1
+				]
 			},
 			cursor: '1'
 		});
@@ -400,9 +393,8 @@ describe('Shell components (M2)', () => {
 		expect(row.element().textContent?.replace(/\s+/g, ' ')).toContain(
 			'· Connection · HTTP Bearer Token'
 		);
-		expect(conn).toHaveBeenCalledWith(
-			expect.objectContaining({ spaceId: 'sp_top', deep: true, q: 'Orders' })
-		);
+		// The search answers connections itself: no second request (SYN-969).
+		expect(conn).not.toHaveBeenCalled();
 		await row.click();
 		expect(mockGoto).toHaveBeenCalledWith('/connections/cn_orders');
 		await screen.unmount();
