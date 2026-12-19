@@ -90,7 +90,7 @@ test('a link to something that is not there says so', async ({ page }) => {
 	);
 });
 
-test('a pending connection links to /connect with app and space prefilled, hidden for viewer (P1-11)', async ({
+test('a sign-in waiting for a member offers Confirm and Turn it down, hidden for viewer (P1-11, SYN-982)', async ({
 	page
 }) => {
 	const m = loadManifest();
@@ -116,30 +116,42 @@ test('a pending connection links to /connect with app and space prefilled, hidde
 			usedBy: []
 		}
 	};
+	const waitingBody = {
+		pending: {
+			id: 'pend_1',
+			account: { display: 'billing@acme.example' },
+			startedBy: 'u_ada',
+			pendingUntil: '2099-01-01T12:00:00Z'
+		}
+	};
 	await interceptApiStatus(page, '/connections/c_pending/overview', 200, pendingBody, 'GET');
+	await interceptApiStatus(page, '/connections/c_pending/oauth/pending', 200, waitingBody, 'GET');
 
 	await open(page, '/connections/c_pending');
 	await waitForRouteReady(page, page.getByTestId('connection-page'));
-	const connectLink = page.getByRole('link', { name: 'Connect', exact: true });
-	await expect(connectLink).toHaveAttribute(
-		'href',
-		`/connect?app=Stripe&space=${m.spaces.marketing}`
-	);
+	const waiting = page.getByTestId('oauth-pending');
+	await expect(waiting).toContainText('Someone signed in to Stripe as billing@acme.example.');
+	await expect(page.getByTestId('oauth-confirm')).toBeVisible();
+	await expect(page.getByTestId('oauth-reject')).toHaveText('Turn it down');
 
-	// Viewer cannot create connections so Connect button is hidden.
+	// Viewers see what waits, but only a member who may change it decides.
 	await routePermissions(page, 'viewer');
 	await reload(page);
 	await waitForRouteReady(page, page.getByTestId('connection-page'));
-	await expect(page.getByRole('link', { name: 'Connect', exact: true })).toHaveCount(0);
+	await expect(page.getByTestId('oauth-pending')).toContainText('Someone signed in to Stripe');
+	await expect(page.getByTestId('oauth-confirm')).toHaveCount(0);
 
 	await clearApiIntercepts(page);
 	await interceptApiStatus(page, '/connections/c_pending/overview', 200, pendingBody, 'GET');
+	await interceptApiStatus(page, '/connections/c_pending/oauth/pending', 200, waitingBody, 'GET');
+	await interceptApiStatus(page, '/connections/c_pending/oauth/confirm', 200, {}, 'POST');
 	await reload(page);
 	await waitForRouteReady(page, page.getByTestId('connection-page'));
-	await page.getByRole('link', { name: 'Connect', exact: true }).click();
-	await expect(page).toHaveURL(`/connect?app=Stripe&space=${m.spaces.marketing}`);
-	await expect(page.getByRole('heading', { name: 'Connect Stripe' })).toBeVisible();
-	await expect(page.getByTestId('connection-space')).toHaveValue(m.spaces.marketing);
+	const confirmed = page.waitForRequest(
+		(r) => r.url().includes('/connections/c_pending/oauth/confirm') && r.method() === 'POST'
+	);
+	await page.getByTestId('oauth-confirm').click();
+	expect((await confirmed).postDataJSON()).toEqual({ pendingId: 'pend_1' });
 });
 
 test('Library cross-links navigate to connection and workflow item pages with Everything inside', async ({
