@@ -76,6 +76,9 @@
 	const runLabel = $derived(params.get('label') ?? '');
 	const from = $derived(params.get('from') ?? '');
 	const to = $derived(params.get('to') ?? '');
+	// Only the runs this scope's workflows handed to another space (SYN-970): what Overview's
+	// Hand-offs counts, by runtara's one rule for both.
+	const handoffs = $derived(params.get('handoffs') === '1');
 	let size = $state(50);
 	// What is typed, kept in step with the URL without overwriting in-flight typing.
 	let searchText = $state(untrack(() => search));
@@ -120,41 +123,54 @@
 		return () => clearTimeout(t);
 	});
 
+	// A space's hand-offs run in other spaces: they are read across the
+	// workspace, from the space that handed them over.
+	const runsScope = $derived<Scope>(handoffs ? { spaceId: spaceTree().top.id } : scope);
 	const query = $derived<RunQuery>({
-		spaceId: scope.spaceId,
-		cut: scope.cut,
+		spaceId: runsScope.spaceId,
+		cut: runsScope.cut,
 		range,
 		search: search || undefined,
 		workflowId: workflowId || undefined,
 		runLabel: runLabel || undefined,
-		...(range === 'custom' ? customRange(from, to, tz) : {})
+		...(range === 'custom' ? customRange(from, to, tz) : {}),
+		...(handoffs ? { handoffFromSpaceId: scope.spaceId, handoffCut: scope.cut } : {})
 	});
 	const filtered = $derived(
-		!!(search || workflowId || runLabel || show !== 'all' || range !== 'today')
+		!!(search || workflowId || runLabel || handoffs || show !== 'all' || range !== 'today')
 	);
 
 	// The workflows in scope, for the workflow filter.
 	let workflows = $state<{ id: string; name: string }[]>([]);
 	$effect(() => {
 		void core
-			.workflows({ spaceId: scope.spaceId, cut: scope.cut, deep: true, sort: 'name', size: 200 })
+			.workflows({
+				spaceId: runsScope.spaceId,
+				cut: runsScope.cut,
+				deep: true,
+				sort: 'name',
+				size: 200
+			})
 			.then((r) => (workflows = r.data.content.map((w) => ({ id: w.id, name: w.name }))))
 			.catch(() => (workflows = []));
 	});
 
 	const runs = useLive<Page<RunSummary>>(() => {
 		const q = query;
+		const onlyHandoffs = handoffs;
 		const sh: RunFilter = serverShow(show);
 		const n = size;
 		const liveBounds = rangeBounds(range, from, to, tz);
 		return {
-			topics: [topics.activity(scope)],
+			topics: [topics.activity(runsScope)],
 			load: () => core.runs({ ...q, show: sh, size: n }),
 			apply: (d, e) => {
 				if (e.type !== 'run.started' && e.type !== 'run.changed') return d;
 				if (q.range === 'yesterday') return d;
 				const run = e.data.run;
 				const known = d.content.some((x) => x.id === run.id);
+				// Whether a new run is a hand-off is runtara's to say: ask it again.
+				if (!known && onlyHandoffs) return e.type === 'run.started' ? REFETCH : d;
 				if (!known && !matchesQuery(run, { ...q, ...liveBounds, show: sh })) return d;
 				const content = applyRun(d.content, run, sh, e.type === 'run.started');
 				const added = content.length - d.content.length;
@@ -177,7 +193,7 @@
 	const summary = useLive<ExecutionSummary>(() => {
 		const q = query;
 		return {
-			topics: [topics.activity(scope)],
+			topics: [topics.activity(runsScope)],
 			load: () => core.runSummary(q),
 			apply: () => REFETCH
 		};
@@ -204,9 +220,11 @@
 	);
 
 	const line = $derived(
-		cut
-			? `Every run tagged ${space.name} and ${cut.name}.`
-			: `Every run in ${space.name} and the spaces inside it.`
+		handoffs
+			? `Runs that workflows in ${cut ? `${space.name} tagged ${cut.name}` : space.name} handed to another space.`
+			: cut
+				? `Every run tagged ${space.name} and ${cut.name}.`
+				: `Every run in ${space.name} and the spaces inside it.`
 	);
 	const s = $derived(summary.data);
 	const list = $derived(runs.data);
@@ -268,7 +286,15 @@
 				class="grid grid-cols-2 gap-x-8 gap-y-4 sm:flex sm:flex-wrap"
 				data-testid="activity-numbers"
 			>
-				<Figure label={runsLabel} value={s.total} testid="a-runs" />
+				{#if handoffs}
+					<Figure
+						label={range === 'today' ? 'Hand-offs today' : 'Hand-offs'}
+						value={s.total}
+						testid="a-handoffs"
+					/>
+				{:else}
+					<Figure label={runsLabel} value={s.total} testid="a-runs" />
+				{/if}
 				<Figure label="Failed" value={s.byDisplayStatus.failed} tone="failed" testid="a-failed" />
 				<Figure
 					label="Waiting"
@@ -390,6 +416,7 @@
 						to: null,
 						workflow: null,
 						label: null,
+						handoffs: null,
 						q: null
 					});
 				}}
@@ -397,6 +424,22 @@
 			>
 				Clear filters
 			</Button>
+		{/if}
+		{#if handoffs}
+			<span
+				class="inline-flex h-8 max-w-full items-center gap-1.5 rounded-full border border-hairline px-3 text-support"
+				data-testid="handoffs-filter"
+			>
+				<span class="min-w-0 truncate">Handed to another space</span>
+				<button
+					type="button"
+					class="inline-flex size-7 shrink-0 items-center justify-center rounded-full text-muted hover:text-ink"
+					aria-label="Show every run, not only hand-offs"
+					onclick={() => setParams({ handoffs: null })}
+				>
+					<span aria-hidden="true">×</span>
+				</button>
+			</span>
 		{/if}
 		{#if runLabel}
 			<span

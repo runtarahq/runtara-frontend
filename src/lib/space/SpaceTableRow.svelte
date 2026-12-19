@@ -61,6 +61,19 @@
 	<td class="pr-4"><RunChart series={r.series24h} width={96} height={20} /></td>
 	<td class="pr-4 text-right">{num(r.runsToday)}</td>
 	<td class="pr-4 text-right">{num(r.workflows)}</td>
-	<td class="pr-4 whitespace-nowrap text-secondary">{hands ?? '—'}</td>
+	<td class="pr-4 whitespace-nowrap text-secondary">
+		{#if hands}
+			<!-- The runs it handed on today (SYN-970). -->
+			<a
+				class="hover:text-ink hover:underline"
+				href="{spaceHref(row.space.id, 'activity')}?handoffs=1"
+				data-testid="space-handoffs"
+			>
+				{hands}
+			</a>
+		{:else}
+			—
+		{/if}
+	</td>
 	<td class="pr-4"><Status tone={r.status.tone} text={r.status.text} /></td>
 </tr>

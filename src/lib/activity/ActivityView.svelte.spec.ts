@@ -966,4 +966,56 @@ describe('ActivityView (M2)', () => {
 		expect(row.element().textContent).not.toContain('Not in a space');
 		await screen.unmount();
 	});
+
+	it("lists only the space's hand-offs from Overview's link, counts them by status, and clears back to every run (SYN-970)", async () => {
+		mockPageUrl.current = new URL('http://localhost/s/marketing/activity?handoffs=1');
+		const page = (n: number): Page<RunSummary> => ({
+			content: [],
+			number: 0,
+			size: 50,
+			totalElements: n,
+			totalPages: n ? 1 : 0,
+			first: true,
+			last: true,
+			numberOfElements: 0
+		});
+		vi.spyOn(core, 'workflows').mockResolvedValue({
+			data: { ...page(0), content: [] },
+			cursor: '1'
+		});
+		const runsSpy = vi.spyOn(core, 'runs').mockResolvedValue({ data: page(3), cursor: '1' });
+		const summarySpy = vi
+			.spyOn(core, 'runSummary')
+			.mockResolvedValue({ data: { ...summary(), total: 3 }, cursor: '1' });
+
+		const screen = await render(ActivityView, { scope: { spaceId: 'sp_mkt' } });
+		await expect.element(screen.getByTestId('a-handoffs')).toMatchTextContent(/Hand-offs today/);
+		await expect
+			.element(screen.getByText('Runs that workflows in Marketing handed to another space.'))
+			.toBeVisible();
+		await expect.element(screen.getByTestId('a-handoffs')).toMatchTextContent(/3/);
+		await expect.element(screen.getByTestId('a-failed')).toMatchTextContent(/1/);
+		await expect.element(screen.getByTestId('a-runs')).not.toBeInTheDocument();
+		// Hand-offs run in other spaces: read across the workspace, from Marketing.
+		expect(runsSpy.mock.calls.at(-1)?.[0]).toMatchObject({
+			spaceId: 'sp_top',
+			range: 'today',
+			handoffFromSpaceId: 'sp_mkt'
+		});
+		// The figures count the same runs the list does.
+		await expect.poll(() => summarySpy.mock.calls.length).toBeGreaterThan(0);
+		expect(summarySpy.mock.calls.at(-1)?.[0]).toMatchObject({
+			spaceId: 'sp_top',
+			handoffFromSpaceId: 'sp_mkt'
+		});
+
+		await expect.element(screen.getByTestId('handoffs-filter')).toBeVisible();
+		await screen.getByRole('button', { name: 'Show every run, not only hand-offs' }).click();
+		await expect
+			.poll(() =>
+				(mockGoto.mock.calls.at(-1)?.[0] as URL | undefined)?.searchParams.has('handoffs')
+			)
+			.toBe(false);
+		await screen.unmount();
+	});
 });

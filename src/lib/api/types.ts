@@ -584,6 +584,11 @@ export interface Rollup {
 	waiting: number;
 	running: number;
 	handoffsToday: number;
+	/**
+	 * The start of the day `handoffsToday` counts, in the workspace's time zone (runtara #581):
+	 * the runs counted are those listed with `handoffFromSpaceId` from then on.
+	 */
+	handoffsSince?: string | null;
 	workflows: number;
 	connections: number;
 	spaces: number;
@@ -772,6 +777,10 @@ export interface RunQuery {
 	runLabel?: string;
 	workflowId?: Id;
 	parentInstanceId?: Id;
+	/** Only the runs this space's workflows handed to another space (runtara #581). */
+	handoffFromSpaceId?: Id;
+	/** A dimension branch cut within `handoffFromSpaceId`. */
+	handoffCut?: Id;
 	createdFrom?: string;
 	createdTo?: string;
 }

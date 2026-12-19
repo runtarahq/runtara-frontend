@@ -332,6 +332,10 @@ describe('Space views (M2)', () => {
 			.toBeVisible();
 		await expect.element(cleanScreen.getByText(/"category"/)).not.toBeInTheDocument();
 		await expect.element(cleanScreen.getByTestId('clean-connections')).toBeVisible();
+		// Hand-offs opens the runs it counts (SYN-970).
+		await expect
+			.element(cleanScreen.getByTestId('n-handoffs'))
+			.toHaveAttribute('href', '/activity?handoffs=1');
 		await cleanScreen.unmount();
 	});
 
