@@ -11,7 +11,7 @@ import {
 	slotReturnWords,
 	startsWithWords
 } from './card-words';
-import { dataFlowArc, dataFlowFieldWords } from './edges/dataflow-path';
+import { clearOfPills, dataFlowArc, dataFlowFieldWords } from './edges/dataflow-path';
 
 const span = { start: 0, end: 0, startLine: 1, startCol: 1, endLine: 1, endCol: 1 };
 const node = (
@@ -182,5 +182,53 @@ describe('data-flow arcs', () => {
 		expect(arc.path).toMatch(/^M 100 20 C 60 20, 60 400, 100 400$/);
 		expect(dataFlowFieldWords({ binding: 'data', paths: [['sku']] })).toBe('sku');
 		expect(dataFlowFieldWords({ binding: 'order-total' })).toBe('order-total');
+	});
+});
+
+describe('card names for code-only bindings (SYN-975)', () => {
+	it('names an app step bound to res by its action, a wait bound to sig by its kind', () => {
+		const agent = node('res', 'Agent', {
+			kind: 'agent',
+			agentId: 'http',
+			capabilityId: 'http-request'
+		} as FlowNodeDetail);
+		expect(cardName(agent)).toBe('HTTP request');
+		expect(
+			cardName(node('sig', 'WaitForSignal', { kind: 'waitForSignal' } as FlowNodeDetail))
+		).toBe('Wait for a signal');
+		expect(cardName(node('delay-1', 'Delay', { kind: 'delay' } as FlowNodeDetail))).toBe(
+			'Wait for a while'
+		);
+	});
+
+	it('keeps a name the author chose, and the name of a plain value', () => {
+		expect(
+			cardName(
+				node('fetch-order', 'Agent', {
+					kind: 'agent',
+					agentId: 'http',
+					capabilityId: 'http-request'
+				} as FlowNodeDetail)
+			)
+		).toBe('Fetch order');
+		expect(cardName(node('x', 'Binding', { kind: 'binding' } as FlowNodeDetail))).toBe('X');
+	});
+});
+
+describe('clearOfPills (SYN-975)', () => {
+	const box = (left: number, top: number, w = 40, h = 16) => ({
+		left,
+		top,
+		right: left + w,
+		bottom: top + h
+	});
+
+	it('leaves a label alone when it covers no pill', () => {
+		expect(clearOfPills(box(0, 0), [box(100, 0)])).toBe(0);
+	});
+
+	it('moves a label just below the pill it sits on, and past the next one if that is in the way', () => {
+		expect(clearOfPills(box(0, 10), [box(10, 0)])).toBe(10);
+		expect(clearOfPills(box(0, 10), [box(10, 0), box(10, 22)])).toBe(32);
 	});
 });

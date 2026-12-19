@@ -4,6 +4,7 @@
 	import Check from '@lucide/svelte/icons/check';
 	import CircleCheck from '@lucide/svelte/icons/circle-check';
 	import Code from '@lucide/svelte/icons/code';
+	import Copy from '@lucide/svelte/icons/copy';
 	import Columns2 from '@lucide/svelte/icons/columns-2';
 	import Ellipsis from '@lucide/svelte/icons/ellipsis';
 	import Link from '@lucide/svelte/icons/link';
@@ -27,6 +28,7 @@
 		onFormat,
 		onValidate,
 		onHelpers,
+		onDuplicate,
 		onDiscard,
 		discardDisabled = false
 	}: {
@@ -40,6 +42,8 @@
 		onFormat: () => void;
 		onValidate: () => void;
 		onHelpers: () => void;
+		/** Given when the user may create workflows: Duplicate… copies this one under a new name. */
+		onDuplicate?: () => void;
 		/** Given while a draft is open: Discard draft sits last, apart, in the failed tone. */
 		onDiscard?: () => void;
 		discardDisabled?: boolean;
@@ -165,6 +169,19 @@
 					<BookOpen class={iconClass} strokeWidth={1.5} aria-hidden="true" />Helpers
 				</span>
 			</button>
+			{#if onDuplicate}
+				<button
+					type="button"
+					role="menuitem"
+					class={itemClass}
+					data-testid="studio-duplicate"
+					onclick={() => pick(onDuplicate)}
+				>
+					<span class="flex items-center gap-2">
+						<Copy class={iconClass} strokeWidth={1.5} aria-hidden="true" />Duplicate…
+					</span>
+				</button>
+			{/if}
 
 			<div class="my-1 border-t border-hairline" role="separator"></div>
 			<p class="px-2.5 pt-1 pb-0.5 text-micro text-muted" id="studio-more-view">View</p>

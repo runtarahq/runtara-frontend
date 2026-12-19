@@ -152,6 +152,60 @@ describe('Blob UI components', () => {
 		await screen.unmount();
 	});
 
+	it('DryRunDialog lists the steps that call apps, each with its own answer, and sends only the ticked ones (SYN-978)', async () => {
+		vi.spyOn(core, 'dryRunPrepare').mockResolvedValue({
+			effects: [
+				{ key: 'fetch-order', kind: 'agent', capability: 'http/http-request', line: 4 },
+				{ key: 'notify', kind: 'agent', capability: 'slack/post-message', line: 9 }
+			],
+			mocks: { 'fetch-order': { status: 200, body: { id: 'ord-1' } }, notify: { ok: true } }
+		});
+		const drySpy = vi.spyOn(core, 'dryRunWorkflow').mockResolvedValue({
+			outcome: 'completed',
+			output: {},
+			trace: [],
+			compileMs: 1,
+			execMs: 1
+		});
+		const screen = await render(DryRunDialog, {
+			open: true,
+			source: '(defworkflow w [] :ok)',
+			initialData: {}
+		});
+		await screen.getByTestId('dry-run-prepare-btn').click();
+		const rows = screen.getByTestId('dry-run-mock-row');
+		await expect.element(rows.nth(1)).toBeVisible();
+		expect(rows.elements()).toHaveLength(2);
+		const firstRow = rows.nth(0).element().textContent?.replace(/\s+/g, ' ') ?? '';
+		expect(firstRow).toContain('fetch-order');
+		expect(firstRow).toContain('http request · http');
+
+		// Edit the first answer, leave the second step to "Unmocked effects".
+		await rows.nth(0).getByTestId('dry-run-mock-answer').fill('{"status": 404}');
+		await rows.nth(1).getByTestId('dry-run-mock-use').click();
+		await screen.getByTestId('dry-run-submit-btn').click();
+		await expect.poll(() => drySpy.mock.calls.length).toBe(1);
+		expect(drySpy.mock.calls[0][0].mocks).toEqual({ 'fetch-order': { status: 404 } });
+		await screen.unmount();
+	});
+
+	it('DryRunDialog names the step whose answer is not valid JSON', async () => {
+		vi.spyOn(core, 'dryRunPrepare').mockResolvedValue({
+			effects: [{ key: 'fetch-order', kind: 'agent', capability: 'http/http-request' }],
+			mocks: { 'fetch-order': {} }
+		});
+		const drySpy = vi.spyOn(core, 'dryRunWorkflow');
+		const screen = await render(DryRunDialog, { open: true, source: '(defworkflow w [] :ok)' });
+		await screen.getByTestId('dry-run-prepare-btn').click();
+		await screen.getByTestId('dry-run-mock-answer').fill('{oops');
+		await screen.getByTestId('dry-run-submit-btn').click();
+		await expect
+			.element(screen.getByTestId('dry-run-error'))
+			.toHaveTextContent('The answer for fetch-order must be valid JSON.');
+		expect(drySpy).not.toHaveBeenCalled();
+		await screen.unmount();
+	});
+
 	it('DecisionForm renders BlobUploadField for schema fields of type file', async () => {
 		const schema: Record<string, SchemaField> = {
 			signedDoc: { type: 'file', label: 'Signed contract', required: true }

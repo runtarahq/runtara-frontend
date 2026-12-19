@@ -196,6 +196,11 @@
 	font-size: var(--monogram-font);
 }
 
+/* A data-flow label stepped down clear of a branch pill it would cover (SYN-975). */
+@utility translate-dataflow-nudge {
+	translate: 0 var(--dataflow-nudge, 0px);
+}
+
 @utility grid-cols-kv-sm {
 	grid-template-columns: 120px minmax(0, 1fr);
 }

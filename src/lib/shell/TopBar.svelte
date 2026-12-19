@@ -1,5 +1,6 @@
 <script lang="ts">
 	import LayoutGrid from '@lucide/svelte/icons/layout-grid';
+	import Inbox from '@lucide/svelte/icons/inbox';
 	import Search from '@lucide/svelte/icons/search';
 	import X from '@lucide/svelte/icons/x';
 	import RuntaraLogo from '#lib/ui/RuntaraLogo.svelte';
@@ -206,7 +207,7 @@
 						<!-- On a phone the page you are on keeps its name; the one above it gives way. -->
 						<li
 							class="min-w-0 {phoneHidden(i)} {c.current
-								? 'max-sm:max-w-3/5 max-sm:shrink-0'
+								? 'max-sm:max-w-full max-sm:shrink-0'
 								: 'max-sm:max-w-24'}"
 						>
 							{#if c.current}
@@ -230,7 +231,12 @@
 				{#each shell.extra as c, i (i)}
 					{@const isLast = i === shell.extra.length - 1}
 					<li class="shrink-0 text-muted {sepHidden(crumbs.length + i)}" aria-hidden="true">›</li>
-					<li class="{c.mono ? 'shrink-0' : 'min-w-0'} {phoneHidden(crumbs.length + i)}">
+					<!-- On a phone the page you are on keeps its name; the crumbs above it give way (SYN-970). -->
+					<li
+						class="{c.mono ? 'shrink-0' : 'min-w-0'} {isLast && !c.mono
+							? 'max-sm:max-w-full max-sm:shrink-0'
+							: ''} {phoneHidden(crumbs.length + i)}"
+					>
 						{#if c.href}<a
 								class="inline-flex min-h-7 max-w-full items-center truncate text-secondary hover:text-ink {c.mono
 									? 'mono'
@@ -301,12 +307,18 @@
 			</a>
 		{:else if !app.noSpaces}
 			<!-- Nothing waits on you: the way to decisions (and your teams') stays, quietly. -->
+			<!-- On a phone it is an icon, so it still fits beside the menu (SYN-968). -->
 			<a
 				href="/waiting"
-				class="hidden h-7 items-center rounded-full px-2.5 text-support text-secondary hover:bg-tint hover:text-ink sm:inline-flex"
+				aria-label="Waiting"
+				class="inline-flex h-7 items-center rounded-full px-1.5 text-support text-secondary hover:bg-tint hover:text-ink sm:px-2.5"
 				data-testid="waiting-link"
 			>
-				Waiting
+				<Inbox class="size-4 sm:hidden" strokeWidth={1.6} aria-hidden="true" /><span
+					class="hidden sm:inline"
+				>
+					Waiting
+				</span>
 			</a>
 		{/if}
 		{#if liveState.connection === 'reconnecting'}

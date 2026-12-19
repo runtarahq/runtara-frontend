@@ -39,10 +39,52 @@ export function sentenceCase(raw: string): string {
 		.split(/\s+/)
 		.filter(Boolean);
 	if (words.length === 0) return '';
-	const lower = words.map((w) => (/^[A-Z0-9]{2,}$/.test(w) ? w : w.toLowerCase()));
+	const lower = words.map((w) =>
+		/^[A-Z0-9]{2,}$/.test(w) ? w : (KNOWN_WORDS[w.toLowerCase()] ?? w.toLowerCase())
+	);
 	lower[0] = lower[0].charAt(0).toUpperCase() + lower[0].slice(1);
 	return lower.join(' ');
 }
+
+/**
+ * Words that keep their own spelling inside a sentence (SYN-975): "openai_api_key" reads
+ * "OpenAI API key", not "Openai api key".
+ */
+const KNOWN_WORDS: Record<string, string> = {
+	ai: 'AI',
+	api: 'API',
+	aws: 'AWS',
+	csv: 'CSV',
+	ftp: 'FTP',
+	gcp: 'GCP',
+	http: 'HTTP',
+	https: 'HTTPS',
+	id: 'ID',
+	json: 'JSON',
+	jwt: 'JWT',
+	llm: 'LLM',
+	mcp: 'MCP',
+	oauth: 'OAuth',
+	oauth2: 'OAuth2',
+	openai: 'OpenAI',
+	pdf: 'PDF',
+	s3: 'S3',
+	sftp: 'SFTP',
+	sms: 'SMS',
+	smtp: 'SMTP',
+	sql: 'SQL',
+	ssh: 'SSH',
+	url: 'URL',
+	xai: 'xAI',
+	xml: 'XML'
+};
+
+/**
+ * A binding name a step got only because the code needed one (`res`, `sig`, `delay-1`): not a
+ * name the author chose, so the card says what the step does instead (SYN-975).
+ */
+export const THROWAWAY_BINDING =
+	/^(?:[a-z]{1,2}|res|resp|response|result|ret|out|output|val|value|tmp|temp|sig|signal|data|delay|wait|sleep|log|step|call|reply|answer|decision)(?:[-_]?\d+)?$/i;
 
 /**
  * A step's name: what the author wrote (its label) when it is not just the id, else the id

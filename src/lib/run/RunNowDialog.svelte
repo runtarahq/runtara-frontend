@@ -125,7 +125,7 @@
 					: err instanceof ApiRequestError &&
 						  (err.status === 400 || err.status === 422) &&
 						  isUnbuiltWorkflowError(err.message, err.code)
-						? `${workflowName} hasn't been built yet. Open it in the editor and save a version first.`
+						? `${workflowName} did not build. Open it in the editor and fix its problems first.`
 						: err instanceof ApiRequestError && err.status === 400
 							? `${workflowName} did not accept these inputs. ${serverWords(err.message)}`.trim()
 							: 'The run could not be started right now. Try again in a moment.';

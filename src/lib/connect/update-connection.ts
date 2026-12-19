@@ -125,6 +125,50 @@ function typedOf(f: EditField, draft: string | boolean | undefined): unknown {
 }
 
 /** Which fields show now, given what has been typed. */
+/** One line of a connection's settings as its page shows them: never a secret's value. */
+export interface SettingLine {
+	name: string;
+	label: string;
+	value: string;
+	secret: boolean;
+}
+
+/**
+ * What a connection is set to, for its page (SYN-981): the visible fields that are not secrets,
+ * with their values (an option's label, Yes/No for a switch), then each secret as only whether
+ * it is set. Empty values are left out.
+ */
+export function settingsOf(
+	fields: EditField[],
+	projection: ConnectionEditProjection
+): SettingLine[] {
+	const values = initialValues(fields, projection);
+	const out: SettingLine[] = [];
+	for (const f of visibleFields(fields, values)) {
+		const label = f.field.label?.trim() || f.name;
+		if (f.kind === 'secret') {
+			const set = projection.secretState?.[f.name]?.configured === true;
+			out.push({ name: f.name, label, value: set ? 'Set' : 'Not set', secret: true });
+			continue;
+		}
+		const v = values[f.name];
+		if (f.control === 'checkbox') {
+			out.push({ name: f.name, label, value: v === true ? 'Yes' : 'No', secret: false });
+			continue;
+		}
+		const text = typeof v === 'string' ? v.trim() : '';
+		if (!text) continue;
+		const option = f.options.find((o) => o.value === text);
+		out.push({
+			name: f.name,
+			label,
+			value: option ? option.label : text.replace(/\n/g, ', '),
+			secret: false
+		});
+	}
+	return out;
+}
+
 export function visibleFields(
 	fields: EditField[],
 	values: Record<string, string | boolean>

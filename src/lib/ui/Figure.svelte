@@ -52,5 +52,9 @@
 		{@render body()}
 	</a>
 {:else}
-	<div class="min-w-23" title={hint} data-testid={testid}>{@render body()}</div>
+	<!-- A number that leads to no list says what it counts in words, not only on hover (SYN-970). -->
+	<div class="max-w-40 min-w-23" data-testid={testid}>
+		{@render body()}
+		{#if hint}<div class="mt-0.5 text-micro text-muted">{hint}</div>{/if}
+	</div>
 {/if}

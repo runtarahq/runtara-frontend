@@ -204,7 +204,7 @@
 				<Figure
 					label="Hand-offs"
 					value={r.handoffsToday}
-					hint="Times today one workflow passed work to another"
+					hint="One workflow passing work to another"
 					testid="n-handoffs"
 				/>
 				<Figure

@@ -23,6 +23,7 @@
 	import { changeCountWords } from './draft-diff';
 	import { diagnosticHeadline, quickFixFor } from './diagnostic-words';
 	import PublishDialog from './PublishDialog.svelte';
+	import DuplicateWorkflowDialog from '#lib/items/DuplicateWorkflowDialog.svelte';
 	import { createStudioStore, LispStudioState, type StudioViewMode } from './studio.svelte';
 	import StudioToolbar from './StudioToolbar.svelte';
 	import type { SchemaField } from '#lib/api/types.js';
@@ -178,6 +179,9 @@
 	} | null>(null);
 
 	let helpersOpen = $state(false);
+	// Duplicate… in ⋯ (SYN-980): only for a stored workflow, and only for someone who may create one.
+	let duplicateOpen = $state(false);
+	const canDuplicate = $derived(Boolean(activeStore.workflowId) && can('workflow:create'));
 	let stepPickerOpen = $state(false);
 	let stepPickerAnchor = $state<InsertAnchor | null>(null);
 	/** Viewport point of the clicked "+": the picker opens beside it. */
@@ -742,6 +746,7 @@
 		onFormat={() => void activeStore.format()}
 		onValidate={() => void handleValidate()}
 		onHelpers={() => (helpersOpen = !helpersOpen)}
+		onDuplicate={canDuplicate ? () => (duplicateOpen = true) : undefined}
 		{canRun}
 		runDisabled={activeStore.running ||
 			activeStore.saving ||
@@ -1208,6 +1213,15 @@
 		readonly={editLocked}
 		onApplyEdit={(edit: UiEdit) => activeStore.applyEdit(edit)}
 	/>
+
+	{#if duplicateOpen && activeStore.workflowId}
+		<DuplicateWorkflowDialog
+			workflowId={activeStore.workflowId}
+			name={activeStore.workflowName || 'Workflow'}
+			spaceId={activeStore.spaceId}
+			onclose={() => (duplicateOpen = false)}
+		/>
+	{/if}
 
 	<NodeContextMenu
 		bind:open={contextMenuOpen}

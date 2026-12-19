@@ -168,7 +168,7 @@ describe('StepPickerDialog', () => {
 
 		const labels = optionLabels();
 		expect(labels).toContain('S Send a message Slack');
-		expect(labels).toContain('H Http request Http');
+		expect(labels).toContain('H HTTP request HTTP');
 		for (const words of [
 			'Yes / no',
 			'Route by value',
@@ -231,7 +231,7 @@ describe('StepPickerDialog', () => {
 		// Wrapped around to the last result: an app's action.
 		expect(active()?.textContent).toContain('Send a message');
 		await userEvent.keyboard('{ArrowUp}');
-		expect(active()?.textContent).toContain('Http request');
+		expect(active()?.textContent).toContain('HTTP request');
 
 		await userEvent.type(search, 'remembered');
 		expect(active()?.textContent).toContain('Read remembered values');
@@ -397,7 +397,7 @@ describe('StepPickerDialog', () => {
 		await expect.poll(() => search.mock.calls.at(-1)?.[0]?.q).toBe('request');
 		// One search for what was typed, not one per key.
 		expect(search).toHaveBeenCalledTimes(2);
-		await expect.poll(optionLabels).toEqual(['H Http request Http']);
+		await expect.poll(optionLabels).toEqual(['H HTTP request HTTP']);
 	});
 
 	it('groups actions by app, a few each, and lists more of one app on "More from"', async () => {

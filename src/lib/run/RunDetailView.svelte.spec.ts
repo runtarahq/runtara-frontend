@@ -146,6 +146,41 @@ describe('RunDetailView (M2)', () => {
 		liveClient.stop();
 	});
 
+	it('shows a just-started run whose steps are not listed yet, then its steps, never "does not exist" (SYN-978)', async () => {
+		vi.spyOn(core, 'run').mockResolvedValue({ data: makeRun(), cursor: '1' });
+		// With a separate executor the steps endpoint answers 404 until the run is registered there.
+		const steps = vi
+			.spyOn(core, 'steps')
+			.mockRejectedValueOnce(
+				new ApiRequestError(404, 'not_found', "Instance 'run_1' not found for workflow 'wf_1'")
+			)
+			.mockRejectedValueOnce(
+				new ApiRequestError(404, 'not_found', "Instance 'run_1' not found for workflow 'wf_1'")
+			)
+			.mockResolvedValue({
+				data: {
+					count: STEPS.length,
+					instanceId: 'run_1',
+					workflowId: 'wf_1',
+					limit: 50,
+					offset: 0,
+					totalCount: STEPS.length,
+					steps: STEPS
+				},
+				cursor: '1'
+			});
+
+		const screen = await render(RunDetailView, { runId: 'run_1' });
+		await expect.element(screen.getByTestId('pause')).toBeVisible();
+		expect(screen.container.textContent).not.toMatch(/does not exist/i);
+		await expect.poll(() => steps.mock.calls.length, { timeout: 4000 }).toBeGreaterThanOrEqual(3);
+		await expect
+			.poll(() => screen.container.textContent?.includes(STEPS[0].stepName), { timeout: 4000 })
+			.toBe(true);
+		expect(screen.container.textContent).not.toMatch(/does not exist/i);
+		await screen.unmount();
+	});
+
 	it('resets confirmation Dialog on Escape so it can reopen, shows mid-step pause notice while running (hidden when paused), and gives Copy feedback', async () => {
 		vi.spyOn(core, 'run').mockResolvedValue({ data: makeRun(), cursor: '1' });
 		vi.spyOn(core, 'steps').mockResolvedValue({

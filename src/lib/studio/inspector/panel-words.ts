@@ -250,6 +250,23 @@ export function dataTypeWords(type: string | undefined): string {
 }
 
 /**
+ * An action as the picker names it (SYN-975): its catalog display name, else its name or id in
+ * words, never `http_request` as it is spelled in code.
+ */
+export function actionWords(cap: {
+	id: string;
+	name?: string | null;
+	displayName?: string | null;
+}): string {
+	return cap.displayName?.trim() || sentenceCase(cap.name?.trim() || cap.id) || cap.id;
+}
+
+/** A field as the form labels it: its display name, else its name in words. */
+export function fieldWords(field: { name: string; displayName?: string | null }): string {
+	return field.displayName?.trim() || sentenceCase(field.name) || field.name;
+}
+
+/**
  * The kinds of connection an action takes, from its `connection:<integration>` tags (the AI
  * actions say so): "Takes a connection of type Anthropic api key or Mistral api key." Null when
  * it names none.
