@@ -306,7 +306,7 @@ describe('Item views (M2)', () => {
 		await screen.unmount();
 	});
 
-	it('ConnectionPage passes &space=c.spaceId on Connect CTA', async () => {
+	it('ConnectionPage confirms a sign-in waiting for a member (SYN-982)', async () => {
 		const overview: ConnectionOverview = {
 			connection: {
 				id: 'cn_1',
@@ -328,10 +328,21 @@ describe('Item views (M2)', () => {
 		};
 		vi.spyOn(core, 'connectionOverview').mockResolvedValue({ data: overview, cursor: '1' });
 
+		vi.spyOn(core, 'oauthPending').mockResolvedValue({
+			id: 'pend_1',
+			account: { display: 'ops@acme.example' },
+			startedBy: 'mcp:agent',
+			pendingUntil: '2026-12-19T15:30:00Z'
+		});
+		const decide = vi.spyOn(core, 'oauthDecide').mockResolvedValue(undefined);
+
 		const screen = await render(ConnectionPage, { id: 'cn_1' });
-		await expect
-			.element(screen.getByRole('link', { name: 'Connect' }))
-			.toHaveAttribute('href', '/connect?app=HubSpot&space=sp_mkt');
+		await expect.element(screen.getByTestId('oauth-confirm')).toBeVisible();
+		expect(
+			screen.getByTestId('oauth-pending').element().textContent?.replace(/\s+/g, ' ')
+		).toContain('Someone signed in to HubSpot as ops@acme.example.');
+		await screen.getByTestId('oauth-confirm').click();
+		expect(decide).toHaveBeenCalledWith('cn_1', 'pend_1', 'confirm');
 		await screen.unmount();
 	});
 

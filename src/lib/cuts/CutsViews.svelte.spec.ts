@@ -229,8 +229,8 @@ describe('GroupedView, GroupRowItem & CutView (M2)', () => {
 		await expect.element(screen.getByTestId('needs-attention')).toBeVisible();
 		await expect.element(screen.getByTestId('cut-connections')).toBeVisible();
 		await expect
-			.element(screen.getByRole('link', { name: 'Connect' }))
-			.toHaveAttribute('href', '/connect?app=Salesforce&space=sp_mkt');
+			.element(screen.getByRole('link', { name: 'Confirm…' }))
+			.toHaveAttribute('href', '/connections/cn_dach');
 		await screen.unmount();
 
 		vi.spyOn(core, 'overview').mockResolvedValue({

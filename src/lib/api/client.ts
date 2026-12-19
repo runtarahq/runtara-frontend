@@ -693,6 +693,49 @@ export const core = {
 		callGeneratedPlain<void>(runtimeApi.api.deleteConnectionHandler(enc(id))),
 	createConnection: (req: T.CreateConnectionRequest) =>
 		callGeneratedPlain<T.CreateConnectionResponse>(runtimeApi.api.createConnectionHandler(req)),
+	/**
+	 * Starts signing in to a connection's app: where to send the person. Sent with credentials:
+	 * the answer sets a cookie, for this flow alone, that binds it to this browser and must come
+	 * back with the app's redirect to the API's host, wherever the console is served from.
+	 */
+	oauthAuthorize: async (id: string) => {
+		const res = await dispatchFetch(
+			url(`${RT}/connections/${enc(id)}/oauth/authorize`),
+			async () => ({
+				method: 'GET',
+				credentials: 'include',
+				headers: await authHeaders()
+			})
+		);
+		if (!res.ok) {
+			const e = (await res.json().catch(() => null)) as RawErrorBody | null;
+			throw new ApiRequestError(
+				res.status,
+				e?.code ?? e?.error ?? 'unknown',
+				e?.message || e?.error || 'Signing in could not start.'
+			);
+		}
+		return (await res.json()) as T.OAuthAuthorizeResponse;
+	},
+	/** A sign-in that finished without the console and waits for a member to confirm it. */
+	oauthPending: (id: string) =>
+		plain<{ pending?: T.PendingConfirmation | null }>(
+			'GET',
+			`${RT}/connections/${enc(id)}/oauth/pending`
+		).then((r) => r.pending ?? null),
+	/** Confirms (the connection becomes usable) or rejects the pending sign-in `pendingId`. */
+	oauthDecide: (id: string, pendingId: string, decision: 'confirm' | 'reject') =>
+		plain<void>('POST', `${RT}/connections/${enc(id)}/oauth/${decision}`, { pendingId }),
+	/** Tests a saved connection with one cheap request; its status follows the answer. */
+	testConnection: (id: string) =>
+		plain<{ data: T.ConnectionTestResult }>('POST', `${RT}/connections/${enc(id)}/test`).then(
+			(r) => r.data
+		),
+	/** Tests a connection before it is saved: the request `createConnection` would send. */
+	testUnsavedConnection: (req: T.CreateConnectionRequest) =>
+		plain<{ data: T.ConnectionTestResult }>('POST', `${RT}/connections/test`, req).then(
+			(r) => r.data
+		),
 	/** One connection with its edit projection: values, which secrets are set, and its version. */
 	connection: (id: string) =>
 		callGeneratedPlain<T.ConnectionDetailResponse>(runtimeApi.api.getConnectionHandler(enc(id))),

@@ -544,7 +544,7 @@ describe('ConnectView (M2)', () => {
 		await screen.unmount();
 	});
 
-	it('filters catalog by category pills and badges OAuth apps before clicking (SYN-982)', async () => {
+	it('filters catalog by category pills, and offers sign-in apps with a badge (SYN-982)', async () => {
 		mockPageUrl.current = new URL('http://localhost/connect');
 		const oauthApp: ConnectionType = {
 			integrationId: 'google_drive',
@@ -581,7 +581,7 @@ describe('ConnectView (M2)', () => {
 		await expect.element(screen.getByTestId('app-categories')).toBeVisible();
 		await expect
 			.element(screen.getByTestId('app-oauth-badge'))
-			.toHaveTextContent('Sign-in · coming soon');
+			.toHaveTextContent('Sign in to connect');
 
 		await screen.getByRole('button', { name: 'Storage' }).click();
 		expect(screen.container.querySelectorAll('[data-testid="app"]')).toHaveLength(1);
@@ -590,17 +590,163 @@ describe('ConnectView (M2)', () => {
 		await screen.getByRole('button', { name: 'All' }).click();
 		expect(screen.container.querySelectorAll('[data-testid="app"]')).toHaveLength(2);
 
-		// A sign-in app is shown but cannot be picked: no dead end after the click.
+		// A sign-in app is offered like any other.
 		const cards = [...screen.container.querySelectorAll<HTMLButtonElement>('[data-testid="app"]')];
-		const drive = cards.find((c) => c.textContent?.includes('Google Drive'));
-		const stripe = cards.find((c) => !c.textContent?.includes('Google Drive'));
-		expect(drive?.disabled).toBe(true);
-		expect(stripe?.disabled).toBe(false);
+		expect(cards.every((c) => !c.disabled)).toBe(true);
 
 		// Cancel leads back to the workspace's connections.
 		await expect
 			.element(screen.getByTestId('connect-cancel'))
 			.toHaveAttribute('href', '/library/connections');
+		await screen.unmount();
+	});
+
+	it('saves a sign-in app, then signs in to it in a popup and opens the connection (SYN-982)', async () => {
+		mockPageUrl.current = new URL('http://localhost/connect?app=acme_oauth');
+		const acme: ConnectionType = {
+			integrationId: 'acme_oauth',
+			displayName: 'Acme',
+			summary: 'Read and write your Acme records.',
+			description: 'Acme REST API with OAuth2 authorization code grant',
+			formDefinition: {
+				fields: {
+					client_id: {
+						type: 'string',
+						label: 'Client ID',
+						required: true,
+						summary: 'From the app you registered with Acme.'
+					}
+				}
+			},
+			oauthConfig: { authUrl: 'https://acme.example/authorize' }
+		};
+		vi.spyOn(core, 'connectionTypes').mockResolvedValue({
+			connectionTypes: [acme],
+			count: 1,
+			success: true
+		});
+		vi.spyOn(core, 'connections').mockResolvedValue({
+			data: {
+				content: [],
+				number: 0,
+				size: 200,
+				totalElements: 0,
+				totalPages: 0,
+				first: true,
+				last: true,
+				numberOfElements: 0
+			},
+			cursor: '1'
+		});
+		const create = vi.spyOn(core, 'createConnection').mockResolvedValue({
+			success: true,
+			connectionId: 'cn_acme'
+		} as Awaited<ReturnType<typeof core.createConnection>>);
+		vi.spyOn(core, 'oauthAuthorize').mockResolvedValue({
+			authorizationUrl: 'https://acme.example/authorize?state=s1',
+			redirectUri: 'https://api.example/api/oauth/t1/callback'
+		});
+		// The popup: opened empty at the click, then sent to the app.
+		const popup = { closed: false, close: vi.fn(), location: { href: 'about:blank' } };
+		const open = vi.spyOn(window, 'open').mockReturnValue(popup as unknown as Window);
+
+		const screen = await render(ConnectView);
+		await expect.element(screen.getByText('From the app you registered with Acme.')).toBeVisible();
+		await screen.getByTestId('field-client_id').fill('acme-client');
+		const save = screen.getByTestId('save-connection');
+		await expect.element(save).toHaveTextContent('Sign in to Acme');
+		await save.click();
+
+		await expect.poll(() => popup.location.href).toBe('https://acme.example/authorize?state=s1');
+		expect(open).toHaveBeenCalledTimes(1);
+		expect(create).toHaveBeenCalledWith(
+			expect.objectContaining({
+				integrationId: 'acme_oauth',
+				connectionParameters: { client_id: 'acme-client' }
+			})
+		);
+		await expect.element(screen.getByTestId('sign-in-waiting')).toBeVisible();
+
+		// The landing page reports the sign-in done.
+		const channel = new BroadcastChannel('runtara-oauth');
+		channel.postMessage({
+			type: 'oauth-complete',
+			flow: sessionStorage.getItem('runtara-oauth-flow'),
+			success: true,
+			pending: false,
+			connectionId: 'cn_acme',
+			error: ''
+		});
+		channel.close();
+		await expect.poll(() => mockGoto.mock.calls.at(-1)?.[0]).toBe('/connections/cn_acme');
+		await screen.unmount();
+	});
+
+	it('says what to fix when the app refuses the sign-in, and signs in again without saving twice (SYN-982)', async () => {
+		mockPageUrl.current = new URL('http://localhost/connect?app=acme_oauth');
+		vi.spyOn(core, 'connectionTypes').mockResolvedValue({
+			connectionTypes: [
+				{
+					integrationId: 'acme_oauth',
+					displayName: 'Acme',
+					formDefinition: { fields: {} },
+					oauthConfig: {}
+				}
+			],
+			count: 1,
+			success: true
+		});
+		vi.spyOn(core, 'connections').mockResolvedValue({
+			data: {
+				content: [],
+				number: 0,
+				size: 200,
+				totalElements: 0,
+				totalPages: 0,
+				first: true,
+				last: true,
+				numberOfElements: 0
+			},
+			cursor: '1'
+		});
+		const create = vi.spyOn(core, 'createConnection').mockResolvedValue({
+			success: true,
+			connectionId: 'cn_acme'
+		} as Awaited<ReturnType<typeof core.createConnection>>);
+		vi.spyOn(core, 'oauthAuthorize').mockResolvedValue({
+			authorizationUrl: 'https://acme.example/authorize?state=s1',
+			redirectUri: 'https://api.example/api/oauth/t1/callback'
+		});
+		const popup = { closed: false, close: vi.fn(), location: { href: 'about:blank' } };
+		vi.spyOn(window, 'open').mockReturnValue(popup as unknown as Window);
+
+		const screen = await render(ConnectView);
+		await screen.getByTestId('save-connection').click();
+		await expect.poll(() => popup.location.href).toContain('acme.example');
+		const channel = new BroadcastChannel('runtara-oauth');
+		channel.postMessage({
+			type: 'oauth-complete',
+			flow: sessionStorage.getItem('runtara-oauth-flow'),
+			success: false,
+			connectionId: '',
+			error: 'access_denied'
+		});
+		channel.close();
+		await expect
+			.element(screen.getByTestId('sign-in-error'))
+			.toHaveTextContent('Access was not given.');
+		await expect
+			.element(screen.getByText('https://api.example/api/oauth/t1/callback'))
+			.toBeVisible();
+		await expect.element(screen.getByTestId('sign-in-saved')).toBeVisible();
+		await expect
+			.element(screen.getByTestId('save-connection'))
+			.toHaveTextContent('Sign in to Acme again');
+		await screen.getByTestId('save-connection').click();
+		await expect
+			.poll(() => (core.oauthAuthorize as ReturnType<typeof vi.fn>).mock.calls.length)
+			.toBe(2);
+		expect(create).toHaveBeenCalledTimes(1);
 		await screen.unmount();
 	});
 

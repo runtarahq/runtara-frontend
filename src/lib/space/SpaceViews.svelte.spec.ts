@@ -252,8 +252,8 @@ describe('Space views (M2)', () => {
 			.element(mktScreen.getByRole('link', { name: 'HubSpot' }))
 			.toHaveAttribute('href', '/connections/cn_1');
 		await expect
-			.element(mktScreen.getByRole('link', { name: 'Connect' }))
-			.toHaveAttribute('href', '/connect?app=HubSpot&space=sp_mkt');
+			.element(mktScreen.getByRole('link', { name: 'Confirm…' }))
+			.toHaveAttribute('href', '/connections/cn_1');
 		await mktScreen.unmount();
 	});
 

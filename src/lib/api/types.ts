@@ -150,7 +150,10 @@ export interface FormConditionExpr {
 export interface ConnectionFormField {
 	type?: string;
 	label?: string | null;
+	/** For AI agents and tools; people read `summary`. */
 	description?: string | null;
+	/** One plain sentence for a person filling it in; show `description` where it is absent. */
+	summary?: string | null;
 	placeholder?: string | null;
 	default?: unknown;
 	order?: number | null;
@@ -193,14 +196,59 @@ export interface ConnectionType {
 	integrationId: string;
 	displayName: string;
 	category?: string | null;
+	/** For AI agents and tools (MCP); people read `summary`. */
 	description?: string | null;
+	/** One plain sentence for a person choosing the app; show `description` where it is absent. */
+	summary?: string | null;
+	/** Whether a connection of the type can be tested (`POST /connections/{id}/test`). */
+	testable?: boolean;
+	/** OAuth apps the platform registered for this type, to connect with instead of one's own. */
+	managedApps?: OAuthAppSummary[];
 	formDefinition: { fields?: Record<string, ConnectionFormField> };
 	/** Fields that must be sent sealed (distinguished from merely masked fields). */
 	sealedFields?: string[];
 	/** Sealed fields whose values should be trimmed before sealing. */
 	trimmedFields?: string[];
-	/** Present for types connected by signing in; not designed yet (12). */
+	/** Present for types connected by signing in to the app (OAuth). */
 	oauthConfig?: unknown;
+}
+
+/** An OAuth app the platform registered with a provider. */
+export interface OAuthAppSummary {
+	id: string;
+	displayName: string;
+	integrationId: string;
+	scopes: string;
+	requiredScopes: string;
+}
+
+/** `GET /connections/{id}/oauth/authorize`: where to send the person to sign in. */
+export interface OAuthAuthorizeResponse {
+	authorizationUrl: string;
+	/** The address the app must have registered to send them back to. */
+	redirectUri: string;
+}
+
+/** A sign-in that finished without the console, waiting for a member to confirm it. */
+export interface PendingConfirmation {
+	id: string;
+	/** The account signed in to, when the app says which. */
+	account?: { id?: string; display?: string } | null;
+	startedBy: string;
+	authorizedAt?: string | null;
+	pendingUntil: string;
+}
+
+/** What `POST /connections/{id}/test` and `POST /connections/test` found. */
+export interface ConnectionTestResult {
+	result: 'ok' | 'refused' | 'unreachable' | 'failed';
+	/** The connection's status after the test; absent for one not saved yet. */
+	status?: ConnectionStatus | null;
+	/** One plain sentence to show. */
+	message: string;
+	providerStatus?: number | null;
+	checkedAt: string;
+	durationMs: number;
 }
 
 export interface ConnectionTypesResponse {
