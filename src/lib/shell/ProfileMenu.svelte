@@ -1,4 +1,6 @@
 <script lang="ts">
+	// Help & docs (SYN-970): the product's documentation, in a new tab.
+	const DOCS_URL = 'https://runtara.com/docs/runtara-platform';
 	import { untrack } from 'svelte';
 	import { page } from '$app/state';
 	import { app } from '#lib/app/app.svelte.js';
@@ -133,6 +135,17 @@
 				data-testid="settings-link"
 			>
 				Settings
+			</a>
+			<a
+				role="menuitem"
+				class="flex min-h-8 items-center rounded-control px-2.5 py-1.5 hover:bg-tint"
+				href={DOCS_URL}
+				target="_blank"
+				rel="noopener noreferrer"
+				onclick={() => (open = false)}
+				data-testid="help-link"
+			>
+				Help &amp; docs
 			</a>
 			{#if canSwitch}
 				<button

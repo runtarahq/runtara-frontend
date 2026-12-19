@@ -158,6 +158,11 @@ describe('Shell components (M2)', () => {
 		await expect.element(settingsLink).toHaveAttribute('role', 'menuitem');
 		await expect.element(settingsLink).toHaveAttribute('href', '/settings');
 		await expect.poll(() => document.activeElement === settingsLink.element()).toBe(true);
+		// Help & docs (SYN-970): the documentation, in a new tab.
+		const help = screen.getByTestId('help-link');
+		await expect.element(help).toHaveAttribute('role', 'menuitem');
+		await expect.element(help).toHaveAttribute('target', '_blank');
+		await expect.element(help).toHaveTextContent('Help & docs');
 
 		const backdrop = screen.getByRole('button', { name: 'Close the menu' });
 		await expect.element(backdrop).toHaveAttribute('tabindex', '-1');

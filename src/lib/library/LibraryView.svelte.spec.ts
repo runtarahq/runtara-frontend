@@ -227,7 +227,7 @@ describe('LibraryView (M2)', () => {
 			.toHaveAttribute('aria-selected', 'false');
 		await expect
 			.poll(() => screen.getByTestId('library-empty').element().textContent)
-			.toMatch(/^No records here yet\. A workflow keeps one record per label/);
+			.toMatch(/^No records here yet\. A record is what a workflow remembers about one thing/);
 		await expect
 			.element(screen.getByTestId('library-search'))
 			.toHaveAttribute('placeholder', 'Search records');
@@ -391,7 +391,7 @@ describe('LibraryView (M2)', () => {
 		await screen.rerender({ scope: { spaceId: 'sp_mkt' }, kind: 'records' });
 		await expect
 			.poll(() => screen.getByTestId('library-empty').element().textContent)
-			.toMatch(/^No records here yet\. A workflow keeps one record per label/);
+			.toMatch(/^No records here yet\. A record is what a workflow remembers about one thing/);
 		await expect
 			.element(screen.getByRole('radio', { name: 'Needs attention' }))
 			.not.toBeInTheDocument();

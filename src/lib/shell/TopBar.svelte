@@ -207,7 +207,7 @@
 						<!-- On a phone the page you are on keeps its name; the one above it gives way. -->
 						<li
 							class="min-w-0 {phoneHidden(i)} {c.current
-								? 'max-sm:max-w-3/5 max-sm:shrink-0'
+								? 'max-sm:max-w-full max-sm:shrink-0'
 								: 'max-sm:max-w-24'}"
 						>
 							{#if c.current}
@@ -231,7 +231,12 @@
 				{#each shell.extra as c, i (i)}
 					{@const isLast = i === shell.extra.length - 1}
 					<li class="shrink-0 text-muted {sepHidden(crumbs.length + i)}" aria-hidden="true">›</li>
-					<li class="{c.mono ? 'shrink-0' : 'min-w-0'} {phoneHidden(crumbs.length + i)}">
+					<!-- On a phone the page you are on keeps its name; the crumbs above it give way (SYN-970). -->
+					<li
+						class="{c.mono ? 'shrink-0' : 'min-w-0'} {isLast && !c.mono
+							? 'max-sm:max-w-full max-sm:shrink-0'
+							: ''} {phoneHidden(crumbs.length + i)}"
+					>
 						{#if c.href}<a
 								class="inline-flex min-h-7 max-w-full items-center truncate text-secondary hover:text-ink {c.mono
 									? 'mono'
