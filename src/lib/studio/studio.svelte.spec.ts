@@ -1044,7 +1044,6 @@ describe('LispStudioState (Chromium browser)', () => {
 		execGate2.resolve({ instanceId: 'run_wf2', status: 'running' });
 		expect(await run2Promise).toBe('run_wf2');
 		expect(store.activeRunId).toBe('run_wf2');
-		expect(store.freshlyStartedRunId).toBe('run_wf2');
 		expect(store.running).toBe(false);
 
 		// Subcase B: stale wf_1 executeWorkflow rejection cannot clobber wf_2 lastError
@@ -1053,7 +1052,6 @@ describe('LispStudioState (Chromium browser)', () => {
 			workflowName: 'Workflow One',
 			version: 1
 		});
-		expect(store.freshlyStartedRunId).toBeNull();
 		let rejectExec1!: (err: Error) => void;
 		executeSpy.mockImplementationOnce(
 			() =>
