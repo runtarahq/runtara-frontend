@@ -6,7 +6,9 @@
 	import type {
 		ConnectionFormField,
 		ConnectionSummary,
+		ConnectionTestResult,
 		ConnectionType,
+		CreateConnectionRequest,
 		SshKeyscanKey
 	} from '#lib/api/types.js';
 	import { safePath } from '#lib/app/access.js';
@@ -21,6 +23,7 @@
 	import { evalCondition, primitiveStr, strVal } from './form-conditions';
 	import { sealSecrets } from './seal';
 	import SignInNotes from './SignInNotes.svelte';
+	import TestResultNote from './TestResultNote.svelte';
 	import { openSignInWindow, SignInFlow } from './sign-in.svelte';
 
 	// Connecting an app (08, "Connect an app"): pick the app, use a connection the workspace
@@ -173,6 +176,8 @@
 			}
 			values = defaults;
 			managedApp = currentType.managedApps?.[0]?.id ?? null;
+			tested = null;
+			testError = null;
 			created = null;
 			signIn.error = null;
 			signIn.stopped = false;
@@ -261,17 +266,11 @@
 		await goto(returnTo ?? `/connections/${c.id}`);
 	}
 
-	async function connect(e: SubmitEvent) {
-		e.preventDefault();
-		if (!type || missing || saving || signIn.busy) return;
-		if (created) {
-			void finishSignIn(created, openSignInWindow());
-			return;
-		}
-		// Opened now, while the click still counts: the requests below come first.
-		const win = signsIn ? openSignInWindow() : null;
-		saving = true;
-		error = null;
+	/** The request the form would save, and the fields whose values are to be sealed. */
+	function formRequest(t: ConnectionType): {
+		req: CreateConnectionRequest;
+		secretsToSeal: string[];
+	} {
 		const connectionParameters: Record<string, unknown> = {};
 		if (signsIn && managedApp) connectionParameters.oauth_app = managedApp;
 		const secretsToSeal: string[] = [];
@@ -303,28 +302,71 @@
 				}
 			}
 		}
-		const req = {
-			title: title.trim(),
-			integrationId: type.integrationId,
-			connectionParameters,
-			spaceId
+		return {
+			req: { title: title.trim(), integrationId: t.integrationId, connectionParameters, spaceId },
+			secretsToSeal
 		};
+	}
+
+	/** `req` with the secrets entered for it sealed in this browser, under a fresh offer. */
+	async function sealedRequest(
+		req: CreateConnectionRequest,
+		secretsToSeal: string[]
+	): Promise<CreateConnectionRequest> {
+		if (!secretsToSeal.length) return req;
+		const offer = await core.connectionOffer(req);
+		const plain = Object.fromEntries(
+			secretsToSeal.map((n) => {
+				const raw = strVal(values[n]);
+				return [offer.fields?.[n] ?? n, trimmedSet.has(n) ? raw.trim() : raw];
+			})
+		);
+		return {
+			...req,
+			connectionId: offer.connectionId,
+			sealedSecrets: await sealSecrets(offer.offer, plain)
+		};
+	}
+
+	// Testing before saving (SYN-981): the request Save would send, sealed the same way; nothing
+	// is stored.
+	let testing = $state(false);
+	let tested = $state<ConnectionTestResult | null>(null);
+	let testError = $state<string | null>(null);
+	async function test() {
+		if (!type || missing || testing || saving) return;
+		testing = true;
+		tested = null;
+		testError = null;
 		try {
-			let sealed: { connectionId?: string; sealedSecrets?: Record<string, unknown> } = {};
-			if (secretsToSeal.length) {
-				const offer = await core.connectionOffer(req);
-				const plain = Object.fromEntries(
-					secretsToSeal.map((n) => {
-						const raw = strVal(values[n]);
-						return [offer.fields?.[n] ?? n, trimmedSet.has(n) ? raw.trim() : raw];
-					})
-				);
-				sealed = {
-					connectionId: offer.connectionId,
-					sealedSecrets: await sealSecrets(offer.offer, plain)
-				};
-			}
-			const { connectionId } = await core.createConnection({ ...req, ...sealed });
+			const { req, secretsToSeal } = formRequest(type);
+			tested = await core.testUnsavedConnection(await sealedRequest(req, secretsToSeal));
+		} catch (err) {
+			testError =
+				err instanceof ApiRequestError && err.code === 'not_testable'
+					? `${type.displayName} is tested once it is saved: save it, then test it on its page.`
+					: err instanceof ApiRequestError
+						? err.message
+						: 'The test could not run.';
+		} finally {
+			testing = false;
+		}
+	}
+
+	async function connect(e: SubmitEvent) {
+		e.preventDefault();
+		if (!type || missing || saving || signIn.busy) return;
+		if (created) {
+			void finishSignIn(created, openSignInWindow());
+			return;
+		}
+		// Opened now, while the click still counts: the requests below come first.
+		const win = signsIn ? openSignInWindow() : null;
+		saving = true;
+		error = null;
+		const { req, secretsToSeal } = formRequest(type);
+		try {
+			const { connectionId } = await core.createConnection(await sealedRequest(req, secretsToSeal));
 			if (signsIn) {
 				created = { id: connectionId, title: req.title };
 				saving = false;
@@ -701,7 +743,21 @@
 					{#if signsIn}
 						<SignInNotes flow={signIn} saved={created} app={type.displayName} />
 					{/if}
+					{#if tested || testError}
+						<TestResultNote result={tested} error={testError} />
+					{/if}
 					<div class="flex justify-end gap-2">
+						{#if type.testableBeforeSave && !signsIn}
+							<Button
+								variant="secondary"
+								type="button"
+								disabled={missing || testing || saving}
+								onclick={() => void test()}
+								testid="test-unsaved-connection"
+							>
+								{testing ? 'Testing…' : 'Test'}
+							</Button>
+						{/if}
 						{#if signIn.busy}
 							<Button variant="text" type="button" onclick={() => signIn.cancel()}>
 								Stop waiting

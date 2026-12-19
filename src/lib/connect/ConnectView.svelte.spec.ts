@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
-import { core, live as liveApi } from '#lib/api/client.js';
+import { ApiRequestError, core, live as liveApi } from '#lib/api/client.js';
 import type { ConnectionType, Dimension, Space } from '#lib/api/types.js';
 import { reloadSpaces } from '#lib/app/app.svelte.js';
 import { session } from '#lib/app/session.svelte.js';
@@ -747,6 +747,106 @@ describe('ConnectView (M2)', () => {
 			.poll(() => (core.oauthAuthorize as ReturnType<typeof vi.fn>).mock.calls.length)
 			.toBe(2);
 		expect(create).toHaveBeenCalledTimes(1);
+		await screen.unmount();
+	});
+
+	it('tests a connection before it is saved, sending what Save would, and says when it must be saved first (SYN-981)', async () => {
+		mockPageUrl.current = new URL('http://localhost/connect?app=acme_key');
+		vi.spyOn(core, 'connectionTypes').mockResolvedValue({
+			connectionTypes: [
+				{
+					integrationId: 'acme_key',
+					displayName: 'Acme',
+					testable: true,
+					testableBeforeSave: true,
+					formDefinition: {
+						fields: { base_url: { type: 'string', label: 'Base URL', required: true } }
+					}
+				}
+			],
+			count: 1,
+			success: true
+		});
+		vi.spyOn(core, 'connections').mockResolvedValue({
+			data: {
+				content: [],
+				number: 0,
+				size: 200,
+				totalElements: 0,
+				totalPages: 0,
+				first: true,
+				last: true,
+				numberOfElements: 0
+			},
+			cursor: '1'
+		});
+		const test = vi
+			.spyOn(core, 'testUnsavedConnection')
+			.mockResolvedValueOnce({
+				result: 'ok',
+				message: 'Acme accepted the key.',
+				checkedAt: '2026-12-19T10:00:00Z',
+				durationMs: 90
+			})
+			.mockRejectedValueOnce(
+				new ApiRequestError(400, 'not_testable', 'This connection cannot be tested: no.')
+			);
+		const create = vi.spyOn(core, 'createConnection');
+
+		const screen = await render(ConnectView);
+		await screen.getByTestId('field-base_url').fill('https://api.acme.example');
+		await screen.getByTestId('test-unsaved-connection').click();
+		await expect
+			.element(screen.getByTestId('test-result-message'))
+			.toHaveTextContent('Acme accepted the key.');
+		expect(test).toHaveBeenCalledWith(
+			expect.objectContaining({
+				integrationId: 'acme_key',
+				connectionParameters: { base_url: 'https://api.acme.example' }
+			})
+		);
+		expect(create).not.toHaveBeenCalled();
+
+		await screen.getByTestId('test-unsaved-connection').click();
+		await expect
+			.element(screen.getByTestId('test-result-error'))
+			.toHaveTextContent('Acme is tested once it is saved: save it, then test it on its page.');
+		await screen.unmount();
+	});
+
+	it('offers no test before saving for a type runtara tests only once it is saved (SYN-981)', async () => {
+		mockPageUrl.current = new URL('http://localhost/connect?app=pg');
+		vi.spyOn(core, 'connectionTypes').mockResolvedValue({
+			connectionTypes: [
+				{
+					integrationId: 'pg',
+					displayName: 'PostgreSQL',
+					testable: true,
+					testableBeforeSave: false,
+					formDefinition: {
+						fields: { host: { type: 'string', label: 'Host', required: true } }
+					}
+				}
+			],
+			count: 1,
+			success: true
+		});
+		vi.spyOn(core, 'connections').mockResolvedValue({
+			data: {
+				content: [],
+				number: 0,
+				size: 200,
+				totalElements: 0,
+				totalPages: 0,
+				first: true,
+				last: true,
+				numberOfElements: 0
+			},
+			cursor: '1'
+		});
+		const screen = await render(ConnectView);
+		await expect.element(screen.getByTestId('field-host')).toBeVisible();
+		expect(screen.container.querySelector('[data-testid="test-unsaved-connection"]')).toBeNull();
 		await screen.unmount();
 	});
 

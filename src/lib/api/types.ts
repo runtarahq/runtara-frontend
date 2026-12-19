@@ -202,6 +202,8 @@ export interface ConnectionType {
 	summary?: string | null;
 	/** Whether a connection of the type can be tested (`POST /connections/{id}/test`). */
 	testable?: boolean;
+	/** Whether a connection of the type can be tested before it is saved (`POST /connections/test`). */
+	testableBeforeSave?: boolean;
 	/** OAuth apps the platform registered for this type, to connect with instead of one's own. */
 	managedApps?: OAuthAppSummary[];
 	formDefinition: { fields?: Record<string, ConnectionFormField> };

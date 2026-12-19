@@ -5,6 +5,7 @@
 		ConnectionDetail,
 		ConnectionOverview,
 		ConnectionStatus,
+		ConnectionTestResult,
 		ConnectionType,
 		PendingConfirmation
 	} from '#lib/api/types.js';
@@ -13,6 +14,7 @@
 	import { can } from '#lib/app/session.svelte.js';
 	import EditConnectionDialog from '#lib/connect/EditConnectionDialog.svelte';
 	import SignInNotes from '#lib/connect/SignInNotes.svelte';
+	import TestResultNote from '#lib/connect/TestResultNote.svelte';
 	import { SignInFlow } from '#lib/connect/sign-in.svelte.js';
 	import { editFields, settingsOf, type SettingLine } from '#lib/connect/update-connection.js';
 	import { topics } from '#lib/domain/topics.js';
@@ -137,6 +139,31 @@
 		void overview.refresh();
 	}
 
+	// Testing it (SYN-981): one cheap request through it, as a run makes one; its status follows.
+	const testable = $derived(!!connType?.testable);
+	let testing = $state(false);
+	let tested = $state<ConnectionTestResult | null>(null);
+	let testError = $state<string | null>(null);
+	$effect(() => {
+		void id;
+		tested = null;
+		testError = null;
+	});
+	async function test() {
+		if (!c || testing) return;
+		testing = true;
+		testError = null;
+		try {
+			tested = await core.testConnection(c.id);
+			void overview.refresh();
+		} catch (e) {
+			tested = null;
+			testError = e instanceof ApiRequestError ? e.message : 'The test could not run.';
+		} finally {
+			testing = false;
+		}
+	}
+
 	// A sign-in that finished without the console waits for a member to confirm it here.
 	let pending = $state<PendingConfirmation | null>(null);
 	let deciding = $state(false);
@@ -225,6 +252,11 @@
 							Reconnect
 						</Button>
 					{/if}
+					{#if testable && c.status !== 'PENDING_CONFIRMATION'}
+						<Button disabled={testing} onclick={() => void test()} testid="test-connection">
+							{testing ? 'Testing…' : 'Test'}
+						</Button>
+					{/if}
 					{#if can('connection:update')}
 						<Button onclick={() => edit(false)} testid="edit-connection">Edit…</Button>
 					{/if}
@@ -242,6 +274,12 @@
 					{/if}
 				{/snippet}
 			</ItemHeader>
+
+			{#if tested || testError}
+				<div class="mt-4">
+					<TestResultNote result={tested} error={testError} />
+				</div>
+			{/if}
 
 			{#if signsIn && (signIn.busy || signIn.error || signIn.stopped)}
 				<div class="mt-4 flex flex-wrap items-start gap-3">
