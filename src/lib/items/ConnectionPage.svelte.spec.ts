@@ -223,6 +223,49 @@ describe('ConnectionPage removal', () => {
 		await screen.unmount();
 	});
 
+	it('shows its base URL and other settings, and only whether its key is set (SYN-981)', async () => {
+		vi.spyOn(core, 'connectionOverview').mockResolvedValue({ data: overview([]), cursor: '1' });
+		vi.spyOn(core, 'connection').mockResolvedValue({
+			connection: {
+				id: 'cn_1',
+				title: 'Orders API Sandbox',
+				integrationId: 'http_bearer',
+				status: 'ACTIVE',
+				updatedAt: 'v1',
+				editProjection: {
+					values: { base_url: 'https://httpbin.org' },
+					secretState: { token: { configured: true, clearable: false } },
+					version: 'v1'
+				}
+			},
+			success: true
+		});
+		vi.spyOn(core, 'connectionTypes').mockResolvedValue({
+			connectionTypes: [
+				{
+					integrationId: 'http_bearer',
+					displayName: 'HTTP Bearer Token',
+					formDefinition: {
+						fields: {
+							base_url: { type: 'string', label: 'Base URL', order: 0, access: 'read_write' },
+							token: { type: 'string', label: 'Token', order: 1, secret: true, access: 'write' }
+						}
+					},
+					sealedFields: ['token']
+				}
+			],
+			count: 1,
+			success: true
+		});
+
+		const screen = await render(ConnectionPage, { id: 'cn_1' });
+		await expect
+			.element(screen.getByTestId('connection-setting-base_url'))
+			.toHaveTextContent('https://httpbin.org');
+		await expect.element(screen.getByTestId('connection-setting-token')).toHaveTextContent('Set');
+		await screen.unmount();
+	});
+
 	it('shows workspace name instead of em-dash in Used by for top-level workflows (SYN-984)', async () => {
 		const rootWorkflow = { ...workflow('wf_root', 'Root Sync'), spaceId: 'sp_top', spacePath: '' };
 		vi.spyOn(core, 'connectionOverview').mockResolvedValue({

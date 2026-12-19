@@ -14,6 +14,7 @@ import {
 	isConflict,
 	missingFields,
 	saveUpdate,
+	settingsOf,
 	type EditDraft
 } from './update-connection';
 
@@ -299,5 +300,35 @@ describe('fieldOfError', () => {
 		expect(fieldOfError('base_url must be https', fields)).toBe('base_url');
 		expect(fieldOfError('Base URL is not valid', fields)).toBe('base_url');
 		expect(fieldOfError('Something else went wrong', fields)).toBeNull();
+	});
+});
+
+describe('settingsOf (SYN-981)', () => {
+	it('lists the settings in order, secrets only as Set or Not set', () => {
+		const lines = settingsOf(editFields(BASIC), {
+			...PROJECTION,
+			secretState: { ...PROJECTION.secretState, token: { configured: false, clearable: true } }
+		});
+		expect(lines.map((l) => [l.label, l.value, l.secret])).toEqual([
+			['Username', 'runtara', false],
+			['Password', 'Set', true],
+			['Base URL', 'https://mail.example', false],
+			['Port', '8026', false],
+			['Hosts', 'a.example, b.example', false],
+			['Verify TLS', 'Yes', false],
+			['Token', 'Not set', true],
+			['Account', 'acme', false]
+		]);
+	});
+
+	it('leaves out empty values and never carries a secret value', () => {
+		const lines = settingsOf(editFields(BASIC), {
+			values: { base_url: 'https://httpbin.org', password: 'leaked?' },
+			secretState: { password: { configured: true, clearable: false } },
+			version: 'v'
+		});
+		expect(lines.map((l) => l.name)).toEqual(['password', 'base_url', 'verify', 'token']);
+		expect(lines.find((l) => l.name === 'password')?.value).toBe('Set');
+		expect(JSON.stringify(lines)).not.toContain('leaked?');
 	});
 });
