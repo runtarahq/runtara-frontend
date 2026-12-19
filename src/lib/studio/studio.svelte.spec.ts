@@ -2143,4 +2143,121 @@ describe('LispStudioState (Chromium browser)', () => {
 			expect(store.discarding).toBe(false);
 		});
 	});
+
+	describe('server validation errors (SYN-976)', () => {
+		const CONNECTION_BODY = {
+			validationErrors: [
+				{
+					code: 'E042',
+					message: "Agent 'ai-tools' requires a connection (:connection)",
+					fieldName: 'connection_id',
+					stepId: 'log-total',
+					line: 12,
+					col: 5
+				}
+			]
+		};
+
+		function validationRefusal(): ApiRequestError {
+			return new ApiRequestError(
+				400,
+				'workflow_validation_error',
+				'Connection validation failed',
+				CONNECTION_BODY
+			);
+		}
+
+		/** The source a save made a new version of (the real fetch would 404 in a test). */
+		function serveSource(workflowId: string): void {
+			vi.spyOn(core, 'workflowSource').mockResolvedValue(storedSource(workflowId, SMOKE_SOURCE, 3));
+		}
+
+		it('keeps a 400 body as structured diagnostics without touching the save gate', async () => {
+			serveSource('wf_server_1');
+			const store = new LispStudioState();
+			await store.initFromSource(SMOKE_SOURCE, undefined, {
+				workflowId: 'wf_server_1',
+				workflowName: 'Server errors',
+				version: 2,
+				sourceBase: { version: 2, checksum: 'sum-2' }
+			});
+			await store.setSource(SMOKE_SOURCE.replace('"Total: "', '"Dirty: "'));
+
+			vi.spyOn(core, 'saveWorkflowSource').mockRejectedValueOnce(validationRefusal());
+			expect(await store.save()).toBeNull();
+
+			expect(store.lastError).toBe('Connection validation failed');
+			expect(store.serverDiagnostics).toHaveLength(1);
+			const diag = store.serverDiagnostics[0];
+			expect(diag.code).toBe('E042');
+			expect(diag.nodeId).toBe('log-total');
+			expect(diag.fieldName).toBe('connection_id');
+			// The step's own span, so its byte offsets are real and the editor can underline it.
+			expect(diag.span).toEqual(store.flowGraph?.nodes.find((n) => n.id === 'log-total')?.span);
+			expect(store.hasServerErrors).toBe(true);
+			expect(store.allDiagnostics).toEqual([...store.diagnostics, ...store.serverDiagnostics]);
+			// A connection error is fixed outside the source: it must not switch off saving.
+			expect(store.hasErrorDiagnostics).toBe(false);
+		});
+
+		it('drops a stale 400 as soon as the next save is attempted and when the source changes', async () => {
+			serveSource('wf_server_2');
+			const store = new LispStudioState();
+			await store.initFromSource(SMOKE_SOURCE, undefined, {
+				workflowId: 'wf_server_2',
+				workflowName: 'Server errors',
+				version: 2,
+				sourceBase: { version: 2, checksum: 'sum-2' }
+			});
+			await store.setSource(SMOKE_SOURCE.replace('"Total: "', '"Dirty: "'));
+
+			const saveSpy = vi
+				.spyOn(core, 'saveWorkflowSource')
+				.mockRejectedValueOnce(validationRefusal());
+			expect(await store.save()).toBeNull();
+			expect(store.hasServerErrors).toBe(true);
+
+			// Retried after the app was connected elsewhere: the same source saves.
+			saveSpy.mockResolvedValueOnce(saveResult(3));
+			expect(await store.save()).not.toBeNull();
+			expect(store.serverDiagnostics).toEqual([]);
+			expect(store.hasServerErrors).toBe(false);
+
+			// And an edit clears one that was left behind.
+			saveSpy.mockRejectedValueOnce(validationRefusal());
+			await store.setSource(SMOKE_SOURCE.replace('"Total: "', '"Dirty again: "'));
+			expect(await store.save()).toBeNull();
+			expect(store.hasServerErrors).toBe(true);
+			await store.setSource(SMOKE_SOURCE.replace('"Total: "', '"Fixed: "'));
+			expect(store.serverDiagnostics).toEqual([]);
+		});
+
+		it('ignores a refusal for a source that changed while the save was in flight', async () => {
+			serveSource('wf_server_3');
+			const store = new LispStudioState();
+			await store.initFromSource(SMOKE_SOURCE, undefined, {
+				workflowId: 'wf_server_3',
+				workflowName: 'Server errors',
+				version: 2,
+				sourceBase: { version: 2, checksum: 'sum-2' }
+			});
+			await store.setSource(SMOKE_SOURCE.replace('"Total: "', '"Dirty: "'));
+
+			let rejectSave!: (err: unknown) => void;
+			const gate = new Promise<never>((_, reject) => {
+				rejectSave = reject;
+			});
+			vi.spyOn(core, 'saveWorkflowSource').mockImplementationOnce(() => gate);
+
+			const saving = store.save();
+			// The person keeps editing while the request is out: the refusal is about old text.
+			await store.setSource(SMOKE_SOURCE.replace('"Total: "', '"Edited during save: "'));
+			rejectSave(validationRefusal());
+			expect(await saving).toBeNull();
+
+			expect(store.serverDiagnostics).toEqual([]);
+			expect(store.hasServerErrors).toBe(false);
+			expect(store.lastError).toBe('Connection validation failed');
+		});
+	});
 });

@@ -37,6 +37,8 @@ export interface DiagnosticView {
 	hint?: string;
 	span: SourceSpanView;
 	nodeId?: string;
+	/** The step field the error is about (`connection_id`, `url`, …), when it names one. */
+	fieldName?: string;
 	related?: RelatedView[];
 	params?: Record<string, unknown>;
 	fix?: FixKind;
