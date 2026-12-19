@@ -1,3 +1,4 @@
+import type { ConnectionTypeRef } from '#lib/api/types.js';
 // The panel's own words and small mechanics (spec 15, "Selecting and the panel"): durations in
 // human units, fixed text shown without code quotes, the step's outputs with a run's values,
 // where the step goes next, and edits that apply as the person makes them.
@@ -267,18 +268,16 @@ export function fieldWords(field: { name: string; displayName?: string | null })
 }
 
 /**
- * The kinds of connection an action takes, from its `connection:<integration>` tags (the AI
- * actions say so): "Takes a connection of type Anthropic api key or Mistral api key." Null when
- * it names none.
+ * The kinds of connection an action takes, by their own names (runtara's `connectionTypes`):
+ * "Takes a connection of type Anthropic or Mistral." Null when it names none.
  */
-export function connectionTypesWords(tags: readonly string[] | undefined): string | null {
-	const types = (tags ?? [])
-		.filter((t) => t.startsWith('connection:'))
-		.map((t) => sentenceCase(t.slice('connection:'.length)))
-		.filter(Boolean);
-	if (types.length === 0) return null;
+export function connectionTypesWords(
+	types: readonly ConnectionTypeRef[] | undefined
+): string | null {
+	const names = (types ?? []).map((t) => t.displayName.trim()).filter(Boolean);
+	if (names.length === 0) return null;
 	const list =
-		types.length === 1 ? types[0] : `${types.slice(0, -1).join(', ')} or ${types.at(-1)}`;
+		names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} or ${names.at(-1)}`;
 	return `Takes a connection of type ${list}.`;
 }
 

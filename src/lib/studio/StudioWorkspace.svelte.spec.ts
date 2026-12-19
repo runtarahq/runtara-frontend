@@ -10,7 +10,14 @@ import {
 	searchCapabilities
 } from './test-helpers/catalog-fixture';
 import { ApiRequestError, core } from '#lib/api/client.js';
-import type { Page, ReplEvalRequest, RunDetail, RunStep, RunSummary } from '#lib/api/types.js';
+import type {
+	CatalogAgentSummary,
+	Page,
+	ReplEvalRequest,
+	RunDetail,
+	RunStep,
+	RunSummary
+} from '#lib/api/types.js';
 import HelpersDrawer from './inspector/HelpersDrawer.svelte';
 import NodeContextMenu from './inspector/NodeContextMenu.svelte';
 import { defaultLispTemplate, LispStudioState } from './studio.svelte';
@@ -687,6 +694,52 @@ describe('StudioWorkspace.svelte (Chromium browser)', () => {
 		await expect.poll(() => store.lispSource).toContain(':max-retries 2');
 		await expect.element(retriesInput).toHaveValue('2');
 		expect(store.lispSource).toContain(':breakpoint true');
+	});
+
+	it("says what an action does in runtara's words for people, and the connections it takes by name (SYN-975)", async () => {
+		vi.spyOn(core, 'agentCapabilities').mockResolvedValue({
+			agent: {
+				id: 'http',
+				name: 'HTTP',
+				description: 'HTTP requests',
+				hasSideEffects: true,
+				supportsConnections: true,
+				integrationIds: ['http_bearer'],
+				capabilityCount: 1,
+				published: false
+			} satisfies CatalogAgentSummary,
+			capabilities: [
+				{
+					id: 'http-request',
+					name: 'HTTP Request',
+					displayName: 'HTTP Request',
+					description: 'Send HTTP request',
+					summary: 'Call any web address and get its answer.',
+					connectionTypes: [{ integrationId: 'http_bearer', displayName: 'HTTP Bearer Token' }],
+					hasSideEffects: true
+				}
+			],
+			nextCursor: null
+		});
+		const agentSource = `(ns spec.agent-words
+  (:require [runtara.core :as wf]
+            [http :as http]))
+
+(def config {:name "Agent Words"})
+
+(defn run [data]
+  (let [res ^{:id "req-1"} (http/http-request {:url "https://example.com"})]
+    res))
+`;
+		const { store } = await mountWorkspace(agentSource);
+		store.selectedNodeId = 'req-1';
+		const inspector = page.getByTestId('studio-inspector');
+		await expect
+			.element(inspector.getByTestId('agent-action-help'))
+			.toHaveTextContent('Call any web address and get its answer.');
+		await expect
+			.element(inspector.getByText('Takes a connection of type HTTP Bearer Token.'))
+			.toBeVisible();
 	});
 
 	it('regression: StepPickerDialog inserts Embed workflow, Delay, and While cleanly with zero L015/L032 errors', async () => {

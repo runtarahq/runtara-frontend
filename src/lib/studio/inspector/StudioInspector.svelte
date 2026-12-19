@@ -1,11 +1,12 @@
 <script lang="ts">
+	import { cardName } from '../canvas/card-words';
 	// The panel (spec 15, "Selecting and the panel"): one frame for every kind — the step's name
 	// and its kind in words, then the kind's sections in a fixed order, then what later steps
 	// can use. Edits apply as they are made; there is no Apply.
 	import type { RunDetail, RunStep } from '#lib/api/types.js';
 	import Button from '#lib/ui/Button.svelte';
 	import type { FlowGraphView, FlowNode, MoveDirection, UiEdit } from '../types';
-	import { durationWords, kindWords, stepName } from '../words';
+	import { durationWords, kindWords } from '../words';
 	import { getLexicalSiblingNeighbors, wouldInvertDataFlow } from './inspector-helpers';
 	import AgentStepForm from './AgentStepForm.svelte';
 	import BindingInspectorForm from './BindingInspectorForm.svelte';
@@ -94,7 +95,7 @@
 		return ids
 			.map((id) => {
 				const found = flowGraph.nodes.find((n) => n.id === id);
-				return found ? stepName(found) : id;
+				return found ? cardName(found) : id;
 			})
 			.join(', ');
 	}
@@ -112,7 +113,7 @@
 				direction === 'up'
 					? 'This step depends on an earlier one'
 					: 'Later steps depend on this one',
-				`Moving “${stepName(selectedNode)}” ${direction} ${relation}: ${formatNodeNames(check.conflicts)}.`,
+				`Moving “${cardName(selectedNode)}” ${direction} ${relation}: ${formatNodeNames(check.conflicts)}.`,
 				edit
 			);
 			return;
@@ -133,7 +134,7 @@
 		if (consumers.length > 0 && onRequestConfirmWarning) {
 			onRequestConfirmWarning(
 				'Later steps use this step',
-				`Removing “${stepName(selectedNode)}” may break the steps that use its result: ${formatNodeNames(consumers)}.`,
+				`Removing “${cardName(selectedNode)}” may break the steps that use its result: ${formatNodeNames(consumers)}.`,
 				edit
 			);
 			return;
@@ -144,7 +145,8 @@
 	const heading = $derived.by(() => {
 		if (!selectedNode) return '';
 		if (selectedNode.kind === 'Start') return flowGraph?.workflowName || 'Start';
-		return stepName(selectedNode);
+		// The name its card shows (SYN-975): a code-only binding reads as what the step does.
+		return cardName(selectedNode);
 	});
 
 	const kindLine = $derived.by(() => {

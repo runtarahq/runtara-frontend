@@ -1,12 +1,15 @@
 // Which connections an app step can use: those of the step's own app. A connection's `app` is
 // its integration id or that integration's name (as Connect matches them), so both are tried.
-import type { ConnectionSummary, ConnectionType } from '#lib/api/types.js';
+import type { ConnectionSummary, ConnectionType, ConnectionTypeRef } from '#lib/api/types.js';
 
 export interface StepConnectionNeeds {
 	/** The app's integration ids, from the catalog (`integrationIds`). */
 	integrationIds?: readonly string[];
-	/** The action's tags; `connection:<type>` names a kind of connection it takes. */
-	tags?: readonly string[];
+	/**
+	 * The connection types the chosen action takes, as runtara lists them (`connectionTypes`):
+	 * when given, they are the ones offered, in place of the app's.
+	 */
+	connectionTypes?: readonly ConnectionTypeRef[];
 	/** The connection types the workspace can connect, to match names as well as ids. */
 	types?: readonly ConnectionType[];
 	/** The app's own name, said when no connection type names it. */
@@ -26,12 +29,12 @@ const norm = (s: string) => s.trim().toLowerCase();
 
 /** The integration ids the step takes, in order, without repeats. */
 export function stepIntegrationIds(needs: StepConnectionNeeds): string[] {
-	const fromTags = (needs.tags ?? [])
-		.filter((t) => t.startsWith('connection:'))
-		.map((t) => t.slice('connection:'.length));
+	const ids = needs.connectionTypes?.length
+		? needs.connectionTypes.map((t) => t.integrationId)
+		: (needs.integrationIds ?? []);
 	const seen = new Set<string>();
 	const out: string[] = [];
-	for (const id of [...(needs.integrationIds ?? []), ...fromTags]) {
+	for (const id of ids) {
 		const k = norm(id);
 		if (k && !seen.has(k)) {
 			seen.add(k);
@@ -50,11 +53,12 @@ export function stepConnectionChoice(
 
 	const idSet = new Set(ids.map(norm));
 	const names = new Set(idSet);
-	for (const t of needs.types ?? []) {
+	const known = [...(needs.connectionTypes ?? []), ...(needs.types ?? [])];
+	for (const t of known) {
 		if (idSet.has(norm(t.integrationId))) names.add(norm(t.displayName));
 	}
 	const first = ids[0];
-	const firstType = (needs.types ?? []).find((t) => norm(t.integrationId) === norm(first));
+	const firstType = known.find((t) => norm(t.integrationId) === norm(first));
 	return {
 		connections: all.filter((c) => names.has(norm(c.app))),
 		filtered: true,

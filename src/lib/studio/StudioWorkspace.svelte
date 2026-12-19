@@ -38,7 +38,7 @@
 	import RunInputsForm from '#lib/run/RunInputsForm.svelte';
 	import { readStudioView, writeStudioView } from './view-pref';
 	import { readRunStep, runName, runReach, runStatusWords, runTook } from './run-words';
-	import { stepName } from './words';
+	import { cardName } from './canvas/card-words';
 	import { runLabelFromDraft, testRunLabel } from './inspector/records-words';
 	import './studio-workspace.css';
 	import type {
@@ -685,12 +685,12 @@
 				const names = consumers
 					.map((cid) => {
 						const found = activeFlowGraph.nodes.find((n) => n.id === cid);
-						return found ? stepName(found) : cid;
+						return found ? cardName(found) : cid;
 					})
 					.join(', ');
 				handleRequestConfirmWarning(
 					'Later steps use this step',
-					`Removing “${stepName(node)}” may break the steps that use its result: ${names}.`,
+					`Removing “${cardName(node)}” may break the steps that use its result: ${names}.`,
 					edit
 				);
 			} else {

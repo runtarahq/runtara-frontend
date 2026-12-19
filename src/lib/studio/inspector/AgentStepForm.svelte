@@ -10,7 +10,7 @@
 		ConnectionSummary,
 		ConnectionType
 	} from '#lib/api/types.js';
-	import { loadCapabilities } from '../catalog';
+	import { capabilityInfo, loadCapabilities } from '../catalog';
 	import type { FlowGraphView, FlowNode, UiEdit, WasmCapabilityInfo } from '../types';
 	import { getCapabilitySchemaFromWasm } from '../wasm';
 	import ConnectionPicker from './ConnectionPicker.svelte';
@@ -100,15 +100,34 @@
 	const currentCapability = $derived(
 		selectedKey === `${agentIdDraft}/${capabilityIdDraft}` ? selectedCapability : null
 	);
-	/** The kinds of connection the action takes, when it says (its `connection:` tags). */
-	const connectionTypes = $derived(connectionTypesWords(currentCapability?.tags));
+	/** The chosen action as the catalog lists it: its summary and the connections it takes. */
+	const chosenAction = $derived(
+		actionsFor === agentIdDraft ? (actions.find((c) => c.id === capabilityIdDraft) ?? null) : null
+	);
+	/** The chosen action as the server described it: its words for people (`summary`). */
+	const answered = $derived(capabilityInfo(agentIdDraft, capabilityIdDraft));
+	/** What the action does, for a person: its summary, else what AI agents read. */
+	const actionHelp = $derived(
+		chosenAction?.summary?.trim() ||
+			answered?.summary?.trim() ||
+			chosenAction?.description?.trim() ||
+			currentCapability?.description?.trim() ||
+			''
+	);
+	/** A field's help, for a person: its summary, else what AI agents read. */
+	function fieldHelp(field: { name: string; summary?: string | null; description?: string }) {
+		const summary = answered?.inputs.find((f) => f.name === field.name)?.summary;
+		return summary?.trim() || field.summary?.trim() || field.description?.trim() || '';
+	}
+	/** The kinds of connection the action takes, by runtara's own names for them. */
+	const connectionTypes = $derived(connectionTypesWords(chosenAction?.connectionTypes));
 	/** The chosen app, when the loaded catalog pages have it. */
 	const chosenApp = $derived(apps.find((a) => a.id === agentIdDraft) ?? null);
 	/** Only the chosen app's connections: by its integrations, or its action's `connection:` tags. */
 	const connectionChoice = $derived(
 		stepConnectionChoice(connections, {
 			integrationIds: chosenApp?.integrationIds,
-			tags: currentCapability?.tags,
+			connectionTypes: chosenAction?.connectionTypes,
 			types: knownConnectionTypes,
 			appName: chosenApp?.name
 		})
@@ -448,8 +467,8 @@
 						class={FIELD_CLASS}
 					/>
 				{/if}
-				{#if currentCapability?.description}
-					<p class={HINT_CLASS}>{currentCapability.description}</p>
+				{#if actionHelp}
+					<p class={HINT_CLASS} data-testid="agent-action-help">{actionHelp}</p>
 				{/if}
 			</div>
 		</PanelSection>
@@ -475,6 +494,7 @@
 				{#each currentCapability.inputs as field (field.name)}
 					{@const missingRequired =
 						!readonly && field.required && !(schemaInputsDraft[field.name] ?? '').trim()}
+					{@const help = fieldHelp(field)}
 					<div>
 						<label
 							for={`cap-input-${field.name}`}
@@ -493,7 +513,7 @@
 							type="text"
 							list="agent-expr-suggestions"
 							disabled={readonly}
-							aria-describedby={field.description ? `cap-input-hint-${field.name}` : undefined}
+							aria-describedby={help ? `cap-input-hint-${field.name}` : undefined}
 							aria-invalid={missingRequired ? true : undefined}
 							value={schemaInputsDraft[field.name] ?? ''}
 							oninput={(e) => {
@@ -506,8 +526,8 @@
 								: CODE_FIELD_CLASS}
 						/>
 						<!-- What the field is for, in full: a placeholder would be cut off at the field's width. -->
-						{#if field.description}
-							<p id={`cap-input-hint-${field.name}`} class={HINT_CLASS}>{field.description}</p>
+						{#if help}
+							<p id={`cap-input-hint-${field.name}`} class={HINT_CLASS}>{help}</p>
 						{/if}
 						{#if missingRequired}
 							<p

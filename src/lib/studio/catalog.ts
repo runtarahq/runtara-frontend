@@ -2,8 +2,9 @@
 // A7): the schemas of the capabilities a workflow uses, in one batch, then one more whenever a
 // step is added or a capability picked. Browsing and search answer summaries only and never
 // enter the validator.
+import { SvelteMap } from 'svelte/reactivity';
 import { core } from '#lib/api/client.js';
-import type { CapabilityRef } from '#lib/api/types.js';
+import type { AgentCapabilityInfo, CapabilityRef } from '#lib/api/types.js';
 import type { FlowGraphView } from './types';
 import {
 	addAgentCapabilitiesToCatalog,
@@ -21,11 +22,30 @@ const key = (ref: CapabilityRef) => `${ref.agentId}\u0000${ref.capabilityId}`;
 /** Capabilities asked for already (loaded, or answered as not found): never asked again. */
 const asked = new Set<string>();
 const inflight = new Map<string, Promise<void>>();
+/**
+ * Each loaded capability as the server answered it. The validator keeps only what it checks
+ * with; the words for people (display names, `summary`) are read from here.
+ */
+const answered = new SvelteMap<string, AgentCapabilityInfo>();
+/** Each loaded capability's agent's name, as the server answered it. */
+const agentNames = new SvelteMap<string, string>();
 
 /** Forgets what was asked (tests, and a workspace switch). */
 export function resetStudioCatalog(): void {
 	asked.clear();
 	inflight.clear();
+	answered.clear();
+	agentNames.clear();
+}
+
+/** A loaded capability's agent's name, or null before it is loaded. */
+export function agentName(agentId: string): string | null {
+	return agentNames.get(agentId) ?? null;
+}
+
+/** A loaded capability as the server described it, or null before it is loaded. */
+export function capabilityInfo(agentId: string, capabilityId: string): AgentCapabilityInfo | null {
+	return answered.get(key({ agentId, capabilityId })) ?? null;
 }
 
 /** The `(agent, capability)` pairs a workflow's graph uses: its app steps. */
@@ -73,6 +93,12 @@ export async function loadCapabilities(refs: CapabilityRef[]): Promise<boolean> 
 		const batch = (async () => {
 			const answer = await core.capabilitySchemas(chunk);
 			for (const ref of chunk) asked.add(key(ref));
+			for (const agent of answer.agents) {
+				if (agent.name?.trim()) agentNames.set(agent.id, agent.name.trim());
+				for (const cap of agent.capabilities ?? []) {
+					answered.set(key({ agentId: agent.id, capabilityId: cap.id }), cap);
+				}
+			}
 			if (answer.agents.length > 0) {
 				const res = await addAgentCapabilitiesToCatalog(answer);
 				if (res.success) added = true;

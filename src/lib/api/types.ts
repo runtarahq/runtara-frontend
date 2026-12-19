@@ -1446,9 +1446,20 @@ export interface CapabilitySummary {
 	id: string;
 	name: string;
 	displayName?: string | null;
+	/** For AI agents and tools; people read `summary`. */
 	description?: string | null;
+	/** One plain sentence for a person choosing it; show `description` where it is absent. */
+	summary?: string | null;
+	/** The connection types it takes, each by its own display name (runtara #581). */
+	connectionTypes?: ConnectionTypeRef[];
 	tags?: string[];
 	hasSideEffects: boolean;
+}
+
+/** A connection type a capability takes. */
+export interface ConnectionTypeRef {
+	integrationId: string;
+	displayName: string;
 }
 
 /** `GET /agents?q=&limit=&cursor=`. */

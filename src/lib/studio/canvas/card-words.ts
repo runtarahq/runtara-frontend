@@ -1,6 +1,7 @@
 // The canvas's own words (spec 15, "Three sources", rule 2): a step's settings put into words by
 // a fixed rule per field. Never code: an expression that is not a plain literal or a simple
 // comparison is named for what it is ("a condition holds"), not quoted.
+import { agentName, capabilityInfo } from '../catalog';
 import type { FlowEdge, FlowGraphView, FlowNode } from '../types';
 import {
 	branchWords,
@@ -211,7 +212,7 @@ export function cardName(node: FlowNode): string {
 	// A plain value keeps its name: there the name is the point.
 	if (node.kind !== 'Binding' && (!label || label === node.id) && THROWAWAY_BINDING.test(node.id)) {
 		if (node.detail.kind === 'agent' && node.detail.capabilityId) {
-			return sentenceCase(node.detail.capabilityId);
+			return actionName(node.detail.agentId, node.detail.capabilityId);
 		}
 		return kindWords(node.kind);
 	}
@@ -222,6 +223,14 @@ export function cardName(node: FlowNode): string {
 	return stepName(node);
 }
 
+/**
+ * An action by the catalog's name for it (SYN-975), once its schema is loaded; until then its id
+ * in words.
+ */
+function actionName(agentId: string, capabilityId: string): string {
+	return capabilityInfo(agentId, capabilityId)?.displayName?.trim() || sentenceCase(capabilityId);
+}
+
 const LEGACY_SYNTHETIC_ID =
 	/^(if|cond|case|try|parallel|split|while|merge|call|fail|bind)[:_-]\d+$/;
 
@@ -230,7 +239,10 @@ export function cardSettings(node: FlowNode): string {
 	const d = node.detail;
 	switch (d.kind) {
 		case 'agent': {
-			const parts = [sentenceCase(d.agentId), sentenceCase(d.capabilityId)].filter(Boolean);
+			const parts = [
+				agentName(d.agentId) || sentenceCase(d.agentId),
+				d.capabilityId ? actionName(d.agentId, d.capabilityId) : ''
+			].filter(Boolean);
 			return parts.join(' · ') || kindWords(node.kind);
 		}
 		case 'embedWorkflow':
