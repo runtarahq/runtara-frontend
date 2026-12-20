@@ -1,5 +1,5 @@
 // What a workflow's start (a trigger) says about itself, and how a schedule is edited.
-import type { InvocationTrigger } from '#lib/api/types.js';
+import type { InvocationTrigger, RunPermissions } from '#lib/api/types.js';
 import { cronWords } from '#lib/domain/schedule.js';
 
 export type StartKind = 'request' | 'schedule' | 'email' | 'app';
@@ -52,6 +52,14 @@ export function checkedBy(t: Pick<InvocationTrigger, 'configuration'>): string |
 export function runLabelTemplate(t: Pick<InvocationTrigger, 'configuration'>): string {
 	const tpl = ((t.configuration ?? {}) as Record<string, unknown>).run_label_template;
 	return typeof tpl === 'string' ? tpl : '';
+}
+
+/** Optional narrowed run permissions configured on any start. */
+export function permissionsOf(t: Pick<InvocationTrigger, 'configuration'>): RunPermissions | null {
+	const cfg = t.configuration as { permissions?: RunPermissions | null } | null | undefined;
+	const perms = cfg?.permissions;
+	if (!perms || typeof perms !== 'object' || Array.isArray(perms)) return null;
+	return perms;
 }
 
 /** The start's name as people read it. */

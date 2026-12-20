@@ -75,6 +75,13 @@ export default defineConfig({
 				'**/scenarios.e2e.ts'
 			],
 			use: desktopChrome
+		},
+		{
+			name: 'live-harness',
+			testMatch: ['**/ai-agent-harness.e2e.ts'],
+			fullyParallel: false,
+			timeout: 120_000,
+			use: desktopChrome
 		}
 	],
 	// E2E_BASE_URL runs the suites against a frontend+backend that are already up.

@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { RunDetail, RunStep } from '#lib/api/types.js';
-import { defaultStep, explanation, isJsonText, stepTitle, structuredWords, timeline } from './run';
+import {
+	defaultStep,
+	explanation,
+	isJsonText,
+	stepKey,
+	stepTitle,
+	structuredWords,
+	timeline
+} from './run';
 
 const step = (
 	n: number,
@@ -120,6 +128,34 @@ describe('run detail', () => {
 		expect(t.get('s1')!.left).toBe(0);
 		expect(t.get('s3')!.left).toBeGreaterThan(t.get('s2')!.left);
 		expect(t.has('s4')).toBe(false);
+	});
+	it('keys timeline and defaultStep by stepKey across duplicate stepIds in loop scopes', () => {
+		const scoped: RunStep[] = [
+			{
+				...step(1, 'failed', '2026-11-26T08:00:00Z', 1000),
+				stepId: 'turns',
+				stepType: 'While'
+			},
+			{
+				...step(2, 'completed', '2026-11-26T08:00:00Z', 400),
+				stepId: 'turn',
+				scopeId: 'turns~0',
+				iterationIndex: 0
+			},
+			{
+				...step(2, 'failed', '2026-11-26T08:00:01Z', 600),
+				stepId: 'turn',
+				scopeId: 'turns~1',
+				iterationIndex: 1
+			}
+		];
+		expect(stepKey(scoped[0])).toBe('turns');
+		expect(stepKey(scoped[1])).toBe('turn@turns~0');
+		expect(stepKey(scoped[2])).toBe('turn@turns~1');
+		const t = timeline(scoped);
+		expect(t.get('turn@turns~0')?.left).toBe(0);
+		expect(t.get('turn@turns~1')?.left).toBeGreaterThan(0);
+		expect(defaultStep(scoped)?.scopeId).toBe('turns~1');
 	});
 });
 

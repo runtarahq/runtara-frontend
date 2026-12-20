@@ -389,7 +389,7 @@
 									type="text"
 									bind:value={row.contentText}
 									aria-label="Fixture sample text"
-									placeholder="Optional sample text for pdf/extract-text"
+									placeholder="Optional UTF-8 text fixture for text, JSON, or CSV files"
 									class="h-8 min-w-0 flex-1 rounded-control border border-hairline bg-white px-2 text-meta"
 									data-testid="dry-run-fixture-text"
 								/>

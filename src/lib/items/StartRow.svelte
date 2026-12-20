@@ -1,12 +1,14 @@
 <script lang="ts">
 	import type { InvocationTrigger } from '#lib/api/types.js';
 	import { ago } from '#lib/domain/format.js';
+	import { isNarrowedPermissions } from '#lib/domain/run-permissions.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Status from '#lib/ui/Status.svelte';
 	import {
 		answersWithResult,
 		KIND_LABEL,
 		nextRuns,
+		permissionsOf,
 		runLabelTemplate,
 		runWords,
 		scheduleOf,
@@ -38,6 +40,7 @@
 	const kind = $derived(startKind(t));
 	const title = $derived(startTitle(t, zone));
 	const schedule = $derived(kind === 'schedule' ? scheduleOf(t, zone) : null);
+	const narrowedPermissions = $derived(isNarrowedPermissions(permissionsOf(t)));
 	const value = $derived(
 		kind === 'request'
 			? (t.address ?? null)
@@ -100,6 +103,14 @@
 				{title}
 			</span>
 			<span class="shrink-0 text-meta text-muted">{KIND_LABEL[kind]}</span>
+			{#if narrowedPermissions}
+				<span
+					class="shrink-0 rounded-control bg-tint px-2 py-0.5 text-2xs font-medium text-secondary"
+					data-testid="start-narrowed-permissions"
+				>
+					Narrowed permissions
+				</span>
+			{/if}
 		</div>
 		<span data-testid="start-state">
 			{#if !t.active}

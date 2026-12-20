@@ -3,7 +3,11 @@
 // Existing runtime endpoints are backed by the OpenAPI-generated RuntimeApi client.
 import { withTenant } from '#lib/app/access.js';
 import { limitNotice } from '#lib/app/limits.js';
-import { Api as RuntimeApi, type HttpResponse } from './generated/RuntaraRuntimeApi';
+import {
+	Api as RuntimeApi,
+	type CreateApiKeyRequest,
+	type HttpResponse
+} from './generated/RuntaraRuntimeApi';
 import type * as T from './types';
 import { tidyDecision, tidyQuestion } from '#lib/domain/decision-words.js';
 
@@ -236,7 +240,8 @@ async function toGeneratedError(err: unknown): Promise<ApiRequestError> {
 		return new ApiRequestError(
 			res.status,
 			body?.code ?? body?.error ?? 'unknown',
-			body?.message || body?.error || 'Something went wrong.'
+			body?.message || body?.error || 'Something went wrong.',
+			body ?? undefined
 		);
 	}
 	return new ApiRequestError(0, 'unknown', 'Something went wrong.');
@@ -313,8 +318,8 @@ async function request<D>(
 }
 
 /** Existing endpoints that answer plain JSON, without the { success, data } envelope. */
-async function getPlain<D>(path: string): Promise<D> {
-	const res = await send('GET', path, {});
+async function getPlain<D>(path: string, noTenant = false): Promise<D> {
+	const res = await send('GET', path, { noTenant });
 	if (!res.ok) throw new ApiRequestError(res.status, 'unknown', 'Something went wrong.');
 	return (await res.json()) as D;
 }
@@ -388,6 +393,16 @@ export const core = {
 	workspace: () => get<T.Workspace>(`${RT}/workspace`),
 	spaces: () => get<T.SpacesResponse>(`${RT}/spaces`),
 	createSpace: (req: T.CreateSpaceRequest) => post<T.Space>(`${RT}/spaces`, req),
+	createDimension: (req: T.CreateDimensionRequest) =>
+		callGeneratedEnvelope<T.Dimension>(runtimeApi.api.createDimension(req)),
+	templates: () =>
+		callGeneratedEnvelope<T.StarterTemplatesResponse>(runtimeApi.api.listTemplatesHandler()).then(
+			(r) => r.data
+		),
+	llmModels: (provider?: string) =>
+		callGeneratedPlain<T.LlmModelsCatalogResponse>(
+			runtimeApi.api.getLlmModelsHandler(provider ? { provider } : undefined)
+		),
 	updateWorkspace: (req: T.UpdateWorkspaceRequest) =>
 		request<T.Workspace>('PATCH', `${RT}/workspace`, { body: req }),
 	updateSpace: (spaceId: T.Id, req: T.UpdateSpaceRequest) =>
@@ -406,6 +421,13 @@ export const core = {
 		get<T.GroupsResponse>(`${RT}/spaces/${enc(spaceId)}/groups`, { by }),
 	overview: (scope: T.Scope) =>
 		get<T.SpaceOverview>(`${RT}/spaces/${enc(scope.spaceId)}/overview`, { cut: scope.cut }),
+	spaceAiUsage: (
+		spaceId: string,
+		query?: { cut?: string; since?: string; until?: string; workflowId?: string }
+	) =>
+		callGeneratedEnvelope<T.AiUsageRollupResponse>(
+			runtimeApi.api.getSpaceAiUsage(enc(spaceId), query)
+		).then((r) => r.data),
 	workflows: (q: LibraryQuery) =>
 		get<T.Page<T.WorkflowSummary>>(`${RT}/workflows`, { view: 'summary', ...q }),
 	/** Where a workflow lives (`spaceId`) and the other-dimension spaces it is in (`tags`). */
@@ -423,8 +445,89 @@ export const core = {
 	runSummary: (req: T.ExecutionSummaryRequest) =>
 		post<T.ExecutionSummary>(`${RT}/executions/summary`, req),
 	run: (id: string) => get<T.RunDetail>(`${RT}/workflows/instances/${enc(id)}`),
-	steps: (workflowId: string, runId: string) =>
-		get<T.StepsResponse>(`${RT}/workflows/${enc(workflowId)}/instances/${enc(runId)}/steps`),
+	steps: (
+		workflowId: string,
+		runId: string,
+		opts?: {
+			expandScopes?: boolean;
+			scopeId?: string;
+			parentScopeId?: string;
+			rootScopesOnly?: boolean;
+			stepIds?: string[];
+			status?: string;
+			sortOrder?: 'asc' | 'desc';
+			limit?: number;
+			offset?: number;
+		}
+	) =>
+		get<T.StepsResponse>(
+			`${RT}/workflows/${enc(workflowId)}/instances/${enc(runId)}/steps`,
+			opts
+				? {
+						expandScopes: opts.expandScopes,
+						scopeId: opts.scopeId,
+						parentScopeId: opts.parentScopeId,
+						rootScopesOnly: opts.rootScopesOnly,
+						stepIds: opts.stepIds?.length ? opts.stepIds.join(',') : undefined,
+						status: opts.status,
+						sortOrder: opts.sortOrder,
+						limit: opts.limit,
+						offset: opts.offset
+					}
+				: undefined
+		),
+	stepEvents: (
+		workflowId: string,
+		runId: string,
+		query?: {
+			eventType?: string;
+			subtype?: string;
+			scopeId?: string;
+			parentScopeId?: string;
+			rootScopesOnly?: boolean;
+			sortOrder?: 'asc' | 'desc';
+			limit?: number;
+			offset?: number;
+			payloadContains?: string;
+			createdAfter?: string;
+			createdBefore?: string;
+		}
+	) =>
+		get<T.StepEventsResponse>(
+			`${RT}/workflows/${enc(workflowId)}/instances/${enc(runId)}/step-events`,
+			query
+		),
+	checkInstanceUpgrade: (instanceId: string, reqOrVersion?: number | T.UpgradeCheckRequest) =>
+		callGeneratedEnvelope<T.UpgradeCheck>(
+			runtimeApi.api.checkUpgradeHandler(
+				enc(instanceId),
+				typeof reqOrVersion === 'number' ? { version: reqOrVersion } : (reqOrVersion ?? {})
+			)
+		).then((r) => r.data),
+	upgradeInstance: (instanceId: string, req: T.UpgradeApplyRequest) =>
+		callGeneratedEnvelope<T.UpgradeApplied>(
+			runtimeApi.api.applyUpgradeHandler(enc(instanceId), req)
+		).then((r) => r.data),
+	listUpgradeRuns: (workflowId: string) =>
+		callGeneratedEnvelope<T.UpgradeJob[]>(
+			runtimeApi.api.listRunUpgradesHandler(enc(workflowId))
+		).then((r) => r.data),
+	startUpgradeRuns: (workflowId: string, req: T.UpgradeRunsRequest = {}) =>
+		callGeneratedEnvelope<T.UpgradeJob>(
+			runtimeApi.api.startRunUpgradesHandler(enc(workflowId), req)
+		).then((r) => r.data),
+	getUpgradeRunJob: (
+		workflowId: string,
+		jobId: string,
+		query?: { after?: string; limit?: number; moved?: boolean }
+	) =>
+		callGeneratedEnvelope<T.UpgradeJobView>(
+			runtimeApi.api.getRunUpgradesHandler(enc(workflowId), enc(jobId), query)
+		).then((r) => r.data),
+	cancelUpgradeRunJob: (workflowId: string, jobId: string) =>
+		callGeneratedEnvelope<T.UpgradeJobView>(
+			runtimeApi.api.cancelRunUpgradesHandler(enc(workflowId), enc(jobId))
+		).then((r) => r.data),
 	retry: (runId: string, fromStep: number) =>
 		post<T.RunDetail>(`${RT}/workflows/instances/${enc(runId)}/retry`, { fromStep }),
 	pause: (runId: string) =>
@@ -531,6 +634,10 @@ export const core = {
 	agents: () => callGeneratedPlain<T.ListAgentsResponse>(runtimeApi.api.listAgentsHandler()),
 	agent: (name: string) =>
 		callGeneratedPlain<T.AgentInfo>(runtimeApi.api.getAgentHandler(enc(name))),
+	testCapability: (agentName: string, capabilityId: string, body: T.TestAgentRequest) =>
+		callGeneratedPlain<T.TestAgentResponse>(
+			runtimeApi.api.testAgentHandler(enc(agentName), enc(capabilityId), body)
+		),
 	// The agent catalog as summaries, paged and searched; schemas only for the capabilities asked
 	// for (runtara-cloud docs/agent-catalog-api.md, A1–A3). The Studio never loads all of it.
 	/** A page of agent summaries (`GET /agents?q=&limit=&cursor=`), best match first. */
@@ -572,6 +679,18 @@ export const core = {
 		).then((r) => r.data),
 	updateWorkflow: (id: string, body: T.UpdateWorkflowPayload) =>
 		plain<T.UpdateWorkflowResult>('POST', `${RT}/workflows/${enc(id)}/update`, body),
+	updateWorkflowSlug: (id: string, slug: string) =>
+		callGeneratedEnvelope<{ slug: string }>(
+			runtimeApi.api.updateWorkflowSlugHandler(enc(id), { slug })
+		).then((r) => r.data),
+	publishWorkflowAgent: (id: string) =>
+		callGeneratedEnvelope<T.PublishWorkflowAgentResult>(
+			runtimeApi.api.publishWorkflowAgentHandler(enc(id))
+		).then((r) => r.data),
+	unpublishWorkflowAgent: (id: string) =>
+		callGeneratedEnvelope<{ slug: string }>(
+			runtimeApi.api.unpublishWorkflowAgentHandler(enc(id))
+		).then((r) => r.data),
 	/** A version's Lisp source with its checksum (the latest when `version` is absent). */
 	workflowSource: (id: string, opts?: { version?: number; includeSidecar?: boolean }) =>
 		get<T.WorkflowSource>(`${RT}/workflows/${enc(id)}/source`, {
@@ -801,9 +920,14 @@ export const live = {
 /** Settings: API keys (/api/runtime/api-keys), people, roles and invitations (/api/runtime/people/*). */
 export const management = {
 	apiKeys: () => callGeneratedPlain<T.ApiKey[]>(runtimeApi.api.listApiKeys()),
-	createApiKey: (name: string) =>
-		callGeneratedPlain<T.CreateApiKeyResponse>(runtimeApi.api.createApiKey({ name })),
+	createApiKey: (req: string | T.CreateApiKeyInput) => {
+		const body = typeof req === 'string' ? { name: req } : req;
+		return callGeneratedPlain<T.CreateApiKeyResponse>(
+			runtimeApi.api.createApiKey(body as CreateApiKeyRequest)
+		);
+	},
 	revokeApiKey: (id: string) => callGeneratedPlain<void>(runtimeApi.api.revokeApiKey(enc(id))),
+	permissions: () => getPlain<T.PermissionsMatrixResponse>(`${RT}/permissions`, true),
 	people: () => plain<T.People>('GET', `${RT}/people`),
 	invite: (req: T.InviteRequest) =>
 		plain<T.InviteResponse>('POST', `${RT}/people/invitations`, req),

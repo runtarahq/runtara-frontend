@@ -109,10 +109,10 @@
 		cut: scope.cut,
 		deep,
 		q: debounced || undefined,
-		flag: flag === 'all' || !c.flag ? undefined : c.flag,
+		flag: flag === 'flag' && c.flag ? c.flag : undefined,
 		// Workflows' default is "Last run": the server sorts A–Z unless asked for that.
 		sort: sort === 'name' ? 'name' : kind === 'workflows' ? 'lastRun' : undefined,
-		size
+		size: kind === 'workflows' && flag === 'agents' ? Math.max(size, 200) : size
 	});
 	const liveTopic = $derived(
 		deep || scope.cut ? topics.contentsDeep(scope) : topics.contents(scope)
@@ -277,6 +277,9 @@
 	const pinLoose = $derived(showLoose && deep && !filtered && !!looseConns && looseConns.total > 0);
 	const rows = $derived.by(() => {
 		const all = currentList?.content ?? [];
+		if (kind === 'workflows' && flag === 'agents') {
+			return (all as WorkflowSummary[]).filter((w) => Boolean(w.publishedAgent));
+		}
 		if (!pinLoose || kind !== 'connections') return all;
 		const top = tree.top.id;
 		return (all as ConnectionSummary[]).filter((cn) => cn.spaceId !== top);
@@ -361,10 +364,16 @@
 					<Segmented
 						label="Show"
 						bind:value={flag}
-						options={[
-							{ value: 'all', label: 'All' },
-							{ value: 'flag', label: c.flagLabel }
-						]}
+						options={kind === 'workflows'
+							? [
+									{ value: 'all', label: 'All' },
+									{ value: 'agents', label: 'Agents' },
+									{ value: 'flag', label: c.flagLabel }
+								]
+							: [
+									{ value: 'all', label: 'All' },
+									{ value: 'flag', label: c.flagLabel }
+								]}
 					/>
 				</div>
 			{/if}
@@ -456,7 +465,12 @@
 												href="/workflows/{w.id}"
 											>
 												{w.name}
-											</a>{#if w.latestFailedRunId}<a
+											</a>{#if w.publishedAgent}<span
+													class="ml-2 inline-flex items-center rounded-control border border-hairline bg-tint px-1.5 py-0.5 text-2xs font-medium text-secondary"
+													data-testid="workflow-agent-pill"
+												>
+													Agent
+												</span>{/if}{#if w.latestFailedRunId}<a
 													class="ml-2 text-meta font-normal whitespace-nowrap text-failed-text hover:underline"
 													href="/runs/{w.latestFailedRunId}"
 													data-testid="failed-run-link"

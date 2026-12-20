@@ -929,4 +929,27 @@ describe('LibraryView (M2)', () => {
 		expect(headers).toContain('App');
 		await screen.unmount();
 	});
+
+	it('shows Agent pill for published agents and filters via Agents segmented option (F6)', async () => {
+		const agentWf: WorkflowSummary = {
+			...wf('wf_agent', 'AI agent'),
+			slug: 'ai-agent',
+			publishedAgent: { slug: 'ai-agent', version: 2 }
+		};
+		const normalWf = wf('wf_norm', 'Order intake');
+		mockWorkflows([agentWf, normalWf]);
+		vi.spyOn(core, 'connections').mockResolvedValue({ data: emptyPage(), cursor: '1' });
+
+		const screen = await render(LibraryView, {
+			scope: { spaceId: 'sp_mkt' },
+			kind: 'workflows'
+		});
+
+		await expect.poll(() => rowNames(screen)).toEqual(['AI agent', 'Order intake']);
+		await expect.element(screen.getByTestId('workflow-agent-pill')).toHaveTextContent('Agent');
+
+		await screen.getByRole('radio', { name: 'Agents' }).click();
+		await expect.poll(() => rowNames(screen)).toEqual(['AI agent']);
+		await screen.unmount();
+	});
 });

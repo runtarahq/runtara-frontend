@@ -366,4 +366,188 @@ describe('ConnectionPage removal', () => {
 		expect(usedBy.element().textContent).not.toContain('—');
 		await screen.unmount();
 	});
+
+	it('renders native TOOLS section for MCP connections with Allowed/Blocked scope, Refresh list, Test... dialog, and Edit scope handoff (F13)', async () => {
+		const mcpOverview: ConnectionOverview = {
+			connection: {
+				id: 'cn_mcp',
+				title: 'Runtara self (MCP)',
+				app: 'MCP Server',
+				spaceId: 'sp_mkt',
+				spacePath: 'Marketing',
+				tags: [],
+				shares: [],
+				owner: null,
+				usedBy: 0,
+				credentials: 'Key sealed',
+				health: { tone: 'ok', text: 'Healthy' },
+				needsAttention: false,
+				status: 'ACTIVE',
+				validUntil: null
+			},
+			usedBy: []
+		};
+		vi.spyOn(core, 'connectionOverview').mockResolvedValue({ data: mcpOverview, cursor: '1' });
+		vi.spyOn(core, 'connection').mockResolvedValue({
+			connection: {
+				id: 'cn_mcp',
+				title: 'Runtara self (MCP)',
+				integrationId: 'mcp',
+				status: 'ACTIVE',
+				updatedAt: 'v1',
+				editProjection: {
+					values: {
+						url: 'http://127.0.0.1:7001/mcp',
+						auth_mode: 'none',
+						tool_scope: ['list_workflows', 'read_source']
+					},
+					secretState: {},
+					version: 'v1'
+				}
+			},
+			success: true
+		});
+		vi.spyOn(core, 'connectionTypes').mockResolvedValue({
+			connectionTypes: [
+				{
+					integrationId: 'mcp',
+					displayName: 'MCP Server',
+					formDefinition: {
+						fields: {
+							url: { type: 'string', label: 'Server URL', order: 0, access: 'read_write' },
+							auth_mode: { type: 'string', label: 'Auth Mode', order: 1, access: 'read_write' },
+							tool_scope: { type: 'array', label: 'Tool Scope', order: 2, access: 'read_write' }
+						}
+					}
+				}
+			],
+			count: 1,
+			success: true
+		});
+		vi.spyOn(core, 'connections').mockResolvedValue({
+			data: {
+				content: [mcpOverview.connection],
+				number: 0,
+				size: 200,
+				totalElements: 1,
+				totalPages: 1,
+				first: true,
+				last: true,
+				numberOfElements: 1
+			},
+			cursor: '1'
+		});
+		const testCapSpy = vi.spyOn(core, 'testCapability').mockImplementation((_agent, capId) => {
+			if (capId === 'mcp-tool-search') {
+				return Promise.resolve({
+					success: true,
+					executionTimeMs: 24,
+					output: {
+						total_available: 3,
+						tools: [
+							{
+								name: 'list_workflows',
+								description: 'Lists workflows in the active space',
+								inputSchema: { type: 'object', properties: {} }
+							},
+							{
+								name: 'read_source',
+								description: 'Reads Clojure workflow source and version',
+								inputSchema: {
+									type: 'object',
+									required: ['workflow_id'],
+									properties: { workflow_id: { type: 'string' } }
+								}
+							},
+							{
+								name: 'deploy_latest',
+								description: 'Promotes the latest draft to live production',
+								inputSchema: { type: 'object', properties: {} }
+							}
+						]
+					}
+				});
+			}
+			return Promise.resolve({
+				success: true,
+				executionTimeMs: 18,
+				output: { text: 'ok', is_error: false }
+			});
+		});
+
+		const screen = await render(ConnectionPage, { id: 'cn_mcp' });
+		const toolsSection = screen.getByTestId('mcp-tools-section');
+		await expect.element(toolsSection).toBeVisible();
+		await expect.element(toolsSection).toMatchTextContent(/TOOLS · 3/);
+
+		const rows = screen.getByTestId('mcp-tool-row');
+		await expect.element(rows.nth(0)).toMatchTextContent(/list_workflows/);
+		await expect.element(rows.nth(0)).toMatchTextContent(/Read/);
+		await expect.element(rows.nth(0)).toMatchTextContent(/Allowed/);
+		await expect.element(rows.nth(2)).toMatchTextContent(/deploy_latest/);
+		await expect.element(rows.nth(2)).toMatchTextContent(/Deploy/);
+		await expect.element(rows.nth(2)).toMatchTextContent(/Blocked/);
+		// Initial load + tool_scope hydration should invoke mcp-tool-search only once.
+		expect(testCapSpy.mock.calls.filter((c) => c[1] === 'mcp-tool-search')).toHaveLength(1);
+
+		// Verify per-call 429 retry handles fallback search without restarting Call #1
+		let fallbackCalls = 0;
+		testCapSpy.mockImplementation((_agent, capId, req) => {
+			if (capId === 'mcp-tool-search') {
+				const query = (req as { input?: { query?: string } }).input?.query ?? '';
+				if (query === '') {
+					return Promise.resolve({
+						success: true,
+						executionTimeMs: 10,
+						output: { total_available: 1, tools: [] }
+					});
+				}
+				fallbackCalls++;
+				if (fallbackCalls === 1) {
+					return Promise.reject(
+						new ApiRequestError(429, 'too_soon', 'Rate limit exceeded. Wait 0.05s before retrying')
+					);
+				}
+				return Promise.resolve({
+					success: true,
+					executionTimeMs: 12,
+					output: {
+						total_available: 1,
+						tools: [{ name: 'list_workflows', description: 'Lists workflows' }]
+					}
+				});
+			}
+			return Promise.resolve({ success: true, executionTimeMs: 10, output: {} });
+		});
+		await screen.getByTestId('mcp-tools-refresh').click();
+		await expect.element(screen.getByTestId('mcp-tool-row')).toMatchTextContent(/list_workflows/);
+		expect(fallbackCalls).toBe(2);
+
+		// Never render AI Usage / Latest Evaluation on ConnectionPage
+		expect(screen.getByTestId('activity-ai-strip').query()).toBeNull();
+
+		// Refresh list calls testCapability again
+		await screen.getByTestId('mcp-tools-refresh').click();
+		await expect.poll(() => testCapSpy.mock.calls.length).toBeGreaterThanOrEqual(2);
+
+		// Clicking Test... opens TestCapabilityDialog for mcp/mcp-tool-invoke
+		await rows.nth(0).getByTestId('mcp-tool-test').click();
+		await expect.element(screen.getByTestId('test-capability-dialog')).toBeVisible();
+		await screen.getByTestId('test-capability-run').click();
+		await expect.element(screen.getByTestId('test-capability-result')).toBeVisible();
+		expect(testCapSpy).toHaveBeenCalledWith('mcp', 'mcp-tool-invoke', {
+			connectionId: 'cn_mcp',
+			input: { tool_name: 'list_workflows', args: {} }
+		});
+		await screen
+			.getByTestId('test-capability-dialog')
+			.getByRole('button', { name: 'Close' })
+			.click();
+
+		// Clicking Edit tool scope opens EditConnectionDialog
+		await screen.getByTestId('mcp-edit-scope').click();
+		await expect.element(screen.getByTestId('edit-title')).toBeVisible();
+
+		await screen.unmount();
+	});
 });

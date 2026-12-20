@@ -2,7 +2,9 @@ import '../../../routes/layout.css';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
+import { core } from '#lib/api/client.js';
 import type { RunStep } from '#lib/api/types.js';
+import { session } from '#lib/app/session.svelte.js';
 import type { FlowGraphView, FlowNode, UiEdit } from '../types';
 import { ensureWasmLoaded, projectLispFlowGraph, setAgentCatalog } from '../wasm';
 import StudioInspector from './StudioInspector.svelte';
@@ -418,6 +420,55 @@ describe('StudioInspector.svelte (Chromium browser)', () => {
 			.poll(() => document.querySelector('[data-testid="cap-input-required-url"]'))
 			.toBeNull();
 		expect(urlInput.element().getAttribute('aria-invalid')).toBeNull();
+		await screen.unmount();
+	});
+
+	it('opens TestCapabilityDialog from "Test this step…" with pre-populated step inputs (F13)', async () => {
+		session.me = {
+			org_id: 'org_1',
+			user_id: 'u1',
+			email: 'u1@example.com',
+			name: 'Local User',
+			role: 'owner',
+			scope: 'full',
+			permissions: {}
+		};
+		vi.spyOn(core, 'connections').mockResolvedValue({
+			data: {
+				content: [],
+				number: 0,
+				size: 200,
+				totalElements: 0,
+				totalPages: 0,
+				first: true,
+				last: true,
+				numberOfElements: 0
+			},
+			cursor: '1'
+		});
+		const testCapSpy = vi.spyOn(core, 'testCapability').mockResolvedValue({
+			success: true,
+			executionTimeMs: 35,
+			engine: 'executor',
+			output: { status: 200, body: { ok: true } }
+		});
+
+		const { screen } = await mount('summarize');
+		await expect.element(screen.getByTestId('agent-test-step-btn')).toBeVisible();
+		await screen.getByTestId('agent-test-step-btn').click();
+
+		await expect.element(screen.getByTestId('test-capability-dialog')).toBeVisible();
+		await expect
+			.element(screen.getByTestId('test-cap-input-url'))
+			.toHaveValue('https://example.com/summary');
+
+		await screen.getByTestId('test-capability-run').click();
+		await expect.element(screen.getByTestId('test-capability-result')).toBeVisible();
+		expect(testCapSpy).toHaveBeenCalledWith('http', 'http-request', {
+			connectionId: null,
+			input: { url: 'https://example.com/summary' }
+		});
+
 		await screen.unmount();
 	});
 });

@@ -366,6 +366,20 @@ export interface ApiKey {
 /** Existing: the plaintext key, shown once. */
 export type CreateApiKeyResponse = ApiKey & { key: string };
 
+export type ApiKeyScopeInput = 'full' | 'read_only' | string[];
+
+export interface CreateApiKeyInput {
+	name: string;
+	scope?: ApiKeyScopeInput | null;
+	expires_at?: string | null;
+}
+
+export interface PermissionsMatrixResponse {
+	version: number;
+	roles: MemberRole[];
+	permissions: Record<string, Record<string, 'allow' | 'own' | 'deny'>>;
+}
+
 export type MemberRole = 'owner' | 'admin' | 'member' | 'viewer';
 
 export interface Member {
@@ -684,9 +698,27 @@ export interface Start {
 export type OwnerRef =
 	{ kind: 'person'; id: Id; name: string } | { kind: 'team'; id: Id; name: string };
 
+export interface PublishedWorkflowAgent {
+	slug: string;
+	version: number;
+}
+
+export interface PublishWorkflowAgentResult {
+	slug: string;
+	agentId: string;
+	capabilityId: string;
+	workflowId: Id;
+	version: number;
+	wasmSizeBytes?: number;
+	parks?: boolean;
+	parkingSites?: Array<{ stepId: string; stepType: string }>;
+}
+
 export interface WorkflowSummary {
 	id: Id;
 	name: string;
+	slug?: string | null;
+	publishedAgent?: PublishedWorkflowAgent | null;
 	spaceId: Id;
 	spacePath: string;
 	tags: Id[];
@@ -928,6 +960,13 @@ export interface RunStep {
 	 * its id says nothing about it.
 	 */
 	named: boolean;
+	scopeId?: string | null;
+	parentScopeId?: string | null;
+	iterationIndex?: number | null;
+	childScopeIds?: string[] | null;
+	fromVersion?: number | null;
+	launchedAtMs?: number | null;
+	settledAtMs?: number | null;
 }
 
 /** Existing StepSummariesResponseData, with RunStep rows. */
@@ -939,6 +978,25 @@ export interface StepsResponse {
 	offset: number;
 	totalCount: number;
 	steps: RunStep[];
+}
+
+export interface StepEvent {
+	id: number;
+	eventType: string;
+	subtype?: string | null;
+	checkpointId?: string | null;
+	payload?: unknown;
+	createdAt: string;
+}
+
+export interface StepEventsResponse {
+	count: number;
+	events: StepEvent[];
+	instanceId: Id;
+	limit: number;
+	offset: number;
+	totalCount: number;
+	workflowId: Id;
 }
 
 export interface RetryRequest {
@@ -1438,6 +1496,12 @@ export interface LiveEnvelope<T extends string, D> {
 	refetch?: boolean;
 }
 
+export interface RunOutputChunk {
+	text?: string;
+	done?: boolean;
+	turn?: number;
+}
+
 export interface LiveEventMap {
 	ready: { clientId: string; cursor: Cursor; resumed: boolean; topics: string[] };
 	resync: { topics: string[] };
@@ -1445,6 +1509,7 @@ export interface LiveEventMap {
 	'run.started': { run: RunSummary };
 	'run.changed': { run: RunSummary };
 	'run.step': { runId: Id; step: RunStep };
+	'run.output': { runId: Id; output: RunOutputChunk };
 	'workflow.changed': { workflow: WorkflowSummary };
 	'connection.changed': { connection: ConnectionSummary };
 	'space.created': { space: Space };
@@ -1588,6 +1653,7 @@ export interface WorkflowDetail {
 	memoryMb?: number;
 	path?: string;
 	slug?: string | null;
+	publishedAgent?: PublishedWorkflowAgent | null;
 	notes?: WorkflowNote[];
 	spaceId?: Id;
 	version?: number;
@@ -1684,6 +1750,7 @@ export interface ExecuteWorkflowPayload {
 	};
 	debug?: boolean | null;
 	runLabel?: string | null;
+	permissions?: RunPermissions | null;
 }
 
 export interface ExecuteWorkflowResult {
@@ -1837,11 +1904,37 @@ export interface DryRunResponse {
 	execMs?: number;
 }
 
-// ---------------------------------------------------------------- starts and versions of a workflow
+// ---------------------------------------------------------------- starts, versions, upgrades, capability test & AI harness DTOs
 
 export type {
+	AiUsageRollupResponse,
 	CreateInvocationTriggerRequest,
 	InvocationTrigger,
+	LlmModelInfo,
+	LlmModelsCatalogResponse,
+	LlmModelsErrorResponse,
+	ModelUsageBreakdownDto,
+	PublishedWorkflowAgentDto,
+	StarterTemplateDto as StarterTemplate,
+	StarterTemplatesResponse,
+	TestAgentErrorResponse,
+	TestAgentRequest,
+	TestAgentResponse,
+	TokenUsageTotalsDto,
+	UpgradableRun,
+	UpgradableRuns,
+	UpgradableRunsPage,
 	UpdateInvocationTriggerRequest,
+	UpgradeApplied,
+	UpgradeApplyRequest,
+	UpgradeCheck,
+	UpgradeCheckRequest,
+	UpgradeDecision,
+	UpgradeJob,
+	UpgradeJobRun,
+	UpgradeJobState,
+	UpgradeJobView,
+	UpgradeRunsRequest,
+	WorkflowUsageBreakdownDto,
 	WorkflowVersionInfoDto as WorkflowVersionInfo
 } from './generated/RuntaraRuntimeApi';

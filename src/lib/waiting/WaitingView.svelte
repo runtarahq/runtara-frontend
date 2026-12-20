@@ -74,6 +74,7 @@
 	let sending = $state(false);
 	let detailEl = $state<HTMLElement | null>(null);
 	let listEl = $state<HTMLElement | null>(null);
+	let sidePreviewActive = $state(false);
 	let retrySeq = $state(0);
 	const selfAnsweredIds: Record<string, boolean> = {};
 	let activeRequestSeq = 0;
@@ -86,6 +87,7 @@
 			activeRequestSeq++;
 			decision = null;
 			decisionLoadError = false;
+			sidePreviewActive = false;
 			return;
 		}
 		if (!selectedId && !pinnedId) pinnedId = id;
@@ -208,7 +210,10 @@
 		hasTree() && spaceTree().get(d.spaceId) ? spaceHref(d.spaceId) : null;
 </script>
 
-<div class="mx-auto max-w-page px-4 pt-8 pb-16 sm:px-8">
+<div
+	class="mx-auto px-4 pt-8 pb-16 sm:px-8 {sidePreviewActive ? 'max-w-360' : 'max-w-page'}"
+	data-testid="waiting-shell"
+>
 	<div class="flex flex-wrap items-center justify-between gap-3">
 		<h1 id="inbox-title" class="page-heading">{heading}</h1>
 		<Segmented
@@ -222,7 +227,11 @@
 		/>
 	</div>
 
-	<div class="mt-4 grid grid-cols-1 gap-8 lg:grid-cols-master-detail">
+	<div
+		class="mt-4 grid grid-cols-1 gap-8 {sidePreviewActive
+			? 'hitl-split-shell lg:gap-6'
+			: 'lg:grid-cols-master-detail'}"
+	>
 		<section bind:this={listEl} aria-labelledby="inbox-title" data-testid="inbox">
 			<div>
 				<Segmented
@@ -332,8 +341,19 @@
 					{sending}
 					{error}
 					onsubmit={answer}
+					onsidepreviewchange={(active: boolean) => {
+						sidePreviewActive = active;
+					}}
 				/>
 			{/if}
 		</section>
 	</div>
 </div>
+
+<style>
+	@media (width >= 64rem) {
+		.hitl-split-shell {
+			grid-template-columns: 300px minmax(0, 1fr);
+		}
+	}
+</style>

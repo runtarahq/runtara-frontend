@@ -2,7 +2,7 @@
 	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { ApiRequestError, core } from '#lib/api/client.js';
-	import type { RunDetail, RunStep, RunSummary } from '#lib/api/types.js';
+	import type { RunDetail, RunPermissions, RunStep, RunSummary } from '#lib/api/types.js';
 	import { app, spaceTree } from '#lib/app/app.svelte.js';
 	import { ago, clock, clockSeconds, duration } from '#lib/domain/format.js';
 	import {
@@ -12,6 +12,7 @@
 		statusWords,
 		structuredWords,
 		isJsonText,
+		stepKey,
 		stepTitle,
 		errorEnvelope,
 		envelopeWords,
@@ -27,8 +28,16 @@
 		permissionRefusal
 	} from '#lib/domain/run-permissions.js';
 	import { can } from '#lib/app/session.svelte.js';
-	import { aiStepView, formatAiTokens } from '#lib/domain/ai-step.js';
-	import { logStepView } from '#lib/studio/run-words.js';
+	import { aiRunSummary, aiStepView, isAiStep } from '#lib/domain/ai-step.js';
+	import { isEvalOutput, parseEvalOutput } from '#lib/domain/eval-run.js';
+	import {
+		appendStreamChunk,
+		emptyStreamState,
+		hydrateStreamFromEvents,
+		type AiStreamState
+	} from '#lib/domain/ai-stream.js';
+	import { parseScopeIterationIndex, pendingChildDecisions } from '#lib/domain/run-tree.js';
+	import { logStepView, stepStatusWords } from '#lib/studio/run-words.js';
 	import BlobPreviewList from '#lib/blobs/BlobPreviewList.svelte';
 	import { collectBlobRefs, formatBytes, isBlobRef } from '#lib/domain/blob-ref.js';
 	import { humanise } from '#lib/domain/decisions.js';
@@ -42,7 +51,13 @@
 	import LoadError from '#lib/ui/LoadError.svelte';
 	import Placeholder from '#lib/ui/Placeholder.svelte';
 	import Status from '#lib/ui/Status.svelte';
+	import AiRunSummaryCard from './AiRunSummaryCard.svelte';
+	import AiStepInspector from './AiStepInspector.svelte';
+	import ChildRunsSection from './ChildRunsSection.svelte';
+	import EvalResultsView from './EvalResultsView.svelte';
 	import LabelStatus from './LabelStatus.svelte';
+	import RunStepList from './RunStepList.svelte';
+	import UpgradeRunDialog from './UpgradeRunDialog.svelte';
 	import { runWhen, stepInputs, stepOutputs } from '#lib/studio/run-words.js';
 	import {
 		dayWords,
@@ -61,13 +76,45 @@
 	let { runId }: { runId: string } = $props();
 	const tz = $derived(app.workspace?.timeZone);
 
-	const live = useLive<{ run: RunDetail; steps: RunStep[] }>(() => ({
+	let scopeRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+	function scheduleScopeRefresh() {
+		if (scopeRefreshTimer) return;
+		scopeRefreshTimer = setTimeout(() => {
+			scopeRefreshTimer = null;
+			void live.refresh();
+		}, 400);
+	}
+	$effect(() => {
+		void runId;
+		return () => {
+			if (scopeRefreshTimer) {
+				clearTimeout(scopeRefreshTimer);
+				scopeRefreshTimer = null;
+			}
+		};
+	});
+
+	const live = useLive<{ run: RunDetail; steps: RunStep[]; stream: AiStreamState }>(() => ({
 		topics: [topics.run(runId)],
 		load: async () => {
 			const run = await core.run(runId);
-			const steps = await core.steps(run.data.workflowId, runId);
+			const steps = await core.steps(run.data.workflowId, runId, {
+				expandScopes: true,
+				limit: 1000
+			});
+			let stream = emptyStreamState();
+			if (steps.data.steps.some((s) => isAiStep(s))) {
+				const evRes = await core
+					.stepEvents(run.data.workflowId, runId, {
+						subtype: 'ai.output',
+						sortOrder: 'asc',
+						limit: 1000
+					})
+					.catch(() => null);
+				if (evRes) stream = hydrateStreamFromEvents(evRes.data.events);
+			}
 			return {
-				data: { run: run.data, steps: steps.data.steps },
+				data: { run: run.data, steps: steps.data.steps, stream },
 				cursor: minCursor(run.cursor, steps.cursor)
 			};
 		},
@@ -91,11 +138,38 @@
 					}
 				};
 			}
+			if (e.type === 'run.output' && e.data.runId === runId) {
+				const stream = appendStreamChunk(d.stream, e.data.output);
+				if (
+					e.data.output.done &&
+					d.steps.some(
+						(s) => s.stepType === 'While' || s.stepType === 'Split' || Boolean(s.scopeId)
+					)
+				) {
+					scheduleScopeRefresh();
+				}
+				return { ...d, stream };
+			}
 			if (e.type === 'run.step' && e.data.runId === runId) {
-				const exists = d.steps.some((s) => s.stepId === e.data.step.stepId);
+				const incoming = e.data.step;
+				const incomingKey = stepKey(incoming);
+				const matchFn = (s: RunStep) =>
+					incoming.scopeId
+						? stepKey(s) === incomingKey
+						: !s.scopeId && s.stepId === incoming.stepId;
+				const exists = d.steps.some(matchFn);
 				const steps = exists
-					? d.steps.map((s) => (s.stepId === e.data.step.stepId ? e.data.step : s))
-					: [...d.steps, e.data.step];
+					? d.steps.map((s) => (matchFn(s) ? incoming : s))
+					: [...d.steps, incoming];
+				if (
+					!incoming.scopeId &&
+					((incoming.iterationStats?.total ?? 0) > 1 ||
+						incoming.stepType === 'While' ||
+						incoming.stepType === 'Split' ||
+						d.steps.some((s) => Boolean(s.scopeId)))
+				) {
+					scheduleScopeRefresh();
+				}
 				return { ...d, steps };
 			}
 			return d;
@@ -103,23 +177,55 @@
 	}));
 
 	const run = $derived(live.data?.run);
-	const steps = $derived(live.data?.steps ?? []);
+	const stream = $derived(live.data?.stream ?? emptyStreamState());
+	let extraScopedSteps = $state.raw<RunStep[]>([]);
+	$effect(() => {
+		void runId;
+		void live.data?.steps;
+		extraScopedSteps = [];
+	});
+	const steps = $derived.by(() => {
+		const base = live.data?.steps ?? [];
+		if (extraScopedSteps.length === 0) return base;
+		const seen = new Set(base.map((s) => stepKey(s)));
+		const added = extraScopedSteps.filter((s) => !seen.has(stepKey(s)));
+		return added.length > 0 ? [...base, ...added] : base;
+	});
+
+	async function loadScope(scopeId: string) {
+		if (!run) return;
+		const res = await core.steps(run.workflowId, runId, { scopeId, limit: 200 });
+		const existing = new Set(steps.map((s) => stepKey(s)));
+		const fresh = res.data.steps.filter((s) => !existing.has(stepKey(s)));
+		if (fresh.length > 0) {
+			extraScopedSteps = [...extraScopedSteps, ...fresh];
+		}
+	}
 
 	const notFound = $derived(
 		!run && live.error instanceof ApiRequestError && live.error.status === 404
 	);
-	let selectedId = $state<string | null>(null);
-	let showNotRun = $state(false);
+	let selectedKey = $state<string | null>(null);
 	$effect(() => {
 		void runId;
-		showNotRun = false;
+		selectedKey = null;
 	});
 	// The failed step is selected by default, and stays selected while the run changes.
 	$effect(() => {
-		if (selectedId === null && steps.length) selectedId = defaultStep(steps)?.stepId ?? null;
+		if (selectedKey === null && steps.length) {
+			const def = defaultStep(steps);
+			selectedKey = def ? stepKey(def) : null;
+		}
 	});
-	const selected = $derived(steps.find((s) => s.stepId === selectedId) ?? defaultStep(steps));
+	const selected = $derived(steps.find((s) => stepKey(s) === selectedKey) ?? defaultStep(steps));
+	const activeSelectedKey = $derived(selected ? stepKey(selected) : null);
 	const selectedAi = $derived(selected ? aiStepView(selected) : null);
+	const aiSummary = $derived(run ? aiRunSummary(run, steps) : null);
+	const evalSummary = $derived(
+		run?.outputs !== undefined && run?.outputs !== null && isEvalOutput(run.outputs)
+			? parseEvalOutput(run.outputs)
+			: null
+	);
 	const selectedInputBlobs = $derived(selected ? collectBlobRefs(stepInputs(selected)) : []);
 	const selectedOutputBlobs = $derived(selected ? collectBlobRefs(stepOutputs(selected)) : []);
 	const runInputBlobs = $derived(
@@ -127,15 +233,6 @@
 	);
 	const runOutputBlobs = $derived(
 		run?.outputs !== undefined && run?.outputs !== null ? collectBlobRefs(run.outputs) : []
-	);
-	const notRunCount = $derived(steps.filter((s) => s.status === 'not_run').length);
-	const canCollapseNotRun = $derived(
-		run?.status === 'completed' && notRunCount > 0 && notRunCount < steps.length
-	);
-	const visibleSteps = $derived(
-		canCollapseNotRun && !showNotRun
-			? steps.filter((s) => s.status !== 'not_run' || s.stepId === selected?.stepId)
-			: steps
 	);
 	const bars = $derived(timeline(steps));
 	const label = $derived(run ? runStatusLabel(run.status) : null);
@@ -264,14 +361,46 @@
 	// Controls by state (10), each behind workflow:execute (03).
 	const actions = $derived(run ? runActions(run) : null);
 	const mayRun = $derived(can('workflow:execute'));
+	let liveWorkflowVersion = $state<number | null>(null);
+	let upgradeOpen = $state(false);
+	$effect(() => {
+		const wfId = run?.workflowId;
+		const isSuspended = run?.status === 'suspended';
+		if (!wfId || !isSuspended || !mayRun) {
+			liveWorkflowVersion = null;
+			return;
+		}
+		let stale = false;
+		void core
+			.workflowOverview(wfId)
+			.then((r) => {
+				if (!stale) liveWorkflowVersion = r.data.version;
+			})
+			.catch(() => {
+				if (!stale) liveWorkflowVersion = null;
+			});
+		return () => {
+			stale = true;
+		};
+	});
+	const runEffectiveVersion = $derived(run ? (run.usedVersion ?? run.version) : 0);
+	const canUpgradeRun = $derived(
+		Boolean(
+			run &&
+			run.status === 'suspended' &&
+			mayRun &&
+			liveWorkflowVersion !== null &&
+			liveWorkflowVersion > runEffectiveVersion
+		)
+	);
 	let confirming = $state<'pause' | 'stop' | 'again' | 'restart' | 'retry' | null>(null);
 	let pausedNote = $state<string | null>(null);
 	let copiedId = $state(false);
 	let copiedTimer: ReturnType<typeof setTimeout> | null = null;
 	let stepDetailEl = $state<HTMLElement | undefined>(undefined);
 
-	function selectStep(stepId: string) {
-		selectedId = stepId;
+	function selectStep(key: string) {
+		selectedKey = key;
 		if (typeof window !== 'undefined' && window.innerWidth < 1024) {
 			queueMicrotask(() => {
 				stepDetailEl?.scrollIntoView({ block: 'start', behavior: 'auto' });
@@ -318,6 +447,7 @@
 
 	// Runs this run started (control:start), and the run that started it.
 	let children = $state<RunSummary[]>([]);
+	let parentRun = $state<RunSummary | null>(null);
 	$effect(() => {
 		const id = run?.id;
 		const status = run?.status;
@@ -328,6 +458,18 @@
 			.then((r) => (children = r.data.content))
 			.catch(() => (children = []));
 	});
+	$effect(() => {
+		const parentId = run?.parentInstanceId;
+		if (!parentId || !aiSummary) {
+			parentRun = null;
+			return;
+		}
+		void core
+			.run(parentId)
+			.then((r) => (parentRun = r.data))
+			.catch(() => (parentRun = null));
+	});
+	const pendingDecisions = $derived(pendingChildDecisions(children));
 	const stateEntries = $derived(run?.state ? Object.entries(run.state) : []);
 	/** What the workflow returned, as fields when it returned a map. */
 	const resultEntries = $derived(
@@ -364,6 +506,46 @@
 			: false
 	);
 	const hasNarrowedPermissions = $derived(isNarrowedPermissions(run?.permissions));
+
+	function referencedConnectionIds(perms: RunPermissions): string[] {
+		const c = perms.connections;
+		if (!c || c === 'any' || c === 'declared') return [];
+		const rules = Array.isArray(c) ? c : [c];
+		const ids: string[] = [];
+		for (const r of rules) {
+			for (const id of r.allow?.ids ?? []) if (!ids.includes(id)) ids.push(id);
+			for (const id of r.deny?.ids ?? []) if (!ids.includes(id)) ids.push(id);
+		}
+		return ids;
+	}
+
+	let connectionNames = $state<Record<string, string>>({});
+	let fetchedConnectionsForRun: string | null = null;
+	$effect(() => {
+		const rId = run?.id ?? null;
+		const perms = run?.permissions;
+		if (!rId || !perms || !hasNarrowedPermissions) return;
+		const ids = referencedConnectionIds(perms);
+		if (ids.length === 0 || fetchedConnectionsForRun === rId) return;
+		const stepConnTitles: Record<string, string> = {};
+		for (const s of steps) {
+			if (s.connection) stepConnTitles[s.connection.id] = s.connection.title;
+		}
+		const missing = ids.some((id) => !connectionNames[id] && !stepConnTitles[id]);
+		if (!missing) return;
+		fetchedConnectionsForRun = rId;
+		void core
+			.connections({ size: 200 })
+			.then((res) => {
+				const next: Record<string, string> = { ...connectionNames };
+				for (const conn of res.data.content) {
+					next[conn.id] = conn.title;
+				}
+				connectionNames = next;
+			})
+			.catch(() => {});
+	});
+
 	const permissionRows = $derived.by(() => {
 		if (!run?.permissions || !hasNarrowedPermissions) return [];
 		let resolveSpace: ((id: string) => string | undefined) | undefined;
@@ -373,7 +555,15 @@
 		} catch {
 			resolveSpace = undefined;
 		}
-		return describeRunPermissions(run.permissions, { spaceName: resolveSpace });
+		const stepConnTitles: Record<string, string> = {};
+		for (const s of steps) {
+			if (s.connection) stepConnTitles[s.connection.id] = s.connection.title;
+		}
+		const resolveConnection = (id: string) => stepConnTitles[id] ?? connectionNames[id];
+		return describeRunPermissions(run.permissions, {
+			spaceName: resolveSpace,
+			connectionName: resolveConnection
+		});
 	});
 	// A step cut short when the run was stopped did not fail: it was stopped.
 	function shownStatus(step: RunStep): RunStep['status'] | 'stopped' {
@@ -599,6 +789,11 @@
 								Resume
 							</Button>
 						{/if}
+						{#if canUpgradeRun && liveWorkflowVersion !== null}
+							<Button onclick={() => (upgradeOpen = true)} disabled={busy} testid="upgrade-run-btn">
+								Upgrade to v{liveWorkflowVersion}…
+							</Button>
+						{/if}
 						{#if actions.pause}
 							<Button onclick={() => (confirming = 'pause')} disabled={busy} testid="pause">
 								Pause
@@ -639,136 +834,53 @@
 		{/if}
 		{#if error}<p class="mt-3 text-support text-failed-text" role="alert">{error}</p>{/if}
 
-		<div class="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-split">
-			<div class="min-w-0 self-start">
-				<ol class="rounded-container border border-hairline" aria-label="Steps" data-testid="steps">
-					{#each visibleSteps as s (s.stepId)}
-						{@const bar = bars.get(s.stepId)}
-						{@const st = shownStatus(s)}
-						{@const refusal = st === 'failed' ? stepPermissionRefusal(s) : null}
-						<li>
-							<button
-								type="button"
-								class="grid w-full grid-cols-run-step items-center gap-3 border-t border-row px-4 py-2.5 text-left text-support first:border-t-0 sm:grid-cols-run-step-wide {selected?.stepId ===
-								s.stepId
-									? 'bg-selected'
-									: 'hover:bg-tint'}"
-								aria-current={selected?.stepId === s.stepId ? 'step' : undefined}
-								onclick={() => selectStep(s.stepId)}
-								data-testid="step"
-								data-status={st}
-								data-number={s.number}
-								data-permission-refusal={refusal ? 'true' : undefined}
-							>
-								<span class="mono text-muted">{s.number}</span>
-								<span
-									class="flex min-w-0 items-center gap-2 {st === 'not_run' ? 'text-muted' : ''}"
-								>
-									<span
-										class="size-1.75 shrink-0 rounded-full {st === 'completed'
-											? 'bg-ok'
-											: st === 'failed'
-												? refusal
-													? 'bg-waiting'
-													: 'bg-failed'
-												: st === 'running'
-													? 'bg-running'
-													: st === 'suspended'
-														? 'bg-waiting'
-														: st === 'stopped'
-															? 'bg-muted'
-															: 'border border-border-focus'}"
-										aria-hidden="true"
-									></span>
-									<span class="truncate font-medium">{stepTitle(s)}</span>
-									{#if refusal}
-										<span
-											class="shrink-0 rounded-full border border-waiting-border bg-waiting-surface px-1.5 py-0.5 text-2xs font-medium text-waiting-strong"
-											data-testid="step-blocked-badge"
-										>
-											Blocked
-										</span>
-									{/if}
-									<span class="hidden truncate text-muted sm:inline">{s.kindLabel}</span>
-									<span class="sr-only">
-										{st === 'not_run'
-											? 'Not run yet'
-											: st === 'completed'
-												? 'Finished'
-												: st === 'failed'
-													? 'Failed'
-													: st === 'running'
-														? 'Running'
-														: st === 'stopped'
-															? 'Stopped'
-															: 'Waiting'}
-									</span>
-								</span>
-								<span class="relative hidden h-1.5 rounded-full bg-row-2 sm:block">
-									{#if bar}<span
-											class="absolute top-0 timeline-bar h-full rounded-full {st === 'failed'
-												? 'bg-failed'
-												: st === 'running'
-													? 'bg-running'
-													: 'bg-border-focus'}"
-											style:--bar-left="{bar.left * 100}%"
-											style:--bar-width="{bar.width * 100}%"
-										></span>{/if}
-								</span>
-								<span class="text-right mono text-muted">
-									{s.startedAt ? clockSeconds(s.startedAt, tz) : ''}
-								</span>
-							</button>
-						</li>
-					{/each}
-				</ol>
-				{#if canCollapseNotRun}
-					<button
-						type="button"
-						class="mt-2 px-1 text-meta text-muted hover:text-ink"
-						onclick={() => (showNotRun = !showNotRun)}
-						data-testid="toggle-not-run-steps"
-					>
-						{showNotRun
-							? `Hide ${notRunCount} ${notRunCount === 1 ? 'step' : 'steps'} not taken`
-							: `Show ${notRunCount} ${notRunCount === 1 ? 'step' : 'steps'} not taken`}
-					</button>
-				{/if}
-			</div>
+		{#if aiSummary}
+			<AiRunSummaryCard
+				summary={aiSummary}
+				parentInstanceId={run.parentInstanceId ?? null}
+				{parentRun}
+				childCount={children.length}
+				{pendingDecisions}
+			/>
+		{/if}
+
+		<div class="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-split">
+			<RunStepList
+				{steps}
+				selectedKey={activeSelectedKey}
+				{bars}
+				{run}
+				{children}
+				{tz}
+				onSelect={selectStep}
+				onLoadScope={loadScope}
+			/>
 
 			{#if selected}
+				{@const selectedStatus = shownStatus(selected)}
+				{@const selectedStatusLabel = stepStatusWords(selectedStatus)}
+				{@const selectedHeading =
+					selectedAi && selected.stepId === 'turn' && selected.scopeId
+						? `Turn ${(selected.iterationIndex ?? parseScopeIterationIndex(selected.scopeId) ?? 0) + 1}`
+						: stepTitle(selected)}
 				<section
 					bind:this={stepDetailEl}
 					class="min-w-0 scroll-mt-4 rounded-container border border-hairline p-5"
 					aria-label="Selected step"
 					data-testid="step-detail"
 				>
-					<div class="text-support text-muted">
-						Step {selected.number} · {selected.kindLabel}{#if selectedAi?.capabilityLabel}
-							· {selectedAi.capabilityLabel}{/if}
+					<div class="flex flex-wrap items-center justify-between gap-2 text-support text-muted">
+						<div>
+							Step {selected.number} · {selected.kindLabel}{#if selectedAi?.capabilityLabel}
+								· {selectedAi.capabilityLabel}{/if}{#if selected.scopeId}
+								· <span class="mono text-meta">{selected.scopeId}</span>{/if}
+						</div>
+						<div class="mono text-meta tabular-nums">
+							{selectedStatusLabel.text}{#if selected.durationMs !== null}
+								· {duration(selected.durationMs)}{/if}
+						</div>
 					</div>
-					<h2 class="mt-1 text-title font-semibold">{stepTitle(selected)}</h2>
-					{#if selectedAi && (selectedAi.model || selectedAi.usage)}
-						<dl
-							class="mt-4 flex flex-wrap gap-x-6 gap-y-1.5 rounded-control bg-tint px-3 py-2 text-support"
-							data-testid="ai-step-summary"
-						>
-							{#if selectedAi.model}
-								<div class="flex gap-2">
-									<dt class="text-muted">Model</dt>
-									<dd class="mono text-ink" data-testid="ai-step-model">{selectedAi.model}</dd>
-								</div>
-							{/if}
-							{#if selectedAi.usage}
-								<div class="flex gap-2">
-									<dt class="text-muted">Tokens</dt>
-									<dd class="mono text-ink" data-testid="ai-step-tokens">
-										{formatAiTokens(selectedAi.usage)}
-									</dd>
-								</div>
-							{/if}
-						</dl>
-					{/if}
+					<h2 class="mt-1 text-title font-semibold">{selectedHeading}</h2>
 					{#if selected.attempts.length}
 						<h3 class="mt-5 text-micro font-semibold tracking-eyebrow text-muted">ATTEMPTS</h3>
 						<ol class="mt-2 text-support" data-testid="attempts">
@@ -800,126 +912,17 @@
 						</ol>
 					{/if}
 					{#if selectedAi}
-						{#if selectedAi.systemPrompt}
-							<h3 class="mt-5 text-micro font-semibold tracking-eyebrow text-muted">
-								SYSTEM PROMPT
-							</h3>
-							<!-- Scrollable content must be reachable by keyboard (WCAG scrollable-region-focusable). -->
-							<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-							<pre
-								tabindex="0"
-								role="region"
-								aria-label="System prompt"
-								class="mt-2 max-h-40 overflow-auto rounded-control bg-tint p-3 text-support break-words whitespace-pre-wrap"
-								data-testid="ai-step-system-prompt">{selectedAi.systemPrompt}</pre>
-						{/if}
-						{#if selectedAi.prompt}
-							<h3 class="mt-5 text-micro font-semibold tracking-eyebrow text-muted">PROMPT</h3>
-							<!-- Scrollable content must be reachable by keyboard (WCAG scrollable-region-focusable). -->
-							<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-							<pre
-								tabindex="0"
-								role="region"
-								aria-label="Prompt"
-								class="mt-2 max-h-55 overflow-auto rounded-control bg-tint p-3 text-support break-words whitespace-pre-wrap"
-								data-testid="ai-step-prompt">{selectedAi.prompt}</pre>
-						{:else if selectedAi.messages.length}
-							<h3 class="mt-5 text-micro font-semibold tracking-eyebrow text-muted">MESSAGES</h3>
-							<ol
-								class="mt-2 max-h-55 space-y-2 overflow-auto rounded-control bg-tint p-3 text-support"
-								data-testid="ai-step-messages"
-							>
-								{#each selectedAi.messages as msg, i (i)}
-									<li class="border-t border-row pt-2 first:border-t-0 first:pt-0">
-										<div class="text-micro font-semibold tracking-eyebrow text-muted uppercase">
-											{msg.role}
-										</div>
-										<p class="mt-1 break-words whitespace-pre-wrap text-ink">{msg.content}</p>
-									</li>
-								{/each}
-							</ol>
-						{/if}
-						{#if shownStatus(selected) === 'failed'}
-							{@render stepErrorBlock(selected)}
-						{:else if selectedAi.hasStructuredOutput}
-							<h3 class="mt-5 text-micro font-semibold tracking-eyebrow text-muted">
-								STRUCTURED OUTPUT
-							</h3>
-							<!-- Scrollable content must be reachable by keyboard (WCAG scrollable-region-focusable). -->
-							<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-							<pre
-								tabindex="0"
-								role="region"
-								aria-label="Structured output"
-								class="mt-2 max-h-55 overflow-auto rounded-control bg-tint p-3 mono"
-								data-testid="ai-step-output">{json(selectedAi.structuredOutput)}</pre>
-						{:else if selectedAi.outputText}
-							<h3 class="mt-5 text-micro font-semibold tracking-eyebrow text-muted">ANSWER</h3>
-							<!-- Scrollable content must be reachable by keyboard (WCAG scrollable-region-focusable). -->
-							<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-							<pre
-								tabindex="0"
-								role="region"
-								aria-label="Answer"
-								class="mt-2 max-h-55 overflow-auto rounded-control bg-tint p-3 text-support break-words whitespace-pre-wrap"
-								data-testid="ai-step-output">{selectedAi.outputText}</pre>
-						{:else}
-							<h3 class="mt-5 text-micro font-semibold tracking-eyebrow text-muted">OUTPUT</h3>
-							<!-- Scrollable content must be reachable by keyboard (WCAG scrollable-region-focusable). -->
-							<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-							<pre
-								tabindex="0"
-								role="region"
-								aria-label="Output"
-								class="mt-2 max-h-55 overflow-auto rounded-control bg-tint p-3 mono">{stepOutputs(
-									selected
-								) === null || stepOutputs(selected) === undefined
-									? '—'
-									: json(stepOutputs(selected))}</pre>
-						{/if}
-						{#if selectedAi.toolCalls.length}
-							<h3 class="mt-5 text-micro font-semibold tracking-eyebrow text-muted">TOOL CALLS</h3>
-							<!-- Scrollable content must be reachable by keyboard (WCAG scrollable-region-focusable). -->
-							<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-							<pre
-								tabindex="0"
-								role="region"
-								aria-label="Tool calls"
-								class="mt-2 max-h-40 overflow-auto rounded-control bg-tint p-3 mono">{json(
-									selectedAi.toolCalls
-								)}</pre>
-						{/if}
-						<details class="mt-4 text-support">
-							<summary class="cursor-pointer text-meta text-muted hover:text-ink">
-								Raw input &amp; output JSON
-							</summary>
-							<h4 class="mt-3 text-micro font-semibold tracking-eyebrow text-muted">INPUT</h4>
-							<!-- Scrollable content must be reachable by keyboard (WCAG scrollable-region-focusable). -->
-							<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-							<pre
-								tabindex="0"
-								role="region"
-								aria-label="Input"
-								class="mt-1.5 max-h-55 overflow-auto rounded-control bg-tint p-3 mono">{stepInputs(
-									selected
-								) === null || stepInputs(selected) === undefined
-									? '—'
-									: json(stepInputs(selected))}</pre>
-							{#if shownStatus(selected) !== 'failed'}
-								<h4 class="mt-3 text-micro font-semibold tracking-eyebrow text-muted">OUTPUT</h4>
-								<!-- Scrollable content must be reachable by keyboard (WCAG scrollable-region-focusable). -->
-								<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-								<pre
-									tabindex="0"
-									role="region"
-									aria-label="Output"
-									class="mt-1.5 max-h-55 overflow-auto rounded-control bg-tint p-3 mono">{stepOutputs(
-										selected
-									) === null || stepOutputs(selected) === undefined
-										? '—'
-										: json(stepOutputs(selected))}</pre>
-							{/if}
-						</details>
+						<AiStepInspector
+							step={selected}
+							ai={selectedAi}
+							allSteps={steps}
+							{children}
+							{stream}
+							shownStatus={selectedStatus}
+							finalResponse={aiSummary?.response ?? null}
+							finalTurnNumber={aiSummary?.turns ?? null}
+							errorBlock={stepErrorBlock}
+						/>
 					{:else}
 						{#if selected.decision}
 							<div
@@ -1008,7 +1011,7 @@
 							{/if}
 						{/if}
 					{/if}
-					{#if selected.connection}
+					{#if !selectedAi && selected.connection}
 						<p class="mt-4 text-support text-secondary">
 							Called through <strong class="font-semibold text-ink">
 								{selected.connection.title}
@@ -1156,29 +1159,68 @@
 			{/if}
 
 			{#if run.outputs !== undefined && run.outputs !== null}
-				<section
-					class="rounded-container border border-hairline p-5"
-					aria-labelledby="run-result"
-					data-testid="run-result"
-				>
-					<h2 id="run-result" class="text-micro font-semibold tracking-eyebrow text-muted">
-						RESULT{#if run.usedVersion}<span class="ml-2 font-normal tracking-normal normal-case">
-								version {run.usedVersion}
-							</span>{/if}
-					</h2>
-					{#if resultEntries.length}
-						<dl class="mt-3 grid grid-cols-kv gap-x-4 gap-y-1.5 text-support">
-							{#each resultEntries as [k, v] (k)}<dt class="text-muted">{fieldLabel(k)}</dt>
-								<dd class="break-words">{show(v)}</dd>{/each}
-						</dl>
-					{:else}
-						<pre
-							class="mt-3 max-h-55 overflow-auto rounded-control bg-tint p-3 mono text-support">{json(
-								run.outputs
-							)}</pre>
-					{/if}
-					<BlobPreviewList blobs={runOutputBlobs} heading="OUTPUT FILES" />
-				</section>
+				{#if evalSummary}
+					<div class="lg:col-span-2" data-testid="run-result">
+						<EvalResultsView {run} {evalSummary} timeZone={tz} />
+					</div>
+				{:else}
+					<section
+						class="rounded-container border border-hairline p-5"
+						aria-labelledby="run-result"
+						data-testid="run-result"
+					>
+						<h2 id="run-result" class="text-micro font-semibold tracking-eyebrow text-muted">
+							RESULT{#if run.usedVersion}<span class="ml-2 font-normal tracking-normal normal-case">
+									version {run.usedVersion}
+								</span>{/if}
+						</h2>
+						{#if aiSummary?.hasAgentOutput && resultEntries.length}
+							{#if aiSummary.response !== null && aiSummary.response !== undefined}
+								<div class="mt-3 rounded-control bg-tint p-3.5 text-support text-ink">
+									<div class="text-2xs font-semibold tracking-eyebrow text-muted">RESPONSE</div>
+									{#if typeof aiSummary.response === 'string'}
+										<p class="mt-1.5 leading-relaxed break-words whitespace-pre-wrap">
+											{aiSummary.response}
+										</p>
+									{:else}
+										<pre class="mt-1.5 max-h-55 overflow-auto mono text-meta">{json(
+												aiSummary.response
+											)}</pre>
+									{/if}
+								</div>
+							{/if}
+							<dl class="mt-3 grid grid-cols-kv gap-x-4 gap-y-1.5 text-support">
+								<dt class="text-muted">Iterations</dt>
+								<dd class="mono">{aiSummary.turns}</dd>
+								<dt class="text-muted">Memory saved</dt>
+								<dd>{aiSummary.memorySaved ? 'Yes' : 'No'}</dd>
+								{#if aiSummary.stopReasonInfo}
+									<dt class="text-muted">Stop reason</dt>
+									<dd>
+										<Status
+											tone={aiSummary.stopReasonInfo.tone}
+											text={aiSummary.stopReasonInfo.label}
+										/>
+										<span class="ml-1.5 mono text-meta text-muted">
+											{aiSummary.stopReasonInfo.raw}
+										</span>
+									</dd>
+								{/if}
+							</dl>
+						{:else if resultEntries.length}
+							<dl class="mt-3 grid grid-cols-kv gap-x-4 gap-y-1.5 text-support">
+								{#each resultEntries as [k, v] (k)}<dt class="text-muted">{fieldLabel(k)}</dt>
+									<dd class="break-words">{show(v)}</dd>{/each}
+							</dl>
+						{:else}
+							<pre
+								class="mt-3 max-h-55 overflow-auto rounded-control bg-tint p-3 mono text-support">{json(
+									run.outputs
+								)}</pre>
+						{/if}
+						<BlobPreviewList blobs={runOutputBlobs} heading="OUTPUT FILES" />
+					</section>
+				{/if}
 			{/if}
 
 			<section
@@ -1201,27 +1243,7 @@
 				{/if}
 			</section>
 
-			{#if children.length}
-				<section
-					class="rounded-container border border-hairline p-5"
-					aria-labelledby="run-children"
-					data-testid="run-children"
-				>
-					<h2 id="run-children" class="text-micro font-semibold tracking-eyebrow text-muted">
-						RUNS IT STARTED · {children.length}
-					</h2>
-					<ul class="mt-2 text-support">
-						{#each children as c (c.id)}
-							{@const l = runStatusLabel(c.status)}
-							<li class="flex items-center gap-3 border-t border-row py-1.5 first:border-t-0">
-								<a class="inline-flex min-h-7 items-center mono link" href="/runs/{c.id}">{c.id}</a>
-								<span class="min-w-0 flex-1 truncate">{c.workflowName}</span>
-								<Status tone={l.tone} text={statusHead(c.statusText || l.text)} />
-							</li>
-						{/each}
-					</ul>
-				</section>
-			{/if}
+			<ChildRunsSection {children} />
 
 			{#if run.guestOutput}
 				<section
@@ -1295,4 +1317,15 @@
 			{/if}
 		</div>
 	</Dialog>
+
+	{#if canUpgradeRun && liveWorkflowVersion !== null}
+		<UpgradeRunDialog
+			bind:open={upgradeOpen}
+			runId={run.id}
+			currentVersion={runEffectiveVersion}
+			targetVersion={liveWorkflowVersion}
+			workflowName={run.workflowName}
+			onupgraded={() => void live.refresh()}
+		/>
+	{/if}
 {/if}

@@ -3,7 +3,7 @@
 	import { tick, untrack, type Snippet } from 'svelte';
 	import { beforeNavigate, goto } from '$app/navigation';
 	import { core } from '#lib/api/client.js';
-	import type { RunStep, RunSummary } from '#lib/api/types.js';
+	import type { RunPermissions, RunStep, RunSummary } from '#lib/api/types.js';
 	import DryRunDialog from '#lib/blobs/DryRunDialog.svelte';
 	import Button from '#lib/ui/Button.svelte';
 	import Dialog from '#lib/ui/Dialog.svelte';
@@ -24,6 +24,7 @@
 	import { diagnosticHeadline, quickFixFor } from './diagnostic-words';
 	import PublishDialog from './PublishDialog.svelte';
 	import DuplicateWorkflowDialog from '#lib/items/DuplicateWorkflowDialog.svelte';
+	import UpgradeParkedRunsDialog from '#lib/items/UpgradeParkedRunsDialog.svelte';
 	import { createStudioStore, LispStudioState, type StudioViewMode } from './studio.svelte';
 	import StudioToolbar from './StudioToolbar.svelte';
 	import type { SchemaField } from '#lib/api/types.js';
@@ -36,6 +37,7 @@
 	} from '#lib/run/connection-options.js';
 	import { checkInputs, draftOf, isNeeded, payloadOf, type Drafts } from '#lib/run/run-inputs.js';
 	import RunInputsForm from '#lib/run/RunInputsForm.svelte';
+	import RunPermissionsEditor from '#lib/run/RunPermissionsEditor.svelte';
 	import { readStudioView, writeStudioView } from './view-pref';
 	import { readRunStep, runName, runReach, runStatusWords, runTook } from './run-words';
 	import { cardName } from './canvas/card-words';
@@ -179,6 +181,7 @@
 	/** Viewport point of the clicked "+": the picker opens beside it. */
 	let stepPickerAt = $state<{ x: number; y: number } | null>(null);
 	let publishOpen = $state(false);
+	let upgradeParkedOpen = $state(false);
 	let discardOpen = $state(false);
 	let discardError = $state<string | null>(null);
 	let problemsOpen = $state(false);
@@ -204,10 +207,13 @@
 	let runLabelDraft = $state('');
 	let runLabelError = $state<string | null>(null);
 	let runInputErrors = $state<Record<string, string>>({});
+	let runPermissions = $state<RunPermissions | null>(null);
 	let runError = $state<string | null>(null);
 	const canRun = $derived(can('workflow:execute'));
 
 	let statusBanner = $state<string | null>(null);
+	let updatingPublishedAgent = $state(false);
+	let justPublishedAgentStale = $state(false);
 
 	// An edit that has not been saved yet (invalid, conflicted, or failed to save) lives only here:
 	// leaving would lose it, so the person is asked first.
@@ -497,6 +503,27 @@
 		if (ok) {
 			publishOpen = false;
 			statusBanner = `Published v${activeStore.publishedVersion}`;
+			justPublishedAgentStale = Boolean(
+				activeStore.publishedAgent &&
+				activeStore.publishedVersion !== null &&
+				activeStore.publishedVersion > activeStore.publishedAgent.version
+			);
+		}
+	}
+
+	async function handleUpdatePublishedAgent() {
+		if (readonly || updatingPublishedAgent || !activeStore.workflowId) return;
+		updatingPublishedAgent = true;
+		try {
+			const res = await core.publishWorkflowAgent(activeStore.workflowId);
+			activeStore.publishedAgent = { slug: res.slug, version: res.version };
+			justPublishedAgentStale = false;
+			statusBanner = `Updated agent ${res.slug} to v${res.version}`;
+		} catch (err) {
+			activeStore.lastError =
+				err instanceof Error && err.message ? err.message : 'Agent could not be updated.';
+		} finally {
+			updatingPublishedAgent = false;
 		}
 	}
 
@@ -505,6 +532,7 @@
 		const seq = activeStore.sourceSeq;
 		if (prevSourceSeq !== -1 && seq !== prevSourceSeq) {
 			statusBanner = null;
+			justPublishedAgentStale = false;
 		}
 		prevSourceSeq = seq;
 	});
@@ -550,6 +578,7 @@
 		runDrafts = drafts;
 		runMoreOpen = false;
 		runInputErrors = {};
+		runPermissions = null;
 		runError = null;
 		runDialogOpen = true;
 		if (usesConnections(inputSchema))
@@ -601,7 +630,8 @@
 		// The dialog stays open, with what was typed, until the run has started.
 		const instanceId = await activeStore.run({
 			data: payloadOf(inputSchema, runDrafts),
-			runLabel: labelled.runLabel
+			runLabel: labelled.runLabel,
+			permissions: runPermissions
 		});
 		if (!instanceId) {
 			runError = activeStore.lastError ?? 'The run could not be started.';
@@ -636,6 +666,7 @@
 			contextMenuOpen ||
 			stepPickerOpen ||
 			publishOpen ||
+			upgradeParkedOpen ||
 			discardOpen ||
 			runDialogOpen ||
 			dryRunOpen ||
@@ -870,6 +901,35 @@
 				{#if statusBanner}
 					<span class="px-1 text-micro text-secondary" data-testid="studio-status-banner">
 						· {statusBanner}
+					</span>
+					{#if statusBanner.startsWith('Published ') && canRun && liveVersion > 1}
+						<button
+							type="button"
+							class="px-1 text-micro font-medium text-link hover:text-link-hover"
+							onclick={() => (upgradeParkedOpen = true)}
+							data-testid="studio-upgrade-parked-runs"
+						>
+							Upgrade parked runs →
+						</button>
+					{/if}
+				{/if}
+				{#if justPublishedAgentStale && activeStore.publishedAgent && !editLocked && can('workflow:update')}
+					<span
+						class="inline-flex items-center gap-1.5 rounded-control border border-waiting-border bg-waiting-surface px-2 py-0.5 text-micro text-waiting-strong"
+						data-testid="studio-stale-agent-banner"
+					>
+						<span>
+							Update agent <code class="mono">{activeStore.publishedAgent.slug}</code> to v{liveVersion}?
+						</span>
+						<button
+							type="button"
+							disabled={updatingPublishedAgent}
+							class="font-medium text-link hover:text-link-hover disabled:opacity-50"
+							onclick={() => void handleUpdatePublishedAgent()}
+							data-testid="studio-update-agent"
+						>
+							{updatingPublishedAgent ? 'Updating…' : 'Update agent'}
+						</button>
 					</span>
 				{/if}
 			</div>
@@ -1311,6 +1371,9 @@
 				bind:moreOpen={runMoreOpen}
 				onedit={onRunInputEdit}
 			/>
+			<div class="border-t border-row pt-3">
+				<RunPermissionsEditor bind:value={runPermissions} disabled={activeStore.running} />
+			</div>
 			{#if runError}
 				<p class="text-support text-failed-text" role="alert" data-testid="run-error">{runError}</p>
 			{/if}
@@ -1341,7 +1404,17 @@
 		{errorCount}
 		error={activeStore.lastError}
 		publishing={activeStore.publishing}
+		onUpgradeParkedRuns={canRun && publishVersion > 1
+			? () => (upgradeParkedOpen = true)
+			: undefined}
 		onconfirm={() => void handlePublish()}
+	/>
+
+	<UpgradeParkedRunsDialog
+		bind:open={upgradeParkedOpen}
+		workflowId={activeStore.workflowId}
+		workflowName={activeStore.workflowName}
+		liveVersion={activeStore.publishedVersion ?? activeStore.version}
 	/>
 
 	<Dialog

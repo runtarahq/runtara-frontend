@@ -6,6 +6,7 @@
 	import type {
 		Id,
 		PendingStart,
+		StarterTemplate,
 		StartSource,
 		Suggestion,
 		SuggestionsResponse
@@ -18,7 +19,9 @@
 	import { setPage } from '#lib/shell/shell.svelte.js';
 	import ScheduleFields from '#lib/items/ScheduleFields.svelte';
 	import { validCron } from '#lib/items/starts.js';
+	import { defaultLispTemplate } from '#lib/studio/studio.svelte.js';
 	import Button from '#lib/ui/Button.svelte';
+	import StarterTemplatesPicker from './StarterTemplatesPicker.svelte';
 
 	// New workflow (06): where it starts → its address (live) → received.
 	let {
@@ -30,6 +33,13 @@
 	const first = untrack(() => initialSpace);
 	let spaceId = $state<Id>(first && spaceTree().get(first) ? first : spaceTree().top.id);
 	let suggestions = $state<SuggestionsResponse | null>(null);
+	let templates = $state<StarterTemplate[]>([]);
+	let selectedPattern = $state<{
+		template: StarterTemplate | null;
+		name: string;
+		slug: string;
+		isBlank: boolean;
+	} | null>(null);
 	let start = $state<PendingStart | null>(null);
 	let busy = $state(false);
 	let sampling = $state(false);
@@ -64,6 +74,15 @@
 			.suggestions()
 			.then((r) => (suggestions = r.data))
 			.catch(() => undefined);
+	});
+
+	$effect(() => {
+		void core
+			.templates()
+			.then((r) => (templates = r.templates ?? []))
+			.catch(() => {
+				templates = [];
+			});
 	});
 
 	$effect(() => {
@@ -308,8 +327,54 @@
 			copied = false;
 		}
 	}
+	function openPattern(template: StarterTemplate | null) {
+		error = null;
+		selectedPattern = {
+			template,
+			name: template ? template.name : '',
+			slug: '',
+			isBlank: template === null
+		};
+	}
+
+	const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+	const patternSlugTrimmed = $derived(selectedPattern?.slug.trim() ?? '');
+	const patternSlugError = $derived(
+		patternSlugTrimmed && (patternSlugTrimmed.length > 64 || !SLUG_RE.test(patternSlugTrimmed))
+			? 'Use lowercase letters, numbers, and hyphens only (max 64 characters).'
+			: null
+	);
+
+	async function createFromPattern(e: SubmitEvent) {
+		e.preventDefault();
+		if (!selectedPattern || busy) return;
+		const finalName =
+			selectedPattern.name.trim() ||
+			(selectedPattern.isBlank ? 'Untitled workflow' : selectedPattern.template!.name);
+		if (patternSlugError) return;
+		busy = true;
+		error = null;
+		try {
+			const wf = await core.createWorkflow({
+				name: finalName,
+				description: selectedPattern.template?.description || undefined,
+				spaceId,
+				tags: cut ? [cut] : undefined,
+				slug: patternSlugTrimmed || undefined,
+				lispSource: selectedPattern.isBlank
+					? defaultLispTemplate(finalName)
+					: selectedPattern.template!.lispSource
+			});
+			await goto(`/workflows/${encodeURIComponent(wf.id)}/edit`);
+		} catch (err) {
+			error = err instanceof ApiRequestError ? err.message : 'The workflow could not be created.';
+			busy = false;
+		}
+	}
+
 	function onKey(e: KeyboardEvent) {
-		if (start || busy || pickingApp || e.metaKey || e.ctrlKey || e.altKey) return;
+		if (start || selectedPattern || busy || pickingApp || e.metaKey || e.ctrlKey || e.altKey)
+			return;
 		const tag = (e.target as HTMLElement)?.tagName;
 		if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
 		if (document.querySelector('dialog[open]')) return;
@@ -335,9 +400,119 @@
 <div
 	class="mx-auto max-w-155 px-4 pt-12 pb-16 sm:px-6"
 	data-testid="new-workflow-page"
-	data-step={!start ? 'where' : start.status}
+	data-step={!start ? (selectedPattern ? 'pattern' : 'where') : start.status}
 >
-	{#if !start}
+	{#if !start && selectedPattern}
+		<div class="flex items-start justify-between gap-4">
+			<div>
+				<h1 class="page-heading">
+					{selectedPattern.isBlank ? 'Blank callable workflow' : selectedPattern.template!.name}
+				</h1>
+				<p class="mt-2.5 text-secondary">
+					{selectedPattern.isBlank
+						? 'Start from a clean Runtara Lisp workflow and add steps in the editor.'
+						: selectedPattern.template!.description}
+				</p>
+			</div>
+			<Button
+				variant="text"
+				onclick={() => {
+					selectedPattern = null;
+					error = null;
+				}}
+			>
+				Back
+			</Button>
+		</div>
+
+		<form
+			class="mt-6 flex flex-col gap-4"
+			onsubmit={createFromPattern}
+			data-testid="template-create-form"
+		>
+			<div class="flex flex-wrap items-center gap-2 text-body">
+				<span>Lives in</span>
+				<select
+					class="h-8 rounded-control border border-hairline bg-white px-2.5 font-semibold"
+					bind:value={spaceId}
+					data-testid="template-lives-in"
+				>
+					{#each spaceOptions as s (s.id)}<option value={s.id}>{label(s.id)}</option>{/each}
+				</select>
+				{#if cut}<span class="text-muted">· tagged {tree.get(cut)?.name}</span>{/if}
+			</div>
+
+			<label class="flex flex-col gap-1.5 text-support">
+				<span class="font-medium text-ink">Workflow name</span>
+				<input
+					class="h-9 w-full rounded-control border border-hairline bg-white px-3 text-body focus:border-border-focus"
+					bind:value={selectedPattern.name}
+					maxlength={100}
+					placeholder={selectedPattern.isBlank
+						? 'e.g. Route incoming orders'
+						: selectedPattern.template!.name}
+					data-testid="template-workflow-name"
+				/>
+			</label>
+
+			<label class="flex flex-col gap-1.5 text-support">
+				<span class="font-medium text-ink">
+					Agent slug <span class="font-normal text-muted">· optional</span>
+				</span>
+				<input
+					class="h-9 w-full rounded-control border border-hairline bg-white px-3 mono text-body focus:border-border-focus"
+					bind:value={selectedPattern.slug}
+					maxlength={64}
+					placeholder={selectedPattern.template?.id ?? 'e.g. my-agent'}
+					aria-invalid={patternSlugError ? 'true' : undefined}
+					data-testid="template-workflow-slug"
+				/>
+				{#if patternSlugError}
+					<span class="text-meta text-failed-text" role="alert">{patternSlugError}</span>
+				{:else}
+					<span class="text-meta text-muted">
+						Optional — set a slug to publish as a reusable agent.
+					</span>
+				{/if}
+			</label>
+
+			{#if selectedPattern.template?.id === 'ai-agent' || selectedPattern.template?.category === 'ai-agent'}
+				<div
+					class="rounded-control bg-tint px-3.5 py-2.5 text-support text-secondary"
+					data-testid="ai-agent-onboarding-hint"
+				>
+					If you enable persistent conversation memory, create a Postgres table named
+					<code class="mono text-ink">ai_agent_memory</code> first. You can publish this workflow as a
+					reusable agent from Settings once configured.
+				</div>
+			{/if}
+
+			{#if error}
+				<p class="text-support text-failed-text" role="alert">{error}</p>
+			{/if}
+
+			<div class="flex items-center gap-2 pt-2">
+				<Button
+					variant="primary"
+					type="submit"
+					disabled={busy || !!patternSlugError}
+					testid="create-from-template"
+				>
+					{busy ? 'Creating…' : 'Open in the editor'}
+				</Button>
+				<Button
+					variant="text"
+					disabled={busy}
+					onclick={() => {
+						selectedPattern = null;
+						error = null;
+					}}
+				>
+					Cancel
+				</Button>
+			</div>
+		</form>
+	{:else if !start}
 		<div class="flex items-start justify-between gap-4">
 			<div>
 				<h1 class="page-heading">New workflow</h1>
@@ -359,26 +534,13 @@
 			{#if cut}<span class="text-muted">· tagged {tree.get(cut)?.name}</span>{/if}
 		</label>
 
-		{#if suggestions?.suggestions.length}
-			<h2 class="mt-8 text-micro font-semibold tracking-eyebrow text-muted">SUGGESTED FOR YOU</h2>
-			<ul class="mt-2 rounded-container border border-hairline">
-				{#each suggestions.suggestions as s (s.id)}
-					<li>
-						<button
-							type="button"
-							class="flex w-full items-center justify-between gap-4 border-t border-row px-4 py-3 text-left first:border-t-0 hover:bg-tint"
-							disabled={busy}
-							onclick={() => issue(s.source, s)}
-							data-testid="suggestion"
-						>
-							<span class="font-medium">{s.name}</span><span class="text-support text-muted">
-								{s.sourceLabel}
-							</span>
-						</button>
-					</li>
-				{/each}
-			</ul>
-		{/if}
+		<StarterTemplatesPicker
+			{templates}
+			suggestions={suggestions?.suggestions ?? []}
+			{busy}
+			onselectTemplate={openPattern}
+			onselectSuggestion={(s: Suggestion) => issue(s.source, s)}
+		/>
 
 		<h2 class="mt-8 text-micro font-semibold tracking-eyebrow text-muted">OR START FROM</h2>
 		<div class="mt-2 grid grid-cols-2 gap-2.5 sm:grid-cols-4">

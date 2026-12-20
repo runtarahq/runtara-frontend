@@ -1,13 +1,22 @@
 <script lang="ts">
 	import { ApiRequestError, core } from '#lib/api/client.js';
-	import type { Page, RunSummary, WorkflowOverview } from '#lib/api/types.js';
+	import type {
+		Page,
+		RunDetail,
+		RunSummary,
+		Space,
+		UpgradeCheck,
+		WorkflowOverview
+	} from '#lib/api/types.js';
 	import { app, spaceHref, spaceTree } from '#lib/app/app.svelte.js';
 	import { can, canOn } from '#lib/app/session.svelte.js';
 	import { goto } from '$app/navigation';
 	import { notify } from '#lib/app/notices.svelte.js';
 	import Dialog from '#lib/ui/Dialog.svelte';
+	import { copyText } from '#lib/ui/clipboard.js';
 	import DuplicateWorkflowDialog from './DuplicateWorkflowDialog.svelte';
 	import PlaceWorkflowDialog from './PlaceWorkflowDialog.svelte';
+	import UpgradeParkedRunsDialog from './UpgradeParkedRunsDialog.svelte';
 	import WorkflowSettings from './WorkflowSettings.svelte';
 	import { runHref } from '#lib/domain/activity.js';
 	import { ago, duration, num, plural } from '#lib/domain/format.js';
@@ -24,6 +33,7 @@
 	import { recordCountQuery } from '#lib/records/query.js';
 	import RecordsView from '#lib/records/RecordsView.svelte';
 	import RunNowDialog from '#lib/run/RunNowDialog.svelte';
+	import UpgradeRunDialog from '#lib/run/UpgradeRunDialog.svelte';
 	import {
 		asksFirst,
 		isUnbuiltWorkflowError,
@@ -123,13 +133,174 @@
 					w.start ? { text: w.start.label, href: '#starts' } : 'No start yet',
 					plural(d.steps.length, 'step'),
 					`version ${d.version}`,
+					...(w.publishedAgent ? [`Published as ${w.publishedAgent.slug}`] : []),
 					`${w.runsToday} ${w.runsToday === 1 ? 'run' : 'runs'} today`
 				]
 			: []
 	);
 	const uses = $derived(d ? d.connections.length : 0);
 
+	const publishedAgent = $derived(w?.publishedAgent ?? null);
+	const agentAlias = $derived(
+		publishedAgent?.slug === 'ai-agent' ? 'ai' : (publishedAgent?.slug ?? 'agent')
+	);
+	const agentImportLine = $derived(
+		publishedAgent ? `(:require [${publishedAgent.slug} :as ${agentAlias}])` : ''
+	);
+	const callerSummary = $derived.by(() => {
+		const callers = d?.startedFrom ?? [];
+		if (callers.length === 0) return '0 callers';
+		if (callers.length === 1) return `1 caller (${callers[0].name})`;
+		return `${callers.length} callers`;
+	});
+	let importCopied = $state(false);
+	let unpublishDialogOpen = $state(false);
+	let unpublishBusy = $state(false);
+	let unpublishError = $state<string | null>(null);
+
+	async function copyAgentImport() {
+		if (!agentImportLine) return;
+		if (await copyText(agentImportLine)) {
+			importCopied = true;
+			setTimeout(() => (importCopied = false), 2000);
+		}
+	}
+
+	async function confirmUnpublishAgent() {
+		if (!w || !publishedAgent || unpublishBusy) return;
+		unpublishBusy = true;
+		unpublishError = null;
+		try {
+			await core.unpublishWorkflowAgent(w.id);
+			unpublishDialogOpen = false;
+			notify({
+				tone: 'plain',
+				title: `Unpublished ${publishedAgent.slug}`,
+				text: 'Other workflows can no longer import it as an agent.'
+			});
+			void overview.refresh();
+		} catch (e) {
+			unpublishError = e instanceof ApiRequestError ? e.message : 'Could not unpublish this agent.';
+		} finally {
+			unpublishBusy = false;
+		}
+	}
+
 	let placing = $state(false);
+	let tagRemovingId = $state<string | null>(null);
+	const workflowTags = $derived.by<Space[]>(() => {
+		if (!w?.tags?.length) return [];
+		const t = spaceTree();
+		return w.tags.map((tagId) => t.get(tagId)).filter((sp): sp is Space => Boolean(sp));
+	});
+
+	async function removeTag(tagId: string) {
+		if (!w || tagRemovingId) return;
+		tagRemovingId = tagId;
+		try {
+			await core.placeWorkflow(w.id, { tags: w.tags.filter((t) => t !== tagId) });
+			void overview.refresh();
+		} catch (e) {
+			notify({
+				tone: 'error',
+				title: 'Could not update tags',
+				text: e instanceof ApiRequestError ? e.message : 'Try again in a moment.'
+			});
+		} finally {
+			tagRemovingId = null;
+		}
+	}
+
+	// Older-version paused run detection (memoized by run id; bounded to 20 suspended runs).
+	let pausedUpgradeRuns = $state<Array<{ id: string; label: string | null; version: number }>>([]);
+	let firstPausedCheck = $state<UpgradeCheck | null>(null);
+	let upgradeSingleOpen = $state(false);
+	let upgradeBulkOpen = $state(false);
+	let pausedCheckNonce = $state(0);
+	const pausedDetailMemo: Record<string, RunDetail> = {};
+	let pausedCheckSeq = 0;
+
+	$effect(() => {
+		const wid = w?.id;
+		const liveVer = d?.version;
+		const canExec = can('workflow:execute');
+		const topId = top.id;
+		void pausedCheckNonce;
+		if (!wid || !liveVer || liveVer <= 1 || !canExec) {
+			pausedUpgradeRuns = [];
+			firstPausedCheck = null;
+			return;
+		}
+		const seq = ++pausedCheckSeq;
+		void (async () => {
+			try {
+				const res = await core.runs({
+					spaceId: topId,
+					workflowId: wid,
+					show: 'suspended',
+					range: '7d',
+					size: 20
+				});
+				if (seq !== pausedCheckSeq) return;
+				const suspended = res.data.content ?? [];
+				if (suspended.length === 0) {
+					pausedUpgradeRuns = [];
+					firstPausedCheck = null;
+					return;
+				}
+				const details = await Promise.all(
+					suspended.map(async (r) => {
+						const cached = pausedDetailMemo[r.id];
+						if (cached) return cached;
+						try {
+							const detailRes = await core.run(r.id);
+							pausedDetailMemo[r.id] = detailRes.data;
+							return detailRes.data;
+						} catch {
+							return null;
+						}
+					})
+				);
+				if (seq !== pausedCheckSeq) return;
+				const older = details
+					.filter(
+						(det): det is RunDetail => det !== null && (det.usedVersion ?? det.version) < liveVer
+					)
+					.map((det) => ({
+						id: det.id,
+						label: det.runLabel ?? null,
+						version: det.usedVersion ?? det.version
+					}));
+				pausedUpgradeRuns = older;
+				if (older.length > 0) {
+					const check = await core
+						.checkInstanceUpgrade(older[0].id, { version: liveVer })
+						.catch(() => null);
+					if (seq === pausedCheckSeq) firstPausedCheck = check;
+				} else {
+					firstPausedCheck = null;
+				}
+			} catch {
+				if (seq === pausedCheckSeq) {
+					pausedUpgradeRuns = [];
+					firstPausedCheck = null;
+				}
+			}
+		})();
+	});
+
+	function openPausedUpgrade() {
+		if (pausedUpgradeRuns.length === 1) upgradeSingleOpen = true;
+		else if (pausedUpgradeRuns.length > 1) upgradeBulkOpen = true;
+	}
+
+	function pausedCompatibilitySuffix(verdict: UpgradeCheck['verdict'] | undefined): string {
+		if (verdict === 'pass') return ' — compatible with latest';
+		if (verdict === 'warn') return ' — compatible with warnings';
+		if (verdict === 'decision') return ' — needs a decision';
+		if (verdict === 'fail' || verdict === 'refused') return ' — incompatible with latest';
+		return '';
+	}
 	// Deleting: confirmed, then back to where it lived. Its runs and their history go with it.
 	// Run now: a workflow that takes inputs (or a label) asks for them first; one that takes
 	// nothing starts at once. Either way it is the live version that runs.
@@ -282,6 +453,37 @@
 				{/snippet}
 			</ItemHeader>
 
+			{#if workflowTags.length > 0}
+				<div class="mt-2.5 flex flex-wrap items-center gap-1.5" data-testid="workflow-tags">
+					{#each workflowTags as tag (tag.id)}
+						<span
+							class="inline-flex items-center gap-1 rounded-full border border-hairline bg-tint px-2.5 py-0.5 text-meta text-secondary"
+							data-testid="workflow-tag-pill"
+						>
+							<button
+								type="button"
+								class="hover:text-ink"
+								onclick={() => (placing = true)}
+								title="Manage workflow tags"
+							>
+								{tag.name}
+							</button>
+							{#if canOn('workflow:update', ownerId)}
+								<button
+									type="button"
+									aria-label="Remove tag {tag.name}"
+									disabled={tagRemovingId !== null}
+									class="ml-0.5 text-muted hover:text-ink disabled:opacity-40"
+									onclick={() => void removeTag(tag.id)}
+								>
+									×
+								</button>
+							{/if}
+						</span>
+					{/each}
+				</div>
+			{/if}
+
 			{#if showRecords}
 				<nav
 					class="mt-6 flex gap-1 border-b border-hairline"
@@ -316,6 +518,88 @@
 				/>
 			{:else}
 				{#if d.attention.length}<Attention items={d.attention} own />{/if}
+
+				{#if publishedAgent || pausedUpgradeRuns.length > 0}
+					<div
+						class="mt-6 divide-y divide-row rounded-container border border-hairline bg-white"
+						data-testid="workflow-agent-strip"
+					>
+						{#if publishedAgent}
+							<div
+								class="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-support"
+								data-testid="workflow-agent-strip-row"
+							>
+								<div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
+									<span class="font-medium text-ink">Called as an agent</span>
+									<code
+										class="rounded-control bg-tint px-2.5 py-1 mono text-meta text-ink"
+										data-testid="agent-strip-require"
+									>
+										{agentImportLine}
+									</code>
+									<span class="text-meta text-muted" data-testid="agent-strip-meta">
+										v{publishedAgent.version} · {callerSummary}
+									</span>
+								</div>
+								<div class="flex items-center gap-2">
+									<Button onclick={() => void copyAgentImport()} testid="copy-agent-import">
+										{importCopied ? 'Copied' : 'Copy import'}
+									</Button>
+									{#if canOn('workflow:update', ownerId)}
+										<Button
+											disabled={unpublishBusy}
+											onclick={() => {
+												unpublishError = null;
+												unpublishDialogOpen = true;
+											}}
+											testid="strip-unpublish-agent"
+										>
+											Unpublish
+										</Button>
+									{/if}
+								</div>
+							</div>
+						{/if}
+						{#if pausedUpgradeRuns.length > 0}
+							{@const firstPaused = pausedUpgradeRuns[0]}
+							{@const shortId = firstPaused.id.slice(0, 7)}
+							<div
+								class="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-support"
+								data-testid="workflow-paused-upgrade-row"
+							>
+								<div class="flex min-w-0 flex-wrap items-center gap-2 text-secondary">
+									<span class="size-1.5 shrink-0 rounded-full bg-waiting" aria-hidden="true"></span>
+									<span>
+										<strong class="font-medium text-ink">
+											{pausedUpgradeRuns.length} paused {pausedUpgradeRuns.length === 1
+												? 'run'
+												: 'runs'}
+										</strong>
+										on an older version (<a
+											href="/runs/{encodeURIComponent(firstPaused.id)}"
+											class="link"
+										>
+											{firstPaused.label ? `${firstPaused.label} · ${shortId}` : shortId}
+										</a>){pausedCompatibilitySuffix(firstPausedCheck?.verdict)}
+									</span>
+								</div>
+								<div class="flex items-center gap-3">
+									<button
+										type="button"
+										class="text-support font-medium text-link hover:text-link-hover"
+										onclick={openPausedUpgrade}
+										data-testid="strip-see-changes"
+									>
+										See changes
+									</button>
+									<Button onclick={openPausedUpgrade} testid="strip-upgrade-paused">
+										Upgrade paused {pausedUpgradeRuns.length === 1 ? 'run' : 'runs'}
+									</Button>
+								</div>
+							</div>
+						{/if}
+					</div>
+				{/if}
 
 				<!-- The same two columns as run detail (10): what happened, then what it is. -->
 				<div class="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-split">
@@ -501,4 +785,66 @@
 			</Button>
 		</div>
 	</Dialog>
+{/if}
+
+{#if unpublishDialogOpen && w && publishedAgent}
+	<Dialog
+		open={true}
+		title="Unpublish {publishedAgent.slug}?"
+		onclose={() => {
+			if (!unpublishBusy) unpublishDialogOpen = false;
+		}}
+	>
+		<p class="mt-3 text-support text-secondary">
+			Other workflows will no longer see <code class="mono">{publishedAgent.slug}</code> in the agent
+			catalog. Callers already compiled keep working until they are recompiled.
+		</p>
+		{#if unpublishError}
+			<p class="mt-3 text-support text-failed-text" role="alert">{unpublishError}</p>
+		{/if}
+		<div class="mt-5 flex justify-end gap-2">
+			<Button variant="text" disabled={unpublishBusy} onclick={() => (unpublishDialogOpen = false)}>
+				Cancel
+			</Button>
+			<Button
+				variant="danger"
+				disabled={unpublishBusy}
+				onclick={() => void confirmUnpublishAgent()}
+				testid="confirm-strip-unpublish"
+			>
+				{unpublishBusy ? 'Unpublishing…' : 'Unpublish'}
+			</Button>
+		</div>
+	</Dialog>
+{/if}
+
+{#if w && d && pausedUpgradeRuns.length === 1}
+	<UpgradeRunDialog
+		bind:open={upgradeSingleOpen}
+		runId={pausedUpgradeRuns[0].id}
+		currentVersion={pausedUpgradeRuns[0].version}
+		targetVersion={d.version}
+		workflowName={w.name}
+		onupgraded={() => {
+			delete pausedDetailMemo[pausedUpgradeRuns[0].id];
+			pausedCheckNonce += 1;
+			void overview.refresh();
+			void runs.refresh();
+		}}
+	/>
+{/if}
+
+{#if w && d}
+	<UpgradeParkedRunsDialog
+		bind:open={upgradeBulkOpen}
+		workflowId={w.id}
+		workflowName={w.name}
+		liveVersion={d.version}
+		onupgraded={() => {
+			for (const k of Object.keys(pausedDetailMemo)) delete pausedDetailMemo[k];
+			pausedCheckNonce += 1;
+			void overview.refresh();
+			void runs.refresh();
+		}}
+	/>
 {/if}

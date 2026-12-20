@@ -1,8 +1,180 @@
+<script module lang="ts">
+	import type { RunPermissionScopePart, RunPermissionScopeRule } from '#lib/api/types.js';
+	import type { SpaceTree } from '#lib/domain/tree.js';
+
+	function extractStringArray(block: string, key: string): string[] {
+		const re = new RegExp(`:${key}\\s+\\[([^\\]]*)\\]`);
+		const m = re.exec(block);
+		if (!m) return [];
+		const out: string[] = [];
+		const strRe = /"((?:[^"\\]|\\.)*)"/g;
+		let sm: RegExpExecArray | null;
+		while ((sm = strRe.exec(m[1])) !== null) {
+			out.push(sm[1].replace(/\\"/g, '"').replace(/\\\\/g, '\\'));
+		}
+		return out;
+	}
+
+	function extractBalancedMap(src: string, key: string): string | null {
+		const idx = src.search(new RegExp(`:${key}\\s*\\{`));
+		if (idx < 0) return null;
+		const start = src.indexOf('{', idx);
+		if (start < 0) return null;
+		let depth = 0;
+		let inStr = false;
+		for (let i = start; i < src.length; i++) {
+			const ch = src[i];
+			if (inStr) {
+				if (ch === '\\') i++;
+				else if (ch === '"') inStr = false;
+				continue;
+			}
+			if (ch === '"') inStr = true;
+			else if (ch === '{') depth++;
+			else if (ch === '}') {
+				depth--;
+				if (depth === 0) return src.slice(start, i + 1);
+			}
+		}
+		return null;
+	}
+
+	function resolveSpaceRefs(tokens: string[], tree: SpaceTree | null | undefined): string[] {
+		if (!tree || tokens.length === 0) return tokens;
+		return tokens.map((tok) => {
+			if (tree.get(tok)) return tok;
+			const match = tree.spaces.find((s) => s.slug === tok || s.name === tok);
+			return match ? match.id : tok;
+		});
+	}
+
+	function encodeSpaceRefs(ids: string[], tree: SpaceTree | null | undefined): string[] {
+		if (!tree || ids.length === 0) return ids;
+		return ids.map((id) => {
+			const sp = tree.get(id);
+			return sp?.slug || id;
+		});
+	}
+
+	/** Parses a Clojure scope map literal (`{:allow {:tags ["ai-tool"]}}`), or returns null if it's an expression. */
+	export function parseScopeRuleLiteral(
+		raw: string,
+		tree?: SpaceTree | null
+	): RunPermissionScopeRule | null {
+		const trimmed = raw.trim();
+		if (!trimmed) return {};
+		if (!trimmed.startsWith('{') || !trimmed.endsWith('}')) return null;
+
+		const rule: RunPermissionScopeRule = {};
+		const allowBlock = extractBalancedMap(trimmed, 'allow');
+		const denyBlock = extractBalancedMap(trimmed, 'deny');
+		if (!allowBlock && !denyBlock) {
+			return trimmed === '{}' ? {} : null;
+		}
+		if (allowBlock) {
+			const part: RunPermissionScopePart = {};
+			const spaces = resolveSpaceRefs(extractStringArray(allowBlock, 'spaces'), tree);
+			const tags = resolveSpaceRefs(extractStringArray(allowBlock, 'tags'), tree);
+			const ids = extractStringArray(allowBlock, 'ids');
+			if (spaces.length) part.spaces = spaces;
+			if (tags.length) part.tags = tags;
+			if (ids.length) part.ids = ids;
+			if (Object.keys(part).length) rule.allow = part;
+		}
+		if (denyBlock) {
+			const part: RunPermissionScopePart = {};
+			const spaces = resolveSpaceRefs(extractStringArray(denyBlock, 'spaces'), tree);
+			const tags = resolveSpaceRefs(extractStringArray(denyBlock, 'tags'), tree);
+			const ids = extractStringArray(denyBlock, 'ids');
+			if (spaces.length) part.spaces = spaces;
+			if (tags.length) part.tags = tags;
+			if (ids.length) part.ids = ids;
+			if (Object.keys(part).length) rule.deny = part;
+		}
+		return rule;
+	}
+
+	function serializeScopePart(
+		part: RunPermissionScopePart | undefined,
+		tree?: SpaceTree | null
+	): string {
+		if (!part) return '';
+		const parts: string[] = [];
+		if (part.spaces?.length) {
+			const spaces = encodeSpaceRefs(part.spaces, tree);
+			parts.push(`:spaces [${spaces.map((s) => JSON.stringify(s)).join(' ')}]`);
+		}
+		if (part.tags?.length) {
+			const tags = encodeSpaceRefs(part.tags, tree);
+			parts.push(`:tags [${tags.map((s) => JSON.stringify(s)).join(' ')}]`);
+		}
+		if (part.ids?.length) {
+			parts.push(`:ids [${part.ids.map((s) => JSON.stringify(s)).join(' ')}]`);
+		}
+		return parts.length ? `{${parts.join(' ')}}` : '';
+	}
+
+	export function serializeScopeRuleLiteral(
+		rule: RunPermissionScopeRule,
+		tree?: SpaceTree | null
+	): string {
+		const parts: string[] = [];
+		const allow = serializeScopePart(rule.allow, tree);
+		const deny = serializeScopePart(rule.deny, tree);
+		if (allow) parts.push(`:allow ${allow}`);
+		if (deny) parts.push(`:deny ${deny}`);
+		return parts.length ? `{${parts.join(' ')}}` : '';
+	}
+
+	export function structuredExprWarning(raw: string): string | null {
+		const t = raw.trim();
+		if (!t) return null;
+		// Check strict JSON when it looks like JSON (`{"...` or `[{"...` or `["...`)
+		if (/^(?:\{\s*"|\[\s*(?:\{\s*"|"))/.test(t) && !/:[a-zA-Z_]/.test(t)) {
+			try {
+				JSON.parse(t);
+				return null;
+			} catch {
+				return 'Invalid JSON syntax.';
+			}
+		}
+		// Balanced delimiters & quotes for Clojure expressions / maps / vectors
+		const stack: string[] = [];
+		let inStr = false;
+		for (let i = 0; i < t.length; i++) {
+			const ch = t[i];
+			if (inStr) {
+				if (ch === '\\') i++;
+				else if (ch === '"') inStr = false;
+				continue;
+			}
+			if (ch === ';') {
+				while (i < t.length && t[i] !== '\n') i++;
+				continue;
+			}
+			if (ch === '"') inStr = true;
+			else if (ch === '(' || ch === '[' || ch === '{') stack.push(ch);
+			else if (ch === ')' || ch === ']' || ch === '}') {
+				const expected = ch === ')' ? '(' : ch === ']' ? '[' : '{';
+				if (stack.pop() !== expected) {
+					return 'Check brackets and quotes — expression has mismatched delimiters.';
+				}
+			}
+		}
+		if (inStr) return 'Unclosed quote in expression.';
+		if (stack.length > 0) return 'Unclosed bracket or parenthesis in expression.';
+		return null;
+	}
+</script>
+
 <script lang="ts">
 	// Panel sections for an app step: which app and action, the connection it uses, its values
 	// in, and what to do if it fails. Edits apply as they are made.
 	import { onDestroy, untrack, type Snippet } from 'svelte';
 	import { core } from '#lib/api/client.js';
+	import { hasTree, spaceTree } from '#lib/app/app.svelte.js';
+	import { can } from '#lib/app/session.svelte.js';
+	import { providerForConnectionType } from '#lib/domain/llm-models.js';
 	import { stepIdProblem } from '#lib/domain/step-id.js';
 	import type {
 		CapabilitySummary,
@@ -10,15 +182,27 @@
 		ConnectionSummary,
 		ConnectionType
 	} from '#lib/api/types.js';
+	import ScopeRuleEditor from '#lib/run/ScopeRuleEditor.svelte';
+	import Button from '#lib/ui/Button.svelte';
+	import Dialog from '#lib/ui/Dialog.svelte';
 	import { capabilityInfo, loadCapabilities } from '../catalog';
-	import type { FlowGraphView, FlowNode, UiEdit, WasmCapabilityInfo } from '../types';
+	import type {
+		FlowGraphView,
+		FlowNode,
+		UiEdit,
+		WasmCapabilityField,
+		WasmCapabilityInfo
+	} from '../types';
 	import { getCapabilitySchemaFromWasm } from '../wasm';
 	import ConnectionPicker from './ConnectionPicker.svelte';
 	import { stepConnectionChoice } from './connection-match';
 	import IfItFails from './IfItFails.svelte';
 	import KeyValueEditor from './KeyValueEditor.svelte';
+	import ModelPicker from './ModelPicker.svelte';
 	import PanelMore from './PanelMore.svelte';
 	import PanelSection from './PanelSection.svelte';
+	import PanelSwitch from './PanelSwitch.svelte';
+	import TestCapabilityDialog from './TestCapabilityDialog.svelte';
 	import {
 		type KvEntry,
 		buildExpressionSuggestions,
@@ -27,6 +211,8 @@
 		toPatchString
 	} from './inspector-helpers';
 	import {
+		AREA_CLASS,
+		CODE_AREA_CLASS,
 		CODE_FIELD_CLASS,
 		DURABLE_CHOICES,
 		FIELD_CLASS,
@@ -38,7 +224,9 @@
 		dataTypeWords,
 		editHasChanges,
 		fieldWords,
-		sameRecord
+		literalText,
+		sameRecord,
+		textLiteral
 	} from './panel-words';
 
 	let {
@@ -46,6 +234,8 @@
 		flowGraph,
 		readonly = false,
 		onApplyEdit,
+		onTestStep,
+		scopeEditor,
 		next,
 		more
 	}: {
@@ -53,6 +243,22 @@
 		flowGraph: FlowGraphView;
 		readonly?: boolean;
 		onApplyEdit: (edit: UiEdit) => Promise<boolean>;
+		onTestStep?: (ctx: {
+			agentId: string;
+			capabilityId: string;
+			connection: string;
+			inputs: Record<string, string>;
+		}) => void;
+		scopeEditor?: Snippet<
+			[
+				{
+					value: string;
+					readonly: boolean;
+					onchange: (next: string) => void;
+					oncommit: () => void;
+				}
+			]
+		>;
 		next?: Snippet;
 		more?: Snippet;
 	} = $props();
@@ -94,6 +300,67 @@
 	let dirty = false;
 	let lastAppliedSig = '';
 
+	/** Per-field code mode override (lets users drop back to raw Clojure expressions). */
+	let codeModeFields = $state<Record<string, boolean>>({});
+	/** Expanded multiline editor modal for long prompts / schemas. */
+	let expandedField = $state<{
+		name: string;
+		title: string;
+		isCode: boolean;
+		placeholder?: string;
+	} | null>(null);
+	let testDialogOpen = $state(false);
+	const canTestStep = $derived(Boolean(onTestStep) || can('workflow:execute'));
+
+	function parseDraftTestValue(raw: string): unknown {
+		const t = raw.trim();
+		if (!t) return undefined;
+		const lit = literalText(t);
+		if (lit !== null) return lit;
+		if (t === 'true') return true;
+		if (t === 'false') return false;
+		if (/^-?\d+(?:\.\d+)?$/.test(t)) {
+			const num = Number(t);
+			if (Number.isFinite(num)) return num;
+		}
+		if ((t.startsWith('{') && t.endsWith('}')) || (t.startsWith('[') && t.endsWith(']'))) {
+			try {
+				return JSON.parse(t);
+			} catch {
+				return undefined;
+			}
+		}
+		return undefined;
+	}
+
+	function buildInitialTestInputs(): Record<string, unknown> {
+		const out: Record<string, unknown> = {};
+		for (const [k, v] of Object.entries(schemaInputsDraft)) {
+			const parsed = parseDraftTestValue(v);
+			if (parsed !== undefined) out[k] = parsed;
+		}
+		for (const entry of extraInputsDraft) {
+			const k = entry.key.trim();
+			if (!k || k in out) continue;
+			const parsed = parseDraftTestValue(entry.value);
+			if (parsed !== undefined) out[k] = parsed;
+		}
+		return out;
+	}
+
+	function handleTestStepClick() {
+		if (onTestStep) {
+			onTestStep({
+				agentId: agentIdDraft,
+				capabilityId: capabilityIdDraft,
+				connection: connectionDraft,
+				inputs: { ...schemaInputsDraft }
+			});
+			return;
+		}
+		testDialogOpen = true;
+	}
+
 	const suggestions = $derived(buildExpressionSuggestions(flowGraph, node));
 
 	/** The loaded schema when it is the chosen action's. */
@@ -132,6 +399,15 @@
 			appName: chosenApp?.name
 		})
 	);
+	/** Resolved AI provider for the selected connection (if literal connection id). */
+	const selectedAiProvider = $derived.by(() => {
+		const connId = literalText(connectionDraft);
+		if (!connId) return null;
+		const conn = connections.find((c) => c.id === connId);
+		if (!conn) return null;
+		return providerForConnectionType(conn.app, knownConnectionTypes);
+	});
+	const isAiModelCapableStep = $derived(agentIdDraft === 'ai-tools' || selectedAiProvider !== null);
 	const schemaFieldTypes = $derived(
 		new Map((currentCapability?.inputs ?? []).map((f) => [f.name, f.type]))
 	);
@@ -145,6 +421,33 @@
 		const list = actionsFor === agentIdDraft ? actions : [];
 		if (!capabilityIdDraft || list.some((c) => c.id === capabilityIdDraft)) return list;
 		return [{ id: capabilityIdDraft, name: capabilityIdDraft } as CapabilitySummary, ...list];
+	});
+
+	// Space & workflow options for ScopeRuleEditor when editing a `scope` input
+	const tree = $derived(hasTree() ? spaceTree() : null);
+	let scopeWorkflowItems = $state.raw<
+		Array<{ id: string; name: string; spaceId: string; tags: string[] }>
+	>([]);
+	let loadedScopeWorkflows = false;
+	const hasScopeInput = $derived(
+		Boolean(currentCapability?.inputs.some((f) => f.name === 'scope'))
+	);
+	$effect(() => {
+		if (!hasScopeInput || loadedScopeWorkflows) return;
+		loadedScopeWorkflows = true;
+		void core
+			.workflows({ size: 100 })
+			.then((res) => {
+				scopeWorkflowItems = (res.data.content ?? []).map((w) => ({
+					id: w.id,
+					name: w.name,
+					spaceId: w.spaceId,
+					tags: w.tags
+				}));
+			})
+			.catch(() => {
+				scopeWorkflowItems = [];
+			});
 	});
 
 	const PAGE = 100;
@@ -253,6 +556,8 @@
 			if (nodeChanged) {
 				auto.cancel();
 				dirty = false;
+				codeModeFields = {};
+				expandedField = null;
 			}
 			if (!nodeChanged && untrack(() => dirty)) return;
 			lastCatalogLoaded = catalogReady;
@@ -307,6 +612,12 @@
 	function chosen() {
 		dirty = true;
 		void auto.flush();
+	}
+
+	function setSchemaField(name: string, val: string, commitNow = false) {
+		schemaInputsDraft = { ...schemaInputsDraft, [name]: val };
+		if (commitNow) chosen();
+		else typed();
 	}
 
 	async function handleAgentChange(nextAgentId: string) {
@@ -396,6 +707,68 @@
 		errorMsg = null;
 		const ok = await onApplyEdit(edit);
 		if (!ok) errorMsg = 'That change could not be made. Check what was typed.';
+	}
+
+	// --- Field classification for structured AI & scope editors (F8 / F9) ---
+	const AI_CHOICE_OPTIONS: Record<string, Array<{ value: string; label: string }>> = {
+		reasoning: [
+			{ value: 'low', label: 'Low' },
+			{ value: 'medium', label: 'Medium' },
+			{ value: 'high', label: 'High' }
+		],
+		on_invalid: [
+			{ value: 'fail', label: 'Fail' },
+			{ value: 'return', label: 'Return invalid' }
+		],
+		tool_choice: [
+			{ value: 'auto', label: 'Auto' },
+			{ value: 'required', label: 'Required' },
+			{ value: 'none', label: 'None' }
+		]
+	};
+
+	const MULTILINE_TEXT_FIELDS = new Set([
+		'prompt',
+		'system_prompt',
+		'user_prompt',
+		'follow_up',
+		'system_prompt_suffix'
+	]);
+
+	const STRUCTURED_CODE_FIELDS = new Set(['output_schema', 'tools', 'mcp', 'memory']);
+
+	const BOOLEAN_FRIENDLY_HINTS: Record<string, string> = {
+		cache: 'Reuse system prompt and tool schemas across turns.',
+		stream: 'Show tokens live while the step is running.'
+	};
+
+	type EditorKind = 'model' | 'select' | 'switch' | 'multiline' | 'structured' | 'scope' | 'text';
+
+	function editorKind(field: WasmCapabilityField): EditorKind {
+		if (field.name === 'model' && isAiModelCapableStep) return 'model';
+		if (field.name === 'scope') return 'scope';
+		if (field.type === 'boolean' || field.name === 'cache' || field.name === 'stream') {
+			return 'switch';
+		}
+		if ((field.enum && field.enum.length > 0) || AI_CHOICE_OPTIONS[field.name]) {
+			return 'select';
+		}
+		if (STRUCTURED_CODE_FIELDS.has(field.name)) return 'structured';
+		if (
+			MULTILINE_TEXT_FIELDS.has(field.name) ||
+			field.format === 'textarea' ||
+			field.format === 'markdown'
+		) {
+			return 'multiline';
+		}
+		return 'text';
+	}
+
+	function choiceOptions(field: WasmCapabilityField): Array<{ value: string; label: string }> {
+		if (field.enum && field.enum.length > 0) {
+			return field.enum.map((v) => ({ value: v, label: v }));
+		}
+		return AI_CHOICE_OPTIONS[field.name] ?? [];
 	}
 </script>
 
@@ -489,73 +862,436 @@
 			{/if}
 		</PanelSection>
 
-		<PanelSection title="Values in">
-			{#if currentCapability && currentCapability.inputs.length > 0}
-				{#each currentCapability.inputs as field (field.name)}
-					{@const missingRequired =
-						!readonly && field.required && !(schemaInputsDraft[field.name] ?? '').trim()}
-					{@const help = fieldHelp(field)}
-					<div>
-						<label
-							for={`cap-input-${field.name}`}
-							class="mb-1 flex items-center justify-between text-meta text-secondary"
-						>
-							<span>
-								{fieldWords(field)}
-								{#if field.required}
-									<span class="text-failed-text" aria-label="required">*</span>
+		<section
+			class="border-b border-hairline px-4 py-3"
+			aria-labelledby="panel-values-in-title"
+			data-panel-section="Values in"
+		>
+			<div class="flex items-center justify-between gap-2">
+				<h3 id="panel-values-in-title" class="text-meta font-medium text-muted">Values in</h3>
+				{#if canTestStep}
+					<button
+						type="button"
+						class="text-meta font-medium text-link hover:text-link-hover"
+						onclick={handleTestStepClick}
+						data-testid="agent-test-step-btn"
+					>
+						Test this step…
+					</button>
+				{/if}
+			</div>
+			<div class="mt-2 space-y-3">
+				{#if currentCapability && currentCapability.inputs.length > 0}
+					{#each currentCapability.inputs as field (field.name)}
+						{@const rawVal = schemaInputsDraft[field.name] ?? ''}
+						{@const missingRequired = !readonly && field.required && !rawVal.trim()}
+						{@const help = fieldHelp(field)}
+						{@const kind = editorKind(field)}
+						{@const forcedCode = Boolean(codeModeFields[field.name])}
+
+						{#if kind === 'model'}
+							<div data-testid="cap-field-{field.name}">
+								<ModelPicker
+									id={`cap-input-${field.name}`}
+									label={fieldWords(field)}
+									value={rawVal}
+									provider={selectedAiProvider}
+									lispExpr={true}
+									{suggestions}
+									disabled={readonly}
+									required={field.required}
+									invalid={missingRequired}
+									describedBy={help ? `cap-input-hint-${field.name}` : undefined}
+									onchange={(nextVal: string) => setSchemaField(field.name, nextVal, false)}
+									oncommit={settle}
+								/>
+								{#if help}
+									<p id={`cap-input-hint-${field.name}`} class={HINT_CLASS}>{help}</p>
 								{/if}
-							</span>
-							<span class="text-muted">{dataTypeWords(field.type)}</span>
-						</label>
-						<input
-							id={`cap-input-${field.name}`}
-							type="text"
-							list="agent-expr-suggestions"
-							disabled={readonly}
-							aria-describedby={help ? `cap-input-hint-${field.name}` : undefined}
-							aria-invalid={missingRequired ? true : undefined}
-							value={schemaInputsDraft[field.name] ?? ''}
-							oninput={(e) => {
-								schemaInputsDraft = { ...schemaInputsDraft, [field.name]: e.currentTarget.value };
-								typed();
-							}}
-							onblur={settle}
-							class={missingRequired
-								? `${CODE_FIELD_CLASS} border-failed focus:border-failed`
-								: CODE_FIELD_CLASS}
-						/>
-						<!-- What the field is for, in full: a placeholder would be cut off at the field's width. -->
-						{#if help}
-							<p id={`cap-input-hint-${field.name}`} class={HINT_CLASS}>{help}</p>
+								{#if missingRequired}
+									<p
+										class="mt-1 text-meta text-failed-text"
+										data-testid={`cap-input-required-${field.name}`}
+									>
+										Required
+									</p>
+								{/if}
+							</div>
+						{:else if kind === 'switch'}
+							{@const trimmedBool = rawVal.trim()}
+							{@const isBoolLiteral =
+								trimmedBool === '' || trimmedBool === 'true' || trimmedBool === 'false'}
+							<div data-testid="cap-field-{field.name}">
+								{#if isBoolLiteral && !forcedCode}
+									<PanelSwitch
+										checked={trimmedBool === 'true'}
+										label={fieldWords(field)}
+										hint={help || BOOLEAN_FRIENDLY_HINTS[field.name] || ''}
+										disabled={readonly}
+										onchange={(nextBool) => {
+											setSchemaField(field.name, nextBool ? 'true' : 'false', true);
+										}}
+									/>
+									{#if !readonly}
+										<button
+											type="button"
+											class="mt-1 text-2xs text-muted hover:text-ink"
+											onclick={() => (codeModeFields = { ...codeModeFields, [field.name]: true })}
+										>
+											Use expression
+										</button>
+									{/if}
+								{:else}
+									<div class="mb-1 flex items-center justify-between text-meta text-secondary">
+										<label for={`cap-input-${field.name}`}>{fieldWords(field)}</label>
+										{#if isBoolLiteral && !readonly}
+											<button
+												type="button"
+												class="text-2xs text-link hover:text-link-hover"
+												onclick={() =>
+													(codeModeFields = { ...codeModeFields, [field.name]: false })}
+											>
+												Use toggle
+											</button>
+										{/if}
+									</div>
+									<input
+										id={`cap-input-${field.name}`}
+										type="text"
+										list="agent-expr-suggestions"
+										disabled={readonly}
+										value={rawVal}
+										oninput={(e) => setSchemaField(field.name, e.currentTarget.value)}
+										onblur={settle}
+										class={CODE_FIELD_CLASS}
+									/>
+									{#if help}
+										<p id={`cap-input-hint-${field.name}`} class={HINT_CLASS}>{help}</p>
+									{/if}
+								{/if}
+							</div>
+						{:else if kind === 'select'}
+							{@const opts = choiceOptions(field)}
+							{@const lit = literalText(rawVal)}
+							{@const isChoiceMatch =
+								lit !== null && (lit === '' || opts.some((o) => o.value === lit))}
+							<div data-testid="cap-field-{field.name}">
+								<div class="mb-1 flex items-center justify-between text-meta text-secondary">
+									<label for={`cap-input-${field.name}`}>
+										{fieldWords(field)}
+										{#if field.required}
+											<span class="text-failed-text" aria-label="required">*</span>
+										{/if}
+									</label>
+									{#if !readonly}
+										<button
+											type="button"
+											class="text-2xs text-link hover:text-link-hover"
+											onclick={() =>
+												(codeModeFields = { ...codeModeFields, [field.name]: !forcedCode })}
+										>
+											{forcedCode || !isChoiceMatch ? 'Choices' : 'Code'}
+										</button>
+									{/if}
+								</div>
+								{#if isChoiceMatch && !forcedCode}
+									<select
+										id={`cap-input-${field.name}`}
+										disabled={readonly}
+										value={lit ?? ''}
+										aria-describedby={help ? `cap-input-hint-${field.name}` : undefined}
+										aria-invalid={missingRequired ? true : undefined}
+										onchange={(e) => {
+											const nextChoice = e.currentTarget.value;
+											setSchemaField(field.name, nextChoice ? textLiteral(nextChoice) : '', true);
+										}}
+										class={missingRequired
+											? `${FIELD_CLASS} border-failed focus:border-failed`
+											: FIELD_CLASS}
+									>
+										<option value="">Default</option>
+										{#each opts as opt (opt.value)}
+											<option value={opt.value}>{opt.label}</option>
+										{/each}
+									</select>
+								{:else}
+									<input
+										id={`cap-input-${field.name}`}
+										type="text"
+										list="agent-expr-suggestions"
+										disabled={readonly}
+										value={rawVal}
+										aria-describedby={help ? `cap-input-hint-${field.name}` : undefined}
+										aria-invalid={missingRequired ? true : undefined}
+										oninput={(e) => setSchemaField(field.name, e.currentTarget.value)}
+										onblur={settle}
+										class={missingRequired
+											? `${CODE_FIELD_CLASS} border-failed focus:border-failed`
+											: CODE_FIELD_CLASS}
+									/>
+								{/if}
+								{#if help}
+									<p id={`cap-input-hint-${field.name}`} class={HINT_CLASS}>{help}</p>
+								{/if}
+								{#if missingRequired}
+									<p
+										class="mt-1 text-meta text-failed-text"
+										data-testid={`cap-input-required-${field.name}`}
+									>
+										Required
+									</p>
+								{/if}
+							</div>
+						{:else if kind === 'multiline'}
+							{@const lit = literalText(rawVal)}
+							{@const textMode = !forcedCode && lit !== null}
+							<div data-testid="cap-field-{field.name}">
+								<div class="mb-1 flex items-center justify-between gap-2 text-meta text-secondary">
+									<label for={`cap-input-${field.name}`}>
+										{fieldWords(field)}
+										{#if field.required}
+											<span class="text-failed-text" aria-label="required">*</span>
+										{/if}
+									</label>
+									<div class="flex items-center gap-2.5">
+										{#if !readonly && lit !== null}
+											<button
+												type="button"
+												class="text-2xs text-muted hover:text-ink"
+												onclick={() =>
+													(codeModeFields = { ...codeModeFields, [field.name]: !forcedCode })}
+											>
+												{forcedCode ? 'Text' : 'Code'}
+											</button>
+										{/if}
+										<button
+											type="button"
+											class="text-meta font-medium text-link hover:text-link-hover"
+											onclick={() =>
+												(expandedField = {
+													name: field.name,
+													title: fieldWords(field),
+													isCode: !textMode,
+													placeholder: help || undefined
+												})}
+											data-testid={`cap-expand-${field.name}`}
+										>
+											Expand
+										</button>
+									</div>
+								</div>
+								<textarea
+									id={`cap-input-${field.name}`}
+									rows={3}
+									disabled={readonly}
+									aria-describedby={help ? `cap-input-hint-${field.name}` : undefined}
+									aria-invalid={missingRequired ? true : undefined}
+									value={textMode ? (lit ?? '') : rawVal}
+									oninput={(e) => {
+										const nextText = e.currentTarget.value;
+										setSchemaField(
+											field.name,
+											textMode ? (nextText === '' ? '' : textLiteral(nextText)) : nextText
+										);
+									}}
+									onblur={settle}
+									class="{textMode ? AREA_CLASS : CODE_AREA_CLASS} resize-y {missingRequired
+										? 'border-failed focus:border-failed'
+										: ''}"></textarea>
+								{#if help}
+									<p id={`cap-input-hint-${field.name}`} class={HINT_CLASS}>{help}</p>
+								{/if}
+								{#if missingRequired}
+									<p
+										class="mt-1 text-meta text-failed-text"
+										data-testid={`cap-input-required-${field.name}`}
+									>
+										Required
+									</p>
+								{/if}
+							</div>
+						{:else if kind === 'structured'}
+							{@const syntaxWarn = structuredExprWarning(rawVal)}
+							<div data-testid="cap-field-{field.name}">
+								<div class="mb-1 flex items-center justify-between gap-2 text-meta text-secondary">
+									<label for={`cap-input-${field.name}`}>
+										{fieldWords(field)}
+										{#if field.required}
+											<span class="text-failed-text" aria-label="required">*</span>
+										{/if}
+									</label>
+									<button
+										type="button"
+										class="text-meta font-medium text-link hover:text-link-hover"
+										onclick={() =>
+											(expandedField = {
+												name: field.name,
+												title: fieldWords(field),
+												isCode: true
+											})}
+										data-testid={`cap-expand-${field.name}`}
+									>
+										Expand
+									</button>
+								</div>
+								<textarea
+									id={`cap-input-${field.name}`}
+									rows={4}
+									spellcheck="false"
+									disabled={readonly}
+									aria-describedby={help ? `cap-input-hint-${field.name}` : undefined}
+									aria-invalid={missingRequired || syntaxWarn ? true : undefined}
+									value={rawVal}
+									oninput={(e) => setSchemaField(field.name, e.currentTarget.value)}
+									onblur={settle}
+									class="{CODE_AREA_CLASS} resize-y {missingRequired || syntaxWarn
+										? 'border-failed focus:border-failed'
+										: ''}"></textarea>
+								{#if syntaxWarn}
+									<p class="mt-1 text-meta text-failed-text" data-testid={`cap-warn-${field.name}`}>
+										{syntaxWarn}
+									</p>
+								{/if}
+								{#if help}
+									<p id={`cap-input-hint-${field.name}`} class={HINT_CLASS}>{help}</p>
+								{/if}
+								{#if missingRequired}
+									<p
+										class="mt-1 text-meta text-failed-text"
+										data-testid={`cap-input-required-${field.name}`}
+									>
+										Required
+									</p>
+								{/if}
+							</div>
+						{:else if kind === 'scope'}
+							{@const parsedScope = parseScopeRuleLiteral(rawVal, tree)}
+							<div data-testid="cap-field-{field.name}">
+								<div class="mb-1 flex items-center justify-between text-meta text-secondary">
+									<label for={`cap-input-${field.name}`}>{fieldWords(field)}</label>
+									{#if !readonly && !scopeEditor}
+										<button
+											type="button"
+											class="text-2xs text-link hover:text-link-hover"
+											onclick={() =>
+												(codeModeFields = { ...codeModeFields, [field.name]: !forcedCode })}
+										>
+											{forcedCode || parsedScope === null ? 'Visual' : 'Code'}
+										</button>
+									{/if}
+								</div>
+								{#if scopeEditor}
+									{@render scopeEditor({
+										value: rawVal,
+										readonly,
+										onchange: (next) => setSchemaField(field.name, next, false),
+										oncommit: settle
+									})}
+								{:else if parsedScope !== null && !forcedCode}
+									<div id={`cap-input-${field.name}`} data-testid="agent-scope-visual">
+										<ScopeRuleEditor
+											kind="workflow"
+											tree={tree ?? undefined}
+											items={scopeWorkflowItems}
+											disabled={readonly}
+											allowAllByDefault={true}
+											bind:value={
+												() => parsedScope,
+												(nextRule: RunPermissionScopeRule) =>
+													setSchemaField(
+														field.name,
+														serializeScopeRuleLiteral(nextRule, tree),
+														true
+													)
+											}
+										/>
+										{#if rawVal.trim()}
+											<div class="mt-1 mono text-2xs text-muted">{rawVal}</div>
+										{/if}
+									</div>
+								{:else}
+									<input
+										id={`cap-input-${field.name}`}
+										type="text"
+										list="agent-expr-suggestions"
+										disabled={readonly}
+										value={rawVal}
+										placeholder={'{:allow {:tags ["ai-tool"]}}'}
+										oninput={(e) => setSchemaField(field.name, e.currentTarget.value)}
+										onblur={settle}
+										class={CODE_FIELD_CLASS}
+									/>
+								{/if}
+								{#if help}
+									<p id={`cap-input-hint-${field.name}`} class={HINT_CLASS}>{help}</p>
+								{/if}
+							</div>
+						{:else}
+							<div>
+								<label
+									for={`cap-input-${field.name}`}
+									class="mb-1 flex items-center justify-between text-meta text-secondary"
+								>
+									<span>
+										{fieldWords(field)}
+										{#if field.required}
+											<span class="text-failed-text" aria-label="required">*</span>
+										{/if}
+									</span>
+									<span class="text-muted">{dataTypeWords(field.type)}</span>
+								</label>
+								<input
+									id={`cap-input-${field.name}`}
+									type="text"
+									inputmode={field.type === 'integer' || field.type === 'number'
+										? 'decimal'
+										: undefined}
+									list="agent-expr-suggestions"
+									disabled={readonly}
+									aria-describedby={help ? `cap-input-hint-${field.name}` : undefined}
+									aria-invalid={missingRequired ? true : undefined}
+									value={rawVal}
+									oninput={(e) => setSchemaField(field.name, e.currentTarget.value)}
+									onblur={settle}
+									class={missingRequired
+										? `${CODE_FIELD_CLASS} border-failed focus:border-failed`
+										: CODE_FIELD_CLASS}
+								/>
+								<!-- What the field is for, in full: a placeholder would be cut off at the field's width. -->
+								{#if help}
+									<p id={`cap-input-hint-${field.name}`} class={HINT_CLASS}>{help}</p>
+								{/if}
+								{#if missingRequired}
+									<p
+										class="mt-1 text-meta text-failed-text"
+										data-testid={`cap-input-required-${field.name}`}
+									>
+										Required
+									</p>
+								{/if}
+							</div>
 						{/if}
-						{#if missingRequired}
-							<p
-								class="mt-1 text-meta text-failed-text"
-								data-testid={`cap-input-required-${field.name}`}
-							>
-								Required
-							</p>
-						{/if}
-					</div>
-				{/each}
-				<datalist id="agent-expr-suggestions">
-					{#each suggestions as sym (sym)}
-						<option value={sym}></option>
 					{/each}
-				</datalist>
-			{/if}
-			<KeyValueEditor
-				label={currentCapability && currentCapability.inputs.length > 0 ? 'Other values' : 'Values'}
-				bind:entries={extraInputsDraft}
-				{readonly}
-				keyPlaceholder="name"
-				valuePlaceholder="value"
-				{suggestions}
-				onchange={typed}
-				oncommit={settle}
-			/>
-		</PanelSection>
+					<datalist id="agent-expr-suggestions">
+						{#each suggestions as sym (sym)}
+							<option value={sym}></option>
+						{/each}
+					</datalist>
+				{/if}
+				<KeyValueEditor
+					label={currentCapability && currentCapability.inputs.length > 0
+						? 'Other values'
+						: 'Values'}
+					bind:entries={extraInputsDraft}
+					{readonly}
+					keyPlaceholder="name"
+					valuePlaceholder="value"
+					{suggestions}
+					onchange={typed}
+					oncommit={settle}
+				/>
+			</div>
+		</section>
 
 		{@render next?.()}
 
@@ -621,4 +1357,61 @@
 			</div>
 		</PanelMore>
 	</div>
+{/if}
+
+{#if expandedField}
+	{@const ef = expandedField}
+	{@const rawVal = schemaInputsDraft[ef.name] ?? ''}
+	{@const lit = literalText(rawVal)}
+	{@const textMode = !ef.isCode && lit !== null}
+	<Dialog
+		open={true}
+		title={ef.title}
+		width={640}
+		onclose={() => {
+			settle();
+			expandedField = null;
+		}}
+	>
+		<div class="mt-4 space-y-3" data-testid="agent-expanded-editor">
+			<textarea
+				rows={14}
+				spellcheck={textMode}
+				disabled={readonly}
+				placeholder={ef.placeholder}
+				value={textMode ? (lit ?? '') : rawVal}
+				oninput={(e) => {
+					const nextText = e.currentTarget.value;
+					setSchemaField(
+						ef.name,
+						textMode ? (nextText === '' ? '' : textLiteral(nextText)) : nextText
+					);
+				}}
+				onblur={settle}
+				class="w-full rounded-control border border-hairline bg-white p-3 text-support text-ink focus:border-border-focus {textMode
+					? ''
+					: 'mono'}"></textarea>
+			<div class="flex justify-end">
+				<Button
+					variant="primary"
+					onclick={() => {
+						settle();
+						expandedField = null;
+					}}
+				>
+					Done
+				</Button>
+			</div>
+		</div>
+	</Dialog>
+{/if}
+
+{#if testDialogOpen && detail}
+	<TestCapabilityDialog
+		bind:open={testDialogOpen}
+		agentId={agentIdDraft}
+		capabilityId={capabilityIdDraft}
+		connectionId={literalText(connectionDraft)}
+		initialInputs={buildInitialTestInputs()}
+	/>
 {/if}
