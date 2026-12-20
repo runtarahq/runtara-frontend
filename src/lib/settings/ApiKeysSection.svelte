@@ -412,7 +412,7 @@
 					</code>
 					<Button onclick={copyKey}>{copied ? 'Copied' : 'Copy'}</Button>
 					<Button onclick={copyMadeMcpConfig} testid="copy-mcp-config">
-						{mcpSnippetCopied ? 'MCP config copied' : 'Copy MCP config'}
+						{mcpSnippetCopied ? 'MCP JSON ready' : 'MCP config'}
 					</Button>
 					<Button
 						variant="text"

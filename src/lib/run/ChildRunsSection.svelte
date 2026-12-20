@@ -34,8 +34,6 @@
 		}
 		expanded = { ...expanded, [parentId]: true };
 	}
-
-	const shortId = (id: string) => (id.length > 8 ? id.slice(0, 8) : id);
 </script>
 
 {#if children.length > 0}
@@ -58,7 +56,7 @@
 							class="inline-flex min-h-7 items-center mono link"
 							href="/runs/{encodeURIComponent(c.id)}"
 						>
-							{shortId(c.id)}
+							{c.id}
 						</a>
 						<span class="min-w-0 flex-1 truncate font-medium text-ink">{c.workflowName}</span>
 						{#if c.runLabel}
@@ -112,7 +110,7 @@
 									{@const nl = runStatusLabel(nc.status)}
 									<li class="flex flex-wrap items-center gap-2 text-meta">
 										<a class="mono link" href="/runs/{encodeURIComponent(nc.id)}">
-											{shortId(nc.id)}
+											{nc.id}
 										</a>
 										<span class="min-w-0 flex-1 truncate text-ink">{nc.workflowName}</span>
 										<Status tone={nl.tone} text={statusHead(nc.statusText || nl.text)} />
