@@ -21,6 +21,7 @@
 		rangeBounds,
 		runHref
 	} from '#lib/domain/activity.js';
+	import { isEvalOutput, isEvalWorkflow } from '#lib/domain/eval-run.js';
 	import { clockSeconds, duration } from '#lib/domain/format.js';
 	import { runStatusLabel } from '#lib/domain/status.js';
 	import { topics } from '#lib/domain/topics.js';
@@ -30,6 +31,7 @@
 	import LoadError from '#lib/ui/LoadError.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import Status from '#lib/ui/Status.svelte';
+	import ActivityAiStrip from './ActivityAiStrip.svelte';
 	import LabelStatus from '#lib/run/LabelStatus.svelte';
 	import {
 		isWaitingTurn,
@@ -58,7 +60,8 @@
 		'suspended',
 		'running',
 		'completed',
-		'cancelled'
+		'cancelled',
+		'evals'
 	];
 	const RANGES: RunRange[] = ['today', 'yesterday', '7d', 'custom'];
 	// Links from before the API took the engine's words still open the same list.
@@ -140,9 +143,12 @@
 		!!(search || workflowId || runLabel || handoffs || show !== 'all' || range !== 'today')
 	);
 
-	// The workflows in scope, for the workflow filter.
-	let workflows = $state<{ id: string; name: string }[]>([]);
+	// The workflows in scope, for the workflow filter and eval detection.
+	let workflows = $state<{ id: string; name: string; slug?: string | null; tags: string[] }[]>([]);
+	let workflowsReady = $state(false);
+	let initialRunsSettled = $state(false);
 	$effect(() => {
+		workflowsReady = false;
 		void core
 			.workflows({
 				spaceId: runsScope.spaceId,
@@ -151,15 +157,38 @@
 				sort: 'name',
 				size: 200
 			})
-			.then((r) => (workflows = r.data.content.map((w) => ({ id: w.id, name: w.name }))))
-			.catch(() => (workflows = []));
+			.then(
+				(r) =>
+					(workflows = r.data.content.map((w) => ({
+						id: w.id,
+						name: w.name,
+						slug: w.slug,
+						tags: w.tags ?? []
+					})))
+			)
+			.catch(() => (workflows = []))
+			.finally(() => {
+				workflowsReady = true;
+			});
 	});
+	$effect(() => {
+		if (!runs.loading || runs.data !== null || runs.error !== null) {
+			initialRunsSettled = true;
+		}
+	});
+	const evalWorkflowIds = $derived(
+		new Set(workflows.filter((w) => isEvalWorkflow(w, tree)).map((w) => w.id))
+	);
 
 	const runs = useLive<Page<RunSummary>>(() => {
-		const q = query;
+		const singleEvalWorkflow =
+			show === 'evals' && !query.workflowId && evalWorkflowIds.size === 1
+				? [...evalWorkflowIds][0]
+				: undefined;
+		const q = singleEvalWorkflow ? { ...query, workflowId: singleEvalWorkflow } : query;
 		const onlyHandoffs = handoffs;
 		const sh: RunFilter = serverShow(show);
-		const n = size;
+		const n = show === 'evals' ? Math.max(size, 50) : size;
 		const liveBounds = rangeBounds(range, from, to, tz);
 		return {
 			topics: [topics.activity(runsScope)],
@@ -228,9 +257,36 @@
 	);
 	const s = $derived(summary.data);
 	const list = $derived(runs.data);
-	/** The rows this view shows: turned-away runs are not failures, so Failed leaves them out. */
+	let evalChecked = $state<Record<string, boolean | null>>({});
+	$effect(() => {
+		if (show !== 'evals' || !list?.content?.length) return;
+		const unknownCompleted = list.content
+			.filter(
+				(r) =>
+					r.status === 'completed' &&
+					!evalWorkflowIds.has(r.workflowId) &&
+					!(r.id in untrack(() => evalChecked))
+			)
+			.slice(0, 10);
+		for (const r of unknownCompleted) {
+			evalChecked = { ...untrack(() => evalChecked), [r.id]: null };
+			void core
+				.run(r.id)
+				.then((res) => {
+					evalChecked = { ...evalChecked, [r.id]: isEvalOutput(res.data.outputs) };
+				})
+				.catch(() => {
+					evalChecked = { ...evalChecked, [r.id]: false };
+				});
+		}
+	});
+	/** The rows this view shows: turned-away runs are not failures; Evals keeps eval workflows/outputs. */
 	const rows = $derived<LabelledRun[]>(
-		(list?.content ?? []).filter((r) => keepForShow(r as LabelledRun, show))
+		(list?.content ?? []).filter(
+			(r) =>
+				keepForShow(r as LabelledRun, show) &&
+				(show !== 'evals' || evalWorkflowIds.has(r.workflowId) || evalChecked[r.id] === true)
+		)
 	);
 
 	// What a waiting or turned-away row is about, looked up once per run and kept.
@@ -328,8 +384,9 @@
 			<option value="running">Running</option>
 			<option value="completed">Finished</option>
 			<option value="cancelled">Stopped</option>
+			<option value="evals">Evals</option>
 		</select>
-		<div class="hidden max-w-full overflow-x-auto sm:block" data-testid="show-filter">
+		<div class="hidden max-w-full overflow-x-auto sm:flex" data-testid="show-filter">
 			<Segmented
 				label="Show"
 				value={show}
@@ -345,7 +402,8 @@
 					{ value: 'suspended', label: 'Waiting' },
 					{ value: 'running', label: 'Running' },
 					{ value: 'completed', label: 'Finished' },
-					{ value: 'cancelled', label: 'Stopped' }
+					{ value: 'cancelled', label: 'Stopped' },
+					{ value: 'evals', label: 'Evals' }
 				]}
 			/>
 		</div>
@@ -398,7 +456,7 @@
 			{#each workflows as w (w.id)}<option value={w.id}>{w.name}</option>{/each}
 		</select>
 		<input
-			class="h-8 w-full rounded-control border border-hairline px-3 text-support focus:border-border-focus sm:w-72"
+			class="h-8 w-full rounded-control border border-hairline px-3 text-support focus:border-border-focus sm:max-w-52 sm:min-w-44 sm:flex-1"
 			placeholder="Search label, workflow or run id"
 			aria-label="Search runs"
 			bind:value={searchText}
@@ -459,6 +517,12 @@
 		{/if}
 	</div>
 
+	<ActivityAiStrip
+		scope={runsScope}
+		{workflows}
+		workflowsReady={workflowsReady && initialRunsSettled}
+	/>
+
 	{#if show === 'turned_away'}
 		<p class="mt-3 text-support text-secondary" data-testid="turned-away-explained">
 			Turned away runs are starts a workflow turned down without running: another run for the same
@@ -471,7 +535,7 @@
 		<LoadError what="Activity" onretry={() => void runs.refresh()} />
 	{/if}
 	{#if list}
-		{#if rows.length === 0 && (list.totalElements === 0 || list.totalElements <= list.content.length)}
+		{#if rows.length === 0 && (show === 'evals' || list.totalElements === 0 || list.totalElements <= list.content.length)}
 			<p class="mt-10 text-secondary" data-testid="activity-empty">
 				{!filtered && (s?.total ?? 0) === 0
 					? 'No runs yet. A run appears here the moment something starts a workflow.'
@@ -481,7 +545,7 @@
 			<!-- Scrollable table must be reachable by keyboard (WCAG scrollable-region-focusable). -->
 			<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 			<div
-				class="relative mt-4 overflow-x-auto rounded-container border border-hairline"
+				class="rhythm-16 relative overflow-x-auto rounded-container border border-hairline"
 				tabindex="0"
 				role="region"
 				aria-label="Activity"
@@ -506,6 +570,16 @@
 							{@const label = runStatusLabel(r.status)}
 							{@const reason = awayReason(r)}
 							{@const waits = isWaitingTurn(r)}
+							{@const datePrefix =
+								range !== 'today'
+									? new Intl.DateTimeFormat('en-GB', {
+											day: 'numeric',
+											month: 'short',
+											timeZone: tz
+										}).format(new Date(r.startedAt))
+									: null}
+							{@const timeText = clockSeconds(r.startedAt, tz)}
+							{@const visibleTime = datePrefix ? `${datePrefix} ${timeText}` : timeText}
 							<tr
 								class="cursor-pointer border-t border-row align-top hover:bg-tint sm:align-middle {reason !==
 								null
@@ -521,19 +595,12 @@
 								<td class="py-2.5 pr-4 pl-4 mono whitespace-nowrap text-secondary">
 									<a
 										href={runHref(r)}
-										class="inline-flex min-h-7 items-center hover:underline"
-										aria-label="Open {r.workflowName} at {clockSeconds(r.startedAt, tz)}"
+										class="inline-block min-h-7 leading-7 hover:underline"
+										aria-label="Open {r.workflowName} at {visibleTime}"
 									>
-										{#if range !== 'today'}
-											<span class="mr-1.5 font-sans text-muted">
-												{new Intl.DateTimeFormat('en-GB', {
-													day: 'numeric',
-													month: 'short',
-													timeZone: tz
-												}).format(new Date(r.startedAt))}
-											</span>
-										{/if}
-										{clockSeconds(r.startedAt, tz)}
+										{#if datePrefix}<span class="font-sans text-muted">
+												{datePrefix}
+											</span>{/if}{datePrefix ? ` ${timeText}` : timeText}
 									</a>
 								</td>
 								<td class="max-w-70 pr-4">
@@ -628,3 +695,9 @@
 		{/if}
 	{/if}
 </div>
+
+<style>
+	.rhythm-16 {
+		margin-top: 16px;
+	}
+</style>

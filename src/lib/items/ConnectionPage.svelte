@@ -26,6 +26,7 @@
 	import LoadError from '#lib/ui/LoadError.svelte';
 	import ItemHeader from './ItemHeader.svelte';
 	import ItemMissing from './ItemMissing.svelte';
+	import McpToolsDrawer from './McpToolsDrawer.svelte';
 	import SectionHead from './SectionHead.svelte';
 
 	// A connection's page (08): how it is doing and which workflows use it.
@@ -98,6 +99,7 @@
 	let settings = $state<SettingLine[] | null>(null);
 	/** Its connection type: whether it is signed in to (OAuth), and can be tested. */
 	let connType = $state<ConnectionType | null>(null);
+	let connectionDetail = $state<ConnectionDetail | null>(null);
 	let settingsSeq = 0;
 	async function loadSettings(cid: string) {
 		const seq = ++settingsSeq;
@@ -106,17 +108,43 @@
 			const detail = res.connection;
 			const type = types.connectionTypes.find((t) => t.integrationId === detail.integrationId);
 			if (seq !== settingsSeq) return;
+			connectionDetail = detail;
 			connType = type ?? null;
 			settings =
 				type && detail.editProjection ? settingsOf(editFields(type), detail.editProjection) : [];
 		} catch {
 			// Best effort: the page reads fine without them.
-			if (seq === settingsSeq) settings = [];
+			if (seq === settingsSeq) {
+				connectionDetail = null;
+				settings = [];
+			}
 		}
 	}
 	$effect(() => {
 		// Keyed on the overview's copy of the connection, so a save or reconnect reloads them.
 		if (c) void loadSettings(c.id);
+	});
+
+	const isMcpConnection = $derived(
+		connectionDetail?.integrationId === 'mcp' ||
+			connType?.integrationId === 'mcp' ||
+			c?.app?.trim().toLowerCase() === 'mcp' ||
+			c?.app?.trim().toLowerCase().includes('mcp') ||
+			false
+	);
+
+	const mcpToolScope = $derived.by((): string[] => {
+		const raw = connectionDetail?.editProjection?.values?.tool_scope;
+		if (Array.isArray(raw)) {
+			return raw.filter((v): v is string => typeof v === 'string' && v.trim().length > 0);
+		}
+		if (typeof raw === 'string' && raw.trim()) {
+			return raw
+				.split(/[,\n]/)
+				.map((s) => s.trim())
+				.filter(Boolean);
+		}
+		return [];
 	});
 
 	$effect(() => {
@@ -355,6 +383,17 @@
 						{/each}
 					</dl>
 				</section>
+			{/if}
+
+			{#if isMcpConnection}
+				<McpToolsDrawer
+					connectionId={c.id}
+					connectionTitle={c.title}
+					toolScope={mcpToolScope}
+					canTest={can('workflow:execute')}
+					canEdit={can('connection:update')}
+					oneditscope={() => edit(false)}
+				/>
 			{/if}
 
 			<section class="mt-8" aria-label="Used by" data-testid="used-by">

@@ -927,4 +927,80 @@ describe('RunOverlayController (Chromium browser)', () => {
 		expect(controller.stepsById?.['log-total']?.status).toBe('completed');
 		controller.destroy();
 	});
+
+	it('streams run.output SSE chunks into streamByTurn and renders iteration count on RunBadge', async () => {
+		vi.spyOn(liveApi, 'setTopics').mockResolvedValue({
+			data: { topics: ['run:run_stream'], cursor: '1' },
+			cursor: '1'
+		});
+		activeLiveClient = createLiveClient({ fetch: () => new Promise(() => {}) });
+		installLiveClient(activeLiveClient);
+		activeLiveClient.manager.handleReady({
+			clientId: 'c1',
+			cursor: '1',
+			resumed: false,
+			topics: []
+		});
+
+		vi.spyOn(core, 'run').mockResolvedValue({
+			data: makeRunDetail({ id: 'run_stream', status: 'running' }),
+			cursor: '1'
+		});
+		vi.spyOn(core, 'steps').mockResolvedValue({
+			data: {
+				count: 1,
+				instanceId: 'run_stream',
+				workflowId: 'wf_1',
+				limit: 100,
+				offset: 0,
+				totalCount: 1,
+				steps: [
+					makeStep('turns', {
+						stepType: 'While',
+						kindLabel: 'While',
+						iterationStats: { completed: 5, total: 6, failed: 0 }
+					})
+				]
+			},
+			cursor: '1'
+		});
+
+		const controller = new RunOverlayController();
+		controller.setRunId('run_stream');
+		await vi.waitFor(() => {
+			expect(controller.stepsById?.['turns']?.iterationStats?.total).toBe(6);
+		});
+
+		activeLiveClient.manager.handleEvent({
+			cursor: '2',
+			type: 'run.output',
+			at: '2026-11-28T00:00:01Z',
+			topics: ['run:run_stream'],
+			data: { runId: 'run_stream', output: { turn: 0, text: 'Drafting ', done: false } }
+		});
+		activeLiveClient.manager.handleEvent({
+			cursor: '3',
+			type: 'run.output',
+			at: '2026-11-28T00:00:02Z',
+			topics: ['run:run_stream'],
+			data: { runId: 'run_stream', output: { turn: 0, text: 'answer.', done: true } }
+		});
+
+		expect(controller.streamByTurn[0]).toEqual({
+			turn: 0,
+			text: 'Drafting answer.',
+			done: true
+		});
+
+		const RunBadgeMod = await import('../canvas/RunBadge.svelte');
+		const badgeScreen = await render(RunBadgeMod.default, {
+			step: controller.stepsById!['turns']
+		});
+		await expect
+			.element(badgeScreen.getByTestId('studio-node-run-iterations'))
+			.toHaveTextContent('×6');
+		await badgeScreen.unmount();
+
+		controller.destroy();
+	});
 });

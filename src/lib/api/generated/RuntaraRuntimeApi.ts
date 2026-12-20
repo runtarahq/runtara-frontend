@@ -374,6 +374,18 @@ export interface AiToolState {
   tool?: null | AiTool;
 }
 
+/** Response for `GET /api/runtime/spaces/{spaceId}/ai-usage`. */
+export interface AiUsageRollupResponse {
+  byModel: ModelUsageBreakdownDto[];
+  byWorkflow: WorkflowUsageBreakdownDto[];
+  cut?: string | null;
+  since: string;
+  spaceId: string;
+  /** Aggregated AI token and cost totals. */
+  totals: TokenUsageTotalsDto;
+  until: string;
+}
+
 export interface AnswerManyItemDto {
   decisionId: string;
   value: any;
@@ -452,6 +464,23 @@ export interface ApiResponseAiToolState {
     mcpAddress: string;
     status: AiToolStatus;
     tool?: null | AiTool;
+  };
+  message: string;
+  success: boolean;
+}
+
+/** Generic API response wrapper */
+export interface ApiResponseAiUsageRollupResponse {
+  /** Response for `GET /api/runtime/spaces/{spaceId}/ai-usage`. */
+  data: {
+    byModel: ModelUsageBreakdownDto[];
+    byWorkflow: WorkflowUsageBreakdownDto[];
+    cut?: string | null;
+    since: string;
+    spaceId: string;
+    /** Aggregated AI token and cost totals. */
+    totals: TokenUsageTotalsDto;
+    until: string;
   };
   message: string;
   success: boolean;
@@ -953,6 +982,15 @@ export interface ApiResponseSpacesResponse {
   data: {
     dimensions: Dimension[];
     spaces: Space[];
+  };
+  message: string;
+  success: boolean;
+}
+
+/** Generic API response wrapper */
+export interface ApiResponseStarterTemplatesResponse {
+  data: {
+    templates: StarterTemplateDto[];
   };
   message: string;
   success: boolean;
@@ -1463,6 +1501,7 @@ export interface ApiResponseWorkflowDto {
      * Defaults to "/" (root folder)
      */
     path?: string;
+    publishedAgent?: null | PublishedWorkflowAgentDto;
     /**
      * Stable, per-tenant-unique capability id — the workflow-as-agent exports
      * `runtara:agent-<slug>/capabilities`. Auto-derived from the name at
@@ -3291,6 +3330,33 @@ export interface ListConnectionsResponse {
   success: boolean;
 }
 
+export interface LlmModelInfo {
+  inputModalities?: string[] | null;
+  lifecycleStatus?: string | null;
+  modelId: string;
+  modelName: string;
+  outputModalities?: string[] | null;
+  provider: string;
+  recommendedForAiAgent: boolean;
+  supportsConverse?: boolean | null;
+  supportsStructuredOutput?: boolean | null;
+  supportsSystemPrompt?: boolean | null;
+  supportsToolUse?: boolean | null;
+  verified?: boolean | null;
+}
+
+export interface LlmModelsCatalogResponse {
+  generatedAt?: string | null;
+  models: LlmModelInfo[];
+  region?: string | null;
+  source: string;
+}
+
+export interface LlmModelsErrorResponse {
+  error: string;
+  models: LlmModelInfo[];
+}
+
 /** Reference to data at a path (e.g., "data.user.name", "variables.count") */
 export type MappingValue =
   | (ReferenceValue & {
@@ -3308,6 +3374,11 @@ export interface Member {
   role: MemberRole;
   you: boolean;
 }
+
+/** Per-model token and cost breakdown. */
+export type ModelUsageBreakdownDto = TokenUsageTotalsDto & {
+  model: string;
+};
 
 /** Request to move a workflow to a different folder */
 export interface MoveWorkflowRequest {
@@ -3790,6 +3861,19 @@ export interface Position {
   steps?: string[];
   /** What would wake it, in a stable order. */
   wakes: ParkedOn[];
+}
+
+/**
+ * Published workflow-agent registration metadata attached to workflows when
+ * currently staged as a callable agent.
+ */
+export interface PublishedWorkflowAgentDto {
+  slug: string;
+  /**
+   * @format int32
+   * @min 0
+   */
+  version: number;
 }
 
 /**
@@ -4496,6 +4580,23 @@ export interface Start {
   type: StartType;
 }
 
+export interface StarterTemplateDto {
+  /** Discovery category / tag (e.g., "ai-agent", "eval", "approvals"). */
+  category: string;
+  /** Human-readable description. */
+  description: string;
+  /** Stable identifier, e.g. "ai-agent", "document-extraction-eval", "approval-tool". */
+  id: string;
+  /** Complete runnable Runtara Lisp source. */
+  lispSource: string;
+  /** Display name. */
+  name: string;
+}
+
+export interface StarterTemplatesResponse {
+  templates: StarterTemplateDto[];
+}
+
 /** A filter on a run's published state (what its SetState steps wrote). */
 export interface StateFilterDto {
   /** A top-level state field. */
@@ -4610,6 +4711,8 @@ export interface StepSummariesResponseData {
 export interface StepSummaryResponse {
   /** Full execution attempt history for this step */
   attempts?: RunStepAttempt[];
+  /** Ordered list of direct child scope IDs executed inside a loop/split step */
+  childScopeIds?: string[] | null;
   /**
    * When the step completed (null if still running or `not_run`)
    * @format date-time
@@ -4624,6 +4727,8 @@ export interface StepSummaryResponse {
    * @format int64
    */
   durationMs?: number | null;
+  /** Effect identifier for Agent/Fail steps (e.g., "ai-tools/chat-turn") */
+  effect?: string | null;
   /** Error details (if failed) */
   error?: any;
   /**
@@ -4636,6 +4741,12 @@ export interface StepSummaryResponse {
   fromVersion?: number | null;
   /** Step input data */
   inputs?: any;
+  /**
+   * 0-based iteration index for steps executed inside a loop/split scope
+   * @format int32
+   * @min 0
+   */
+  iterationIndex?: number | null;
   /** Loop iteration summary stats, if applicable */
   iterationStats?: any;
   /** UI-friendly step kind label */
@@ -4645,6 +4756,8 @@ export interface StepSummaryResponse {
    * @format int64
    */
   launchedAtMs?: number | null;
+  /** Whether the author explicitly named this step */
+  named?: boolean;
   /**
    * 1-based step number in graph execution order
    * @format int32
@@ -4759,6 +4872,57 @@ export interface TestAgentResponse {
   maxMemoryMb?: number | null;
   output?: any;
   success: boolean;
+}
+
+/** Aggregated AI token and cost totals. */
+export interface TokenUsageTotalsDto {
+  /**
+   * Input tokens served from provider prompt cache.
+   * @format int64
+   * @min 0
+   */
+  cacheReadTokens: number;
+  /**
+   * Input tokens written to provider prompt cache.
+   * @format int64
+   * @min 0
+   */
+  cacheWriteTokens: number;
+  /**
+   * Total completed AI step calls.
+   * @format int64
+   * @min 0
+   */
+  calls: number;
+  /**
+   * Total output/completion tokens.
+   * @format int64
+   * @min 0
+   */
+  completionTokens: number;
+  /**
+   * Estimated USD cost computed at read time (`None` when unpriced / custom model).
+   * @format double
+   */
+  estimatedCostUsd?: number | null;
+  /**
+   * Total input/prompt tokens (including cached tokens).
+   * @format int64
+   * @min 0
+   */
+  promptTokens: number;
+  /**
+   * Distinct runs (`instance_id`) that made at least one AI call in the rollup.
+   * @format int64
+   * @min 0
+   */
+  runsCount: number;
+  /**
+   * Sum of `prompt_tokens + completion_tokens`.
+   * @format int64
+   * @min 0
+   */
+  totalTokens: number;
 }
 
 /** Response payload for `PUT /api/live/clients/{clientId}/topics`. */
@@ -5318,6 +5482,7 @@ export interface WorkflowDto {
    * Defaults to "/" (root folder)
    */
   path?: string;
+  publishedAgent?: null | PublishedWorkflowAgentDto;
   /**
    * Stable, per-tenant-unique capability id — the workflow-as-agent exports
    * `runtara:agent-<slug>/capabilities`. Auto-derived from the name at
@@ -5600,11 +5765,13 @@ export interface WorkflowSummary {
   needsAttention: boolean;
   needsConnection?: string | null;
   owner?: null | OwnerRef;
+  publishedAgent?: null | PublishedWorkflowAgentDto;
   /** @format int64 */
   runsToday: number;
   /** @format int64 */
   samplesReceived: number;
   shares: string[];
+  slug?: string | null;
   spaceId: string;
   spacePath: string;
   start?: null | Start;
@@ -5614,6 +5781,13 @@ export interface WorkflowSummary {
   tags: string[];
   updated: string;
 }
+
+/** Per-workflow token, cost, and model breakdown. */
+export type WorkflowUsageBreakdownDto = TokenUsageTotalsDto & {
+  byModel: ModelUsageBreakdownDto[];
+  workflowId: string;
+  workflowName: string;
+};
 
 /** Response returned when workflow validation fails */
 export interface WorkflowValidationErrorResponse {
@@ -7286,6 +7460,35 @@ export class Api<
     /**
      * No description
      *
+     * @tags metadata
+     * @name GetLlmModelsHandler
+     * @summary Get static LLM model metadata, for choosing the model a workflow calls.
+     * @request GET:/api/runtime/metadata/llm-models
+     * @secure
+     */
+    getLlmModelsHandler: (
+      query?: {
+        /**
+         * Provider or connection integration ID: "bedrock" (default), "aws_credentials",
+         * "bedrock_api_key", "openai", "openai_api_key", "gemini", "gemini_api_key",
+         * "anthropic", "anthropic_api_key", "mistral", "mistral_api_key", "openai_compatible".
+         */
+        provider?: string;
+      },
+      params: RequestParams = {},
+    ) =>
+      this.request<LlmModelsCatalogResponse, LlmModelsErrorResponse>({
+        path: `/api/runtime/metadata/llm-models`,
+        method: "GET",
+        query: query,
+        secure: true,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
      * @tags operations-controller
      * @name OperationProcesses
      * @request GET:/api/runtime/operations/processes
@@ -7788,6 +7991,37 @@ export class Api<
      * No description
      *
      * @tags spaces-controller
+     * @name GetSpaceAiUsage
+     * @request GET:/api/runtime/spaces/{spaceId}/ai-usage
+     * @secure
+     */
+    getSpaceAiUsage: (
+      spaceId: string,
+      query?: {
+        /** Optional cut space ID (secondary dimension filter). */
+        cut?: string;
+        /** Inclusive window start timestamp (RFC 3339; defaults to 7 days before `until`). */
+        since?: string;
+        /** Inclusive window end timestamp (RFC 3339; defaults to now). */
+        until?: string;
+        /** Optional single workflow ID filter within the space. */
+        workflowId?: string;
+      },
+      params: RequestParams = {},
+    ) =>
+      this.request<ApiResponseAiUsageRollupResponse, ErrorResponse>({
+        path: `/api/runtime/spaces/${spaceId}/ai-usage`,
+        method: "GET",
+        query: query,
+        secure: true,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags spaces-controller
      * @name GetSpaceGroups
      * @request GET:/api/runtime/spaces/{spaceId}/groups
      * @secure
@@ -7875,6 +8109,23 @@ export class Api<
         body: data,
         secure: true,
         type: "application/json",
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags onboarding-controller
+     * @name ListTemplatesHandler
+     * @request GET:/api/runtime/templates
+     * @secure
+     */
+    listTemplatesHandler: (params: RequestParams = {}) =>
+      this.request<ApiResponseStarterTemplatesResponse, any>({
+        path: `/api/runtime/templates`,
+        method: "GET",
+        secure: true,
         format: "json",
         ...params,
       }),
@@ -9028,10 +9279,10 @@ export class Api<
          * @min 0
          */
         offset?: number | null;
-        /** Sort order: "asc" (oldest first) or "desc" (newest first, default) */
+        /** Sort order: "asc" (oldest first) or "desc" (newest first when legacy filters are set, else "asc") */
         sortOrder?: string | null;
         /**
-         * Filter by status: "running", "suspended", "completed", or "failed".
+         * Filter by status: "running", "suspended", "completed", "failed", or "not_run".
          * An unfinished step reads "suspended" while its instance is suspended
          * and takes the instance's status once the instance is terminal.
          */
@@ -9049,6 +9300,12 @@ export class Api<
          * (step IDs containing commas cannot be filtered on)
          */
         stepIds?: string | null;
+        /**
+         * When true, emit one enriched RunStep per executed loop/split iteration
+         * instead of collapsing scoped steps into a single representative row
+         * (defaults to false for backwards compatibility).
+         */
+        expandScopes?: boolean | null;
       },
       params: RequestParams = {},
     ) =>

@@ -222,11 +222,11 @@ export function recordHref(workflowId: string, label: string): string {
 // Activity's status filter: Turned away is its own value, off by default in Failed (16).
 // ---------------------------------------------------------------------------
 
-export type ActivityShow = RunFilter | 'turned_away';
+export type ActivityShow = RunFilter | 'turned_away' | 'evals';
 
-/** What Activity asks the server for: it has no Turned away value, so that view reads All. */
+/** What Activity asks the server for: it has no Turned away or Evals value, so those views read All. */
 export function serverShow(show: ActivityShow): RunFilter {
-	return show === 'turned_away' ? 'all' : show;
+	return show === 'turned_away' || show === 'evals' ? 'all' : show;
 }
 
 /** Whether a listed run stays in the view: turned-away runs only under Turned away and All. */

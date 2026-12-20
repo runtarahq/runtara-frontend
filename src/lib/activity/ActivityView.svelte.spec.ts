@@ -1018,4 +1018,196 @@ describe('ActivityView (M2)', () => {
 			.toBe(false);
 		await screen.unmount();
 	});
+
+	it('renders ActivityAiStrip with 16px rhythm and filters by Evals (F11 + F14)', async () => {
+		const urlBox = $state({ current: new URL('http://localhost/s/marketing/activity') });
+		mockPageUrl.getUrl = () => urlBox.current;
+		mockGoto.mockImplementation((u) => {
+			if (u instanceof URL) urlBox.current = u;
+			return Promise.resolve();
+		});
+
+		const evalRun: RunSummary = {
+			id: 'run_eval',
+			workflowId: 'wf_eval',
+			workflowName: 'Document extraction eval',
+			spaceId: 'sp_mkt',
+			spacePath: 'Marketing',
+			startedBy: 'Manual',
+			startedAt: new Date().toISOString(),
+			durationMs: 900,
+			status: 'completed',
+			statusText: 'Finished',
+			decisionId: null
+		};
+		const normalRun: RunSummary = {
+			id: 'run_normal',
+			workflowId: 'wf_normal',
+			workflowName: 'Monthly sales report',
+			spaceId: 'sp_mkt',
+			spacePath: 'Marketing',
+			startedBy: 'Manual',
+			startedAt: new Date().toISOString(),
+			durationMs: 21,
+			status: 'completed',
+			statusText: 'Finished',
+			decisionId: null
+		};
+		const page = (content: RunSummary[]): Page<RunSummary> => ({
+			content,
+			number: 0,
+			size: 50,
+			totalElements: content.length,
+			totalPages: 1,
+			first: true,
+			last: true,
+			numberOfElements: content.length
+		});
+
+		vi.spyOn(core, 'workflows').mockResolvedValue({
+			data: {
+				...page([]),
+				content: [
+					{
+						id: 'wf_eval',
+						name: 'Document extraction eval',
+						slug: 'document-extraction-eval',
+						spaceId: 'sp_mkt',
+						spacePath: 'Marketing',
+						tags: [],
+						shares: [],
+						owner: null,
+						start: null,
+						stepCount: 3,
+						needsConnection: null,
+						samplesReceived: 0,
+						lastRun: null,
+						latestFailedRunId: null,
+						status: { tone: 'ok', text: 'Healthy' },
+						needsAttention: false,
+						runsToday: 1,
+						updated: '2026-12-19T12:00:00Z'
+					},
+					{
+						id: 'wf_normal',
+						name: 'Monthly sales report',
+						slug: 'monthly-sales-report',
+						spaceId: 'sp_mkt',
+						spacePath: 'Marketing',
+						tags: [],
+						shares: [],
+						owner: null,
+						start: null,
+						stepCount: 2,
+						needsConnection: null,
+						samplesReceived: 0,
+						lastRun: null,
+						latestFailedRunId: null,
+						status: { tone: 'ok', text: 'Healthy' },
+						needsAttention: false,
+						runsToday: 1,
+						updated: '2026-12-19T12:00:00Z'
+					}
+				],
+				totalElements: 2,
+				numberOfElements: 2
+			},
+			cursor: '1'
+		});
+		vi.spyOn(core, 'runs').mockResolvedValue({
+			data: page([normalRun, evalRun]),
+			cursor: '1'
+		});
+		vi.spyOn(core, 'runSummary').mockResolvedValue({ data: summary(), cursor: '1' });
+		vi.spyOn(core, 'spaceAiUsage').mockResolvedValue({
+			spaceId: 'sp_mkt',
+			cut: null,
+			since: '2026-12-13T00:00:00Z',
+			until: '2026-12-20T00:00:00Z',
+			totals: {
+				runsCount: 12,
+				calls: 36,
+				promptTokens: 100_000,
+				completionTokens: 20_000,
+				cacheReadTokens: 80_000,
+				cacheWriteTokens: 0,
+				totalTokens: 120_000,
+				estimatedCostUsd: 0.42
+			},
+			byModel: [],
+			byWorkflow: []
+		});
+		vi.spyOn(core, 'run').mockImplementation((id) =>
+			Promise.resolve({
+				data: {
+					...(id === 'run_eval' ? evalRun : normalRun),
+					version: 5,
+					usedVersion: 5,
+					startedByAt: evalRun.startedAt,
+					failedStep: null,
+					retriedAt: null,
+					retriedFromStep: null,
+					terminationType: 'normal_completion',
+					executionPhase: null,
+					queueDurationSeconds: 0,
+					maxMemoryMb: 64,
+					outputs:
+						id === 'run_eval'
+							? {
+									cases: 1,
+									fields: 12,
+									correct: 12,
+									accuracy: 1,
+									failed: 0,
+									results: [{ fields: 12, wrong: [], failure: null }]
+								}
+							: { total: 42 }
+				},
+				cursor: '1'
+			})
+		);
+
+		const screen = await render(ActivityView, { scope: { spaceId: 'sp_mkt' } });
+		const strip = screen.getByTestId('activity-ai-strip');
+		await expect.element(strip).toBeVisible();
+		await expect
+			.element(screen.getByTestId('activity-ai-usage-line'))
+			.toHaveTextContent('12 agent runs · 120K tokens · 80% cached');
+		await expect
+			.element(screen.getByTestId('activity-latest-eval-line'))
+			.toMatchTextContent(/12 \/ 12 passed · v5/);
+
+		// Verify exact 16px rhythm above and below ActivityAiStrip
+		await expect.element(screen.getByRole('region', { name: 'Activity' })).toBeVisible();
+		const filtersEl = screen.getByTestId('activity-filters').element();
+		const stripEl = strip.element();
+		const tableWrap = screen.getByRole('region', { name: 'Activity' }).element();
+		expect(getComputedStyle(stripEl).marginTop).toBe('16px');
+		expect(getComputedStyle(tableWrap).marginTop).toBe('16px');
+		const gapAbove = Math.round(
+			stripEl.getBoundingClientRect().top - filtersEl.getBoundingClientRect().bottom
+		);
+		const gapBelow = Math.round(
+			tableWrap.getBoundingClientRect().top - stripEl.getBoundingClientRect().bottom
+		);
+		expect(gapAbove).toBe(16);
+		expect(gapBelow).toBe(16);
+
+		// Click Evals radio filter -> filters rows to eval workflows
+		await screen.getByRole('radio', { name: 'Evals' }).click();
+		await expect.poll(() => screen.getByTestId('run-row').elements().length).toBe(1);
+		await expect.element(screen.getByTestId('run-row')).toHaveAttribute('data-run', 'run_eval');
+
+		// Switch range to 7d and verify timestamp link aria-label includes visible date + time
+		await screen.getByTestId('range').selectOptions('7d');
+		await expect
+			.poll(() => screen.container.querySelector('tbody a')?.textContent ?? '')
+			.toMatch(/\d+\s+\w+\s+\d{2}:\d{2}:\d{2}/);
+		const timeLink = screen.container.querySelector<HTMLAnchorElement>('tbody a')!;
+		const visibleLabel = timeLink.innerText.replace(/\s+/g, ' ').trim();
+		expect(visibleLabel).toMatch(/\d+\s+\w+\s+\d{2}:\d{2}:\d{2}/);
+		expect(timeLink.getAttribute('aria-label')).toContain(`at ${visibleLabel}`);
+
+		await screen.unmount();
+	});
 });

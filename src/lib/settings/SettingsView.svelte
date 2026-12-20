@@ -1,18 +1,13 @@
 <script lang="ts">
-	import { personName } from '#lib/app/people.svelte.js';
 	import { ApiRequestError, core, management, onboarding } from '#lib/api/client.js';
-	import type {
-		AiToolState,
-		ApiKey,
-		ConnectionSummary,
-		People,
-		TenantBlobConfig
-	} from '#lib/api/types.js';
+	import type { AiToolState, ConnectionSummary, People, TenantBlobConfig } from '#lib/api/types.js';
 	import { app, reloadSpaces } from '#lib/app/app.svelte.js';
 	import { can, canManageWorkspace, session, sessionConfig } from '#lib/app/session.svelte.js';
 	import { isBlobStorageConnectionApp } from '#lib/domain/blob-ref.js';
 	import { ago, plural } from '#lib/domain/format.js';
 	import SectionHead from '#lib/items/SectionHead.svelte';
+	import ApiKeysSection from './ApiKeysSection.svelte';
+	import DimensionsSection from './DimensionsSection.svelte';
 	import { setPage } from '#lib/shell/shell.svelte.js';
 	import { beforeNavigate, goto } from '$app/navigation';
 	import Button from '#lib/ui/Button.svelte';
@@ -128,77 +123,8 @@
 	}
 	loadPeople();
 
-	// --- API keys
-	let keys = $state<ApiKey[] | null>(null);
-	let keysError = $state(false);
-	let keyName = $state('');
-	let makingKey = $state(false);
-	let made = $state<{ name: string; key: string } | null>(null);
-	let copied = $state(false);
-	let revoking = $state<ApiKey | null>(null);
-	let revokingBusy = $state(false);
-	let revokeError = $state<string | null>(null);
-	let keyError = $state<string | null>(null);
-	function loadKeys() {
-		keysError = false;
-		management.apiKeys().then(
-			(k) => (keys = k),
-			() => (keysError = true)
-		);
-	}
-	if (canManageWorkspace()) loadKeys();
-	const activeKeys = $derived((keys ?? []).filter((k) => !k.is_revoked));
-	const revokedCount = $derived((keys ?? []).length - activeKeys.length);
-	async function makeKey(e: SubmitEvent) {
-		e.preventDefault();
-		if (!keyName.trim() || makingKey) return;
-		makingKey = true;
-		keyError = null;
-		try {
-			const k = await management.createApiKey(keyName.trim());
-			made = { name: k.name, key: k.key };
-			keyName = '';
-			copied = false;
-			loadKeys();
-		} catch (err) {
-			keyError = err instanceof ApiRequestError ? err.message : 'The key could not be made.';
-		} finally {
-			makingKey = false;
-		}
-	}
-	function openRevoke(k: ApiKey) {
-		revokeError = null;
-		revoking = k;
-	}
-	function closeRevoke() {
-		if (revokingBusy) return;
-		revokeError = null;
-		revoking = null;
-	}
-	async function revoke() {
-		const k = revoking;
-		if (!k || revokingBusy) return;
-		revokingBusy = true;
-		revokeError = null;
-		try {
-			await management.revokeApiKey(k.id);
-			revoking = null;
-			loadKeys();
-		} catch (err) {
-			revokeError = err instanceof ApiRequestError ? err.message : 'The key could not be revoked.';
-		} finally {
-			revokingBusy = false;
-		}
-	}
-	async function copyKey() {
-		if (!made) return;
-		if (await copyText(made.key)) {
-			copied = true;
-			keyError = null;
-		} else {
-			keyError = 'Could not copy automatically. Select and copy the key instead.';
-		}
-	}
+	// --- API keys (delegated to ApiKeysSection)
+	let hasUncopiedKey = $state(false);
 
 	// --- file storage (BYO blob store)
 	let blobConfig = $state<TenantBlobConfig | null>(null);
@@ -323,7 +249,7 @@
 
 <svelte:window
 	onbeforeunload={(e: BeforeUnloadEvent) => {
-		if ((admin && changed) || (made && !copied)) e.preventDefault();
+		if ((admin && changed) || hasUncopiedKey) e.preventDefault();
 	}}
 />
 
@@ -451,97 +377,13 @@
 		{/if}
 	</section>
 
-	<section class="mt-8" aria-label="API keys" data-testid="settings-keys">
-		<SectionHead title="API KEYS{keys ? ` · ${activeKeys.length}` : ''}" />
-		{#if !admin}
-			<!-- The server lists keys only to owners and admins: an empty list here would mislead. -->
-			<p class="mt-3 text-support text-muted" data-testid="keys-admin-only">
-				Only owners and admins can see and make API keys.
-			</p>
-		{:else if keysError}
-			<LoadError what="API keys" onretry={loadKeys} />
-		{:else if keys}
-			<p class="mt-2 text-support text-secondary">
-				Other systems use a key to start workflows and read results. Each key works for the whole
-				workspace.
-			</p>
-			{#if activeKeys.length}
-				<ul class="mt-3 rounded-container border border-hairline">
-					{#each activeKeys as k (k.id)}
-						<li
-							class="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-row px-4 py-2.5 text-support first:border-t-0"
-							data-testid="api-key"
-						>
-							<span class="min-w-0 flex-1 truncate font-medium">{k.name}</span>
-							<span class="mono text-muted">{k.key_prefix}…</span>
-							<span class="w-full text-muted sm:w-auto sm:text-right sm:whitespace-nowrap">
-								{k.last_used_at ? `used ${ago(k.last_used_at)}` : 'never used'} · made {ago(
-									k.created_at
-								)}{personName(k.issuing_user_id) ? ` by ${personName(k.issuing_user_id)}` : ''}
-							</span>
-							{#if admin}
-								<Button variant="text" onclick={() => openRevoke(k)} testid="revoke-key">
-									Revoke
-								</Button>
-							{/if}
-						</li>
-					{/each}
-				</ul>
-			{:else}
-				<p class="mt-3 text-support text-muted">No keys yet.</p>
-			{/if}
-			{#if revokedCount}
-				<p class="mt-2 text-support text-muted">{plural(revokedCount, 'revoked key')} not shown.</p>
-			{/if}
-			{#if made}
-				<div
-					class="mt-3 rounded-container border border-ok-border bg-ok-surface p-4 text-support"
-					data-testid="new-key"
-				>
-					<p>
-						<span class="font-medium">{made.name}</span> is ready. Copy the key now: it is not shown again.
-					</p>
-					<div class="mt-2 flex flex-wrap items-center gap-2">
-						<code
-							class="min-w-0 flex-1 truncate rounded-control border border-hairline bg-white px-3 py-1.5 mono"
-							data-testid="new-key-value"
-						>
-							{made.key}
-						</code>
-						<Button onclick={copyKey}>{copied ? 'Copied' : 'Copy'}</Button>
-						<Button
-							variant="text"
-							onclick={() => {
-								made = null;
-								keyError = null;
-							}}
-						>
-							Done
-						</Button>
-					</div>
-					{#if keyError}<p class="mt-2 text-support text-failed-text" role="alert">
-							{keyError}
-						</p>{/if}
-				</div>
-			{:else if admin}
-				<form class="mt-3 flex flex-wrap items-center gap-2" onsubmit={makeKey}>
-					<input
-						class="h-8 w-full rounded-control border border-hairline px-3 text-support focus:border-border-focus sm:w-65"
-						placeholder="What it is for, e.g. Shop backend"
-						aria-label="Key name"
-						bind:value={keyName}
-						data-testid="key-name"
-					/>
-					<Button type="submit" disabled={!keyName.trim() || makingKey} testid="make-key">
-						{makingKey ? 'Making…' : 'Make a key'}
-					</Button>
-					{#if keyError}<span class="text-support text-failed-text" role="alert">
-							{keyError}
-						</span>{/if}
-				</form>
-			{/if}
-		{/if}
-	</section>
+	<ApiKeysSection
+		{admin}
+		mcpAddress={ai?.mcpAddress ?? null}
+		onuncopiedchange={(v: boolean) => {
+			hasUncopiedKey = v;
+		}}
+	/>
 
 	<section class="mt-8" aria-label="File storage" data-testid="settings-blob-storage">
 		<SectionHead title="FILE STORAGE" />
@@ -700,6 +542,7 @@
 				{/if}
 			</div>
 		{/if}
+		<DimensionsSection {admin} />
 	</section>
 
 	<section class="mt-8" aria-label="More settings" data-testid="settings-more">
@@ -735,25 +578,6 @@
 		</ul>
 	</section>
 </div>
-
-<Dialog
-	open={revoking !== null}
-	title="Revoke {revoking?.name ?? 'this key'}?"
-	onclose={closeRevoke}
->
-	<p class="mt-3 text-body text-secondary" data-testid="confirm-text">
-		Anything using it stops working at once. This cannot be undone; make a new key instead.
-	</p>
-	{#if revokeError}
-		<p class="mt-3 text-support text-failed-text" role="alert">{revokeError}</p>
-	{/if}
-	<div class="mt-6 flex justify-end gap-2">
-		<Button variant="text" disabled={revokingBusy} onclick={closeRevoke}>Cancel</Button>
-		<Button variant="danger" disabled={revokingBusy} onclick={revoke} testid="confirm">
-			{revokingBusy ? 'Revoking…' : 'Revoke the key'}
-		</Button>
-	</div>
-</Dialog>
 
 <Dialog open={leaveTo !== null} title="Leave without saving?" onclose={() => (leaveTo = null)}>
 	<p class="mt-3 text-body text-secondary" data-testid="unsaved-settings">

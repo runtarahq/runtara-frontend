@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
+import { core } from '#lib/api/client.js';
 import type { RunDetail, RunStep } from '#lib/api/types.js';
 import type { FlowGraphView, FlowNode } from '../types';
 import RunStepPanel from './RunStepPanel.svelte';
@@ -171,5 +172,89 @@ describe('RunStepPanel permissions & refusals', () => {
 			.toHaveTextContent('Simulated order check failed (ERR)');
 		await expect.element(screen.getByTestId('inspector-run-not-reached')).not.toBeInTheDocument();
 		await screen.unmount();
+	});
+
+	it('renders AI stopReason, cache tokens, validation errors, and resolves connectionName in narrowed permissions', async () => {
+		vi.spyOn(core, 'connections').mockResolvedValue({
+			data: {
+				content: [
+					{
+						id: 'cn_odoo_1',
+						title: 'Odoo Production',
+						app: 'odoo',
+						spaceId: 'sp_top',
+						spacePath: '',
+						tags: [],
+						shares: [],
+						owner: null,
+						usedBy: 1,
+						credentials: 'configured',
+						health: { tone: 'ok', text: 'Healthy' },
+						needsAttention: false,
+						status: 'ACTIVE',
+						validUntil: null
+					}
+				],
+				number: 0,
+				size: 200,
+				totalElements: 1,
+				totalPages: 1,
+				first: true,
+				last: true,
+				numberOfElements: 1
+			},
+			cursor: '1'
+		});
+
+		const screen = await render(RunStepPanel, {
+			flowGraph: FLOW_GRAPH,
+			node: STEP_NODE,
+			runId: 'run_1',
+			run: makeRun({
+				status: 'completed',
+				permissions: { connections: { allow: { ids: ['cn_odoo_1'] } } }
+			}),
+			runStep: makeStep({
+				stepType: 'Agent',
+				kindLabel: 'Ai Tools',
+				effect: 'ai-tools/chat-turn',
+				status: 'completed',
+				error: null,
+				outputs: {
+					model: 'claude-sonnet-4-5',
+					stop_reason: 'invalid',
+					validation_errors: ['Missing field total'],
+					usage: {
+						prompt_tokens: 1000,
+						completion_tokens: 100,
+						total_tokens: 1100,
+						cache_read_tokens: 800
+					}
+				}
+			})
+		});
+
+		await expect.element(screen.getByTestId('inspector-run-ai')).toBeVisible();
+		await expect
+			.element(screen.getByTestId('inspector-run-ai-stop'))
+			.toHaveTextContent('Schema validation failed');
+		await expect
+			.element(screen.getByTestId('inspector-run-ai-validation'))
+			.toHaveTextContent('1 validation error');
+		await screen.unmount();
+
+		const overviewScreen = await render(RunStepPanel, {
+			flowGraph: FLOW_GRAPH,
+			node: null,
+			runId: 'run_1',
+			run: makeRun({
+				status: 'completed',
+				permissions: { connections: { allow: { ids: ['cn_odoo_1'] } } }
+			})
+		});
+		await expect
+			.element(overviewScreen.getByTestId('inspector-run-permissions'))
+			.toMatchTextContent(/Only connection Odoo Production/);
+		await overviewScreen.unmount();
 	});
 });

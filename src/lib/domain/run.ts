@@ -50,6 +50,11 @@ export function explanation(
 	return null;
 }
 
+/** Stable unique key for a step row, distinguishing loop iterations by scopeId. */
+export function stepKey(s: Pick<RunStep, 'stepId' | 'scopeId'>): string {
+	return s.scopeId ? `${s.stepId}@${s.scopeId}` : s.stepId;
+}
+
 /** Bar position and length as fractions of the run's span (start and duration). */
 export function timeline(steps: RunStep[]): Map<string, { left: number; width: number }> {
 	const ran = steps.filter((s) => s.startedAt);
@@ -61,7 +66,7 @@ export function timeline(steps: RunStep[]): Map<string, { left: number; width: n
 	for (const s of ran) {
 		const left = (Date.parse(s.startedAt!) - start) / span;
 		const width = Math.max(0.015, (s.durationMs ?? 0) / span);
-		out.set(s.stepId, {
+		out.set(stepKey(s), {
 			left: Math.min(left, 0.985),
 			width: Math.min(width, 1 - Math.min(left, 0.985))
 		});
@@ -69,11 +74,23 @@ export function timeline(steps: RunStep[]): Map<string, { left: number; width: n
 	return out;
 }
 
-/** The failed step is selected by default; otherwise running/waiting, then the first ran step. */
+const isLeafStep = (s: RunStep) => s.stepType !== 'While' && s.stepType !== 'Split';
+
+/** The failed step is selected by default (preferring inner scoped leaf iterations over containers); otherwise running/waiting, then the first ran step. */
 export function defaultStep(steps: RunStep[]): RunStep | undefined {
 	return (
+		steps.find((s) => s.status === 'failed' && Boolean(s.scopeId) && isLeafStep(s)) ??
+		steps.find((s) => s.status === 'failed' && Boolean(s.scopeId)) ??
 		steps.find((s) => s.status === 'failed') ??
+		steps.find((s) => s.status === 'running' && Boolean(s.scopeId) && isLeafStep(s)) ??
+		steps.find(
+			(s) =>
+				(s.status === 'running' || s.status === 'suspended') && Boolean(s.scopeId) && isLeafStep(s)
+		) ??
+		steps.find((s) => (s.status === 'running' || s.status === 'suspended') && Boolean(s.scopeId)) ??
 		steps.find((s) => s.status === 'running' || s.status === 'suspended') ??
+		steps.find((s) => s.status !== 'not_run' && Boolean(s.scopeId) && isLeafStep(s)) ??
+		steps.find((s) => s.status !== 'not_run' && Boolean(s.scopeId)) ??
 		steps.find((s) => s.status !== 'not_run') ??
 		steps[0]
 	);

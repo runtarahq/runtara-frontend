@@ -1,5 +1,12 @@
 import { ApiRequestError, core } from '#lib/api/client.js';
 import type { LiveEvent, RunDetail, RunStep } from '#lib/api/types.js';
+import { isAiStep } from '#lib/domain/ai-step.js';
+import {
+	appendStreamChunk,
+	emptyStreamState,
+	hydrateStreamFromEvents,
+	type AiStreamState
+} from '#lib/domain/ai-stream.js';
 import { topics } from '#lib/domain/topics.js';
 import type { LiveClient } from '#lib/live/live.js';
 import { minCursor, LiveResource, REFETCH } from '#lib/live/resource.js';
@@ -8,6 +15,7 @@ import { liveClient } from '#lib/live/use-live.svelte.js';
 interface RunOverlaySnapshot {
 	run: RunDetail;
 	steps: RunStep[];
+	stream: AiStreamState;
 }
 
 export interface RunOverlayOptions {
@@ -50,6 +58,7 @@ export class RunOverlayController {
 	runId = $state<string | null>(null);
 	runDetail = $state.raw<RunDetail | null>(null);
 	stepsById = $state.raw<Record<string, RunStep> | null>(null);
+	streamByTurn = $state.raw<AiStreamState>(emptyStreamState());
 	loading = $state<boolean>(false);
 	notFound = $state<boolean>(false);
 	error = $state<string | null>(null);
@@ -84,6 +93,7 @@ export class RunOverlayController {
 		this.activeRunKey = normalized;
 		this.runDetail = null;
 		this.stepsById = null;
+		this.streamByTurn = emptyStreamState();
 		this.notFound = false;
 		this.error = null;
 
@@ -117,8 +127,19 @@ export class RunOverlayController {
 				load: async () => {
 					const run = await core.run(normalized);
 					const steps = await core.steps(run.data.workflowId, normalized);
+					let stream = emptyStreamState();
+					if (steps.data.steps.some((s) => isAiStep(s))) {
+						const evRes = await core
+							.stepEvents(run.data.workflowId, normalized, {
+								subtype: 'ai.output',
+								sortOrder: 'asc',
+								limit: 1000
+							})
+							.catch(() => null);
+						if (evRes) stream = hydrateStreamFromEvents(evRes.data.events);
+					}
 					return {
-						data: { run: run.data, steps: steps.data.steps },
+						data: { run: run.data, steps: steps.data.steps, stream },
 						cursor: minCursor(run.cursor, steps.cursor)
 					};
 				},
@@ -141,6 +162,12 @@ export class RunOverlayController {
 							steps: upsertStep(d.steps, e.data.step)
 						};
 					}
+					if (e.type === 'run.output' && e.data.runId === normalized) {
+						return {
+							...d,
+							stream: appendStreamChunk(d.stream, e.data.output)
+						};
+					}
 					return d;
 				},
 				onData: (snapshot) => {
@@ -148,6 +175,7 @@ export class RunOverlayController {
 					this.snapshotGen += 1;
 					this.runDetail = snapshot.run;
 					this.stepsById = indexSteps(snapshot.steps);
+					this.streamByTurn = snapshot.stream;
 					this.notFound = false;
 					this.error = null;
 					this.maybeScheduleFallbackPoll(normalized, mySeq);
@@ -158,6 +186,7 @@ export class RunOverlayController {
 					this.clearPollTimer();
 					this.runDetail = null;
 					this.stepsById = null;
+					this.streamByTurn = emptyStreamState();
 					this.notFound = err instanceof ApiRequestError && err.status === 404;
 					this.error = err instanceof Error ? err.message : String(err);
 				},

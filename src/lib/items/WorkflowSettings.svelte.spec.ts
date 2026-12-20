@@ -244,4 +244,34 @@ describe('Workflow starts (08)', () => {
 			.toContain('label order-{field:/id}');
 		await screen.unmount();
 	});
+
+	it('shows Narrowed permissions badge on StartRow and edits permissions in StartDialog (F5)', async () => {
+		const narrowedReq: InvocationTrigger = {
+			...REQUEST,
+			configuration: {
+				permissions: {
+					connections: 'declared',
+					publicHttp: 'none'
+				}
+			}
+		};
+		vi.spyOn(core, 'workflowStarts').mockResolvedValue(ok([narrowedReq]));
+		const update = vi
+			.spyOn(core, 'updateStart')
+			.mockResolvedValue(ok({ ...REQUEST, configuration: {} }));
+		vi.spyOn(core, 'workflows').mockResolvedValue(ok({ content: [] } as never));
+		vi.spyOn(core, 'connections').mockResolvedValue(ok({ content: [] } as never));
+
+		const screen = await render(WorkflowSettings, { workflow: WF });
+		await expect
+			.element(screen.getByTestId('start-narrowed-permissions'))
+			.toHaveTextContent('Narrowed permissions');
+
+		await screen.getByTestId('edit-start').click();
+		await expect.element(screen.getByTestId('permissions-summary')).toBeVisible();
+		await screen.getByRole('radio', { name: 'Whole workspace' }).click();
+		await screen.getByTestId('save-start').click();
+		await expect.poll(() => update.mock.calls[0]?.[1]).toEqual({ configuration: {} });
+		await screen.unmount();
+	});
 });

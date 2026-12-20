@@ -1223,4 +1223,320 @@ describe('RunDetailView (M2)', () => {
 		await expect.element(screen.getByText('What it recorded')).toBeVisible();
 		await screen.unmount();
 	});
+
+	it('renders multi-turn AI agent trace, summary strip, tool-call child decision link, and resolves connectionName in permissions', async () => {
+		const multiSteps: RunStep[] = [
+			{
+				stepId: 'turns',
+				number: 3,
+				stepName: 'turns',
+				stepType: 'While',
+				kindLabel: 'While',
+				status: 'running',
+				startedAt: '2026-11-27T10:00:00Z',
+				durationMs: 15_000,
+				inputs: null,
+				outputs: null,
+				error: null,
+				connection: null,
+				attempts: [],
+				named: true,
+				iterationStats: { completed: 1, total: 2, failed: 0 },
+				childScopeIds: ['turns~0', 'turns~1']
+			},
+			{
+				stepId: 'turn',
+				number: 4,
+				stepName: 'turn',
+				stepType: 'Agent',
+				kindLabel: 'Ai Tools',
+				effect: 'ai-tools/chat-turn',
+				status: 'completed',
+				startedAt: '2026-11-27T10:00:01Z',
+				durationMs: 3_000,
+				scopeId: 'turns~0',
+				iterationIndex: 0,
+				inputs: { user_prompt: 'Approve order 42', stream: true },
+				outputs: {
+					action: 'tools',
+					model: 'claude-sonnet-4-5',
+					usage: {
+						prompt_tokens: 10_000,
+						completion_tokens: 200,
+						total_tokens: 10_200,
+						cache_read_tokens: 8_000
+					},
+					tool_calls: [
+						{
+							tool_call_id: 'tc_wait',
+							name: 'wf_approve_order',
+							arguments: { order_id: 'ORD-42' }
+						}
+					]
+				},
+				error: null,
+				connection: { id: 'cn_llm', title: 'Anthropic Prod' },
+				attempts: [],
+				named: true
+			},
+			{
+				stepId: 'dispatch',
+				number: 5,
+				stepName: 'dispatch',
+				stepType: 'Split',
+				kindLabel: 'Split',
+				status: 'suspended',
+				startedAt: '2026-11-27T10:00:04Z',
+				durationMs: null,
+				scopeId: 'turns~0',
+				iterationIndex: 0,
+				inputs: null,
+				outputs: null,
+				error: null,
+				connection: null,
+				attempts: [],
+				named: true,
+				childScopeIds: ['turns~0.dispatch~0']
+			},
+			{
+				stepId: 'tool-start',
+				number: 6,
+				stepName: 'tool-start',
+				stepType: 'Control',
+				kindLabel: 'Control',
+				effect: 'control/start',
+				status: 'completed',
+				startedAt: '2026-11-27T10:00:04Z',
+				durationMs: 42,
+				scopeId: 'turns~0.dispatch~0',
+				parentScopeId: 'turns~0',
+				iterationIndex: 0,
+				inputs: { workflowId: 'wf_approve', runLabel: 'turn-0-tc_wait' },
+				outputs: { instanceId: 'run_child_wait' },
+				error: null,
+				connection: null,
+				attempts: [],
+				named: true
+			},
+			{
+				stepId: 'turn',
+				number: 4,
+				stepName: 'turn',
+				stepType: 'Agent',
+				kindLabel: 'Ai Tools',
+				effect: 'ai-tools/chat-turn',
+				status: 'running',
+				startedAt: '2026-11-27T10:00:05Z',
+				durationMs: null,
+				scopeId: 'turns~1',
+				iterationIndex: 1,
+				inputs: { follow_up: 'Waiting for approval' },
+				outputs: {
+					model: 'claude-sonnet-4-5',
+					usage: { prompt_tokens: 12_000, completion_tokens: 100, total_tokens: 12_100 }
+				},
+				error: null,
+				connection: { id: 'cn_llm', title: 'Anthropic Prod' },
+				attempts: [],
+				named: true
+			}
+		];
+
+		vi.spyOn(core, 'run').mockResolvedValue({
+			data: makeRun({
+				id: 'run_agent',
+				workflowName: 'AI agent',
+				status: 'running',
+				permissions: {
+					connections: { allow: { ids: ['cn_stripe_uuid'] } }
+				}
+			}),
+			cursor: '1'
+		});
+		const stepsSpy = vi.spyOn(core, 'steps').mockResolvedValue({
+			data: {
+				count: multiSteps.length,
+				instanceId: 'run_agent',
+				workflowId: 'wf_1',
+				limit: 1000,
+				offset: 0,
+				totalCount: multiSteps.length,
+				steps: multiSteps
+			},
+			cursor: '1'
+		});
+		vi.spyOn(core, 'stepEvents').mockResolvedValue({
+			data: {
+				count: 1,
+				instanceId: 'run_agent',
+				workflowId: 'wf_1',
+				limit: 1000,
+				offset: 0,
+				totalCount: 1,
+				events: [
+					{
+						id: 1,
+						eventType: 'ai_output',
+						subtype: 'ai.output',
+						payload: { turn: 1, text: 'Checking ' },
+						createdAt: '2026-11-27T10:00:05Z'
+					}
+				]
+			},
+			cursor: '1'
+		});
+		vi.spyOn(core, 'runs').mockResolvedValue({
+			data: {
+				content: [
+					{
+						id: 'run_child_wait',
+						workflowId: 'wf_approve',
+						workflowName: 'Approve order',
+						spaceId: 'sp_top',
+						spacePath: '',
+						startedBy: 'child_run',
+						startedAt: '2026-11-27T10:00:04Z',
+						durationMs: null,
+						status: 'suspended',
+						statusText: 'Waiting',
+						decisionId: 'dec_wait_42',
+						runLabel: 'turn-0-tc_wait'
+					}
+				],
+				number: 0,
+				size: 50,
+				totalElements: 1,
+				totalPages: 1,
+				first: true,
+				last: true,
+				numberOfElements: 1
+			},
+			cursor: '1'
+		});
+		vi.spyOn(core, 'connections').mockResolvedValue({
+			data: {
+				content: [
+					{
+						id: 'cn_stripe_uuid',
+						title: 'Stripe Live',
+						app: 'stripe',
+						spaceId: 'sp_top',
+						spacePath: '',
+						tags: [],
+						shares: [],
+						owner: null,
+						usedBy: 1,
+						credentials: 'configured',
+						health: { tone: 'ok', text: 'Healthy' },
+						needsAttention: false,
+						status: 'ACTIVE',
+						validUntil: null
+					}
+				],
+				number: 0,
+				size: 200,
+				totalElements: 1,
+				totalPages: 1,
+				first: true,
+				last: true,
+				numberOfElements: 1
+			},
+			cursor: '1'
+		});
+
+		const screen = await render(RunDetailView, { runId: 'run_agent' });
+		await expect.element(screen.getByTestId('ai-run-summary')).toBeVisible();
+		expect(stepsSpy).toHaveBeenCalledWith('wf_1', 'run_agent', {
+			expandScopes: true,
+			limit: 1000
+		});
+
+		// Pending child decision highlighted right on the summary strip
+		await expect
+			.element(screen.getByTestId('ai-run-answer-child-decision'))
+			.toHaveAttribute('href', '/waiting?d=dec_wait_42');
+
+		// Connection UUID resolved to connection title in permissions card
+		await expect
+			.element(screen.getByTestId('run-permission-connections'))
+			.toHaveTextContent('Only connection Stripe Live');
+
+		// Live streaming backfill + run.output SSE chunk append
+		await expect.element(screen.getByTestId('ai-step-streaming')).toMatchTextContent(/Checking/);
+		liveClient.manager.handleEvent({
+			cursor: '2',
+			type: 'run.output',
+			at: '2026-11-27T10:00:06Z',
+			topics: ['run:run_agent'],
+			data: { runId: 'run_agent', output: { turn: 1, text: 'approval status.', done: true } }
+		});
+		await expect
+			.element(screen.getByTestId('ai-step-streaming'))
+			.toMatchTextContent(/Checking approval status\./);
+
+		// Selecting Turn 1 shows correlated tool call & child decision link
+		await screen.getByTestId('step').nth(1).click();
+		await expect
+			.element(screen.getByTestId('ai-tool-call-child-run'))
+			.toHaveAttribute('href', '/runs/run_child_wait');
+		await expect
+			.element(screen.getByTestId('ai-tool-call-waiting-decision'))
+			.toMatchTextContent(/Answer it →/);
+		await screen.unmount();
+	});
+
+	it('renders EvalResultsView in place of flat RESULT table when run.outputs is an eval result (F11)', async () => {
+		const docBlob = {
+			$runtaraBlob: 'blob_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+			filename: 'invoice-eval-1.pdf',
+			contentType: 'application/pdf',
+			sizeBytes: 12_400
+		};
+		const evalOutputs = {
+			cases: 1,
+			fields: 5,
+			correct: 4,
+			accuracy: 0.8,
+			failed: 0,
+			results: [
+				{
+					document: docBlob,
+					fields: 5,
+					wrong: [{ field: 'total', expected: 14820, got: 14280 }],
+					failure: null,
+					usage: { promptTokens: 1000, completionTokens: 200 }
+				}
+			]
+		};
+		vi.spyOn(core, 'run').mockResolvedValue({
+			data: makeRun({
+				id: 'run_eval_view',
+				workflowName: 'Document extraction eval',
+				status: 'completed',
+				statusText: 'Finished',
+				outputs: evalOutputs
+			}),
+			cursor: '1'
+		});
+		vi.spyOn(core, 'steps').mockResolvedValue({
+			data: {
+				count: 1,
+				instanceId: 'run_eval_view',
+				workflowId: 'wf_1',
+				limit: 1000,
+				offset: 0,
+				totalCount: 1,
+				steps: [{ ...STEPS[0], status: 'completed', durationMs: 25 }]
+			},
+			cursor: '1'
+		});
+
+		const screen = await render(RunDetailView, { runId: 'run_eval_view' });
+		await expect.element(screen.getByTestId('eval-results')).toBeVisible();
+		await expect.element(screen.getByTestId('eval-accuracy')).toHaveTextContent('80.0%');
+		await expect.element(screen.getByTestId('eval-diff-table')).toMatchTextContent(/14820/);
+		await expect.element(screen.getByTestId('eval-compare-btn')).toBeVisible();
+		await expect.element(screen.getByTestId('blob-preview-list')).toBeVisible();
+		await screen.unmount();
+	});
 });

@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { ApiRequestError, core } from '#lib/api/client.js';
-	import type { InvocationTrigger } from '#lib/api/types.js';
+	import type { InvocationTrigger, RunPermissions } from '#lib/api/types.js';
+	import { isNarrowedPermissions } from '#lib/domain/run-permissions.js';
+	import RunPermissionsEditor from '#lib/run/RunPermissionsEditor.svelte';
 	import Button from '#lib/ui/Button.svelte';
 	import Dialog from '#lib/ui/Dialog.svelte';
 	import ScheduleFields from './ScheduleFields.svelte';
@@ -30,6 +32,7 @@
 	let emailSubject = $state('');
 	let appName = $state('');
 	let appEvent = $state('');
+	let permissions = $state<RunPermissions | null>(null);
 	let added = $state<InvocationTrigger | null>(null);
 	let busy = $state(false);
 	let error = $state<string | null>(null);
@@ -44,6 +47,7 @@
 		emailSubject = '';
 		appName = '';
 		appEvent = '';
+		permissions = null;
 		added = null;
 		error = null;
 		copied = false;
@@ -72,6 +76,9 @@
 			const cfg: Record<string, unknown> = { app: appName.trim() };
 			if (appEvent.trim()) cfg.event = appEvent.trim();
 			configuration = cfg;
+		}
+		if (permissions && isNarrowedPermissions(permissions)) {
+			configuration = { ...(configuration ?? {}), permissions };
 		}
 		busy = true;
 		error = null;
@@ -193,6 +200,14 @@
 				<span class="text-meta text-muted">Start when an event happens in Shopify, Stripe…</span>
 			</button>
 		</div>
+		<details class="mt-4">
+			<summary class="cursor-pointer text-meta font-medium text-secondary hover:text-ink">
+				Permissions for runs this start triggers
+			</summary>
+			<div class="mt-3">
+				<RunPermissionsEditor bind:value={permissions} disabled={busy} />
+			</div>
+		</details>
 		<p class="mt-4 text-meta text-muted">
 			Every start hands its run what arrived. If this one sends something different from the others,
 			check the workflow’s first step in the editor.
@@ -210,6 +225,9 @@
 		>
 			<p class="mt-2 text-support text-secondary">Starts {workflowName} on a schedule.</p>
 			<ScheduleFields bind:expression bind:timezone />
+			<div class="mt-4">
+				<RunPermissionsEditor bind:value={permissions} disabled={busy} />
+			</div>
 			{#if error}<p class="mt-3 text-support text-failed-text" role="alert">{error}</p>{/if}
 			<div class="mt-6 flex justify-end gap-2">
 				<Button
@@ -256,6 +274,9 @@
 					/>
 				</label>
 			</div>
+			<div class="mt-4">
+				<RunPermissionsEditor bind:value={permissions} disabled={busy} />
+			</div>
 			{#if error}<p class="mt-3 text-support text-failed-text" role="alert">{error}</p>{/if}
 			<div class="mt-6 flex justify-end gap-2">
 				<Button
@@ -301,6 +322,9 @@
 						data-testid="add-app-event"
 					/>
 				</label>
+			</div>
+			<div class="mt-4">
+				<RunPermissionsEditor bind:value={permissions} disabled={busy} />
 			</div>
 			{#if error}<p class="mt-3 text-support text-failed-text" role="alert">{error}</p>{/if}
 			<div class="mt-6 flex justify-end gap-2">

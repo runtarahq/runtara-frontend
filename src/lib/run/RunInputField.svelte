@@ -1,6 +1,10 @@
 <script lang="ts">
-	import type { SchemaField } from '#lib/api/types.js';
+	import { ApiRequestError, core } from '#lib/api/client.js';
+	import type { BlobRef, SchemaField } from '#lib/api/types.js';
 	import BlobUploadField from '#lib/blobs/BlobUploadField.svelte';
+	import { formatBytes, isBlobRef } from '#lib/domain/blob-ref.js';
+	import { providerForConnectionType } from '#lib/domain/llm-models.js';
+	import ModelPicker from '#lib/studio/inspector/ModelPicker.svelte';
 	import type { ConnectionOption } from './connection-options';
 	import {
 		blankItem,
@@ -26,6 +30,7 @@
 		label,
 		errors,
 		connections,
+		siblings,
 		disabled = false,
 		onedit
 	}: {
@@ -41,6 +46,8 @@
 		label?: string;
 		errors: Record<string, string>;
 		connections: ConnectionOption[];
+		/** Optional sibling draft values for cross-field hints (e.g. model + sibling connection). */
+		siblings?: Drafts;
 		disabled?: boolean;
 		onedit: (path: string) => void;
 	} = $props();
@@ -99,6 +106,110 @@
 	function removeItem(i: number) {
 		set(items.filter((_, j) => j !== i));
 	}
+
+	// --- F8: ModelPicker enhancement when field is `model` and a sibling connection is an AI provider ---
+	let rootEl = $state<HTMLDivElement | null>(null);
+	let domConnectionId = $state<string>('');
+	const isModelField = $derived(kind === 'text' && /(?:^|_)model(?:id)?$/i.test(name.trim()));
+
+	$effect(() => {
+		if (!isModelField || siblings !== undefined || !rootEl) return;
+		const form = rootEl.closest('form');
+		if (!form) return;
+		const readSiblingConn = () => {
+			const selects = Array.from(
+				form.querySelectorAll<HTMLSelectElement>('[data-kind="connection"] select')
+			);
+			const picked = selects.map((s) => s.value).find((v) => v.trim() !== '');
+			domConnectionId = picked ?? '';
+		};
+		readSiblingConn();
+		form.addEventListener('change', readSiblingConn);
+		return () => form.removeEventListener('change', readSiblingConn);
+	});
+
+	const siblingAiProvider = $derived.by(() => {
+		if (!isModelField) return null;
+		const candidateIds: string[] = [];
+		if (siblings) {
+			for (const val of Object.values(siblings)) {
+				if (typeof val === 'string' && val.trim()) candidateIds.push(val.trim());
+			}
+		} else if (domConnectionId) {
+			candidateIds.push(domConnectionId);
+		}
+		for (const cid of candidateIds) {
+			const conn = connections.find((c) => c.id === cid);
+			if (!conn) continue;
+			const p = providerForConnectionType(conn.integrationId ?? conn.app);
+			if (p) return p;
+		}
+		return null;
+	});
+
+	// --- F9: Multi-file BlobUpload helper for `documents` array fields (both typed file lists & untyped JSON arrays) ---
+	const isFileList = $derived(
+		kind === 'list' && Boolean(field.items) && inputKind(field.items!) === 'file'
+	);
+	const isDocumentsJsonArray = $derived(
+		kind === 'json' &&
+			field.type === 'array' &&
+			/(?:document|file|attachment|pdf|image)/i.test(name)
+	);
+	let multiUploading = $state(false);
+	let multiUploadError = $state<string | null>(null);
+	let multiFileInputEl = $state<HTMLInputElement | null>(null);
+
+	const jsonArrayItems = $derived.by<unknown[]>(() => {
+		if (!isDocumentsJsonArray || typeof value !== 'string' || !value.trim()) return [];
+		try {
+			const parsed: unknown = JSON.parse(value);
+			return Array.isArray(parsed) ? (parsed as unknown[]) : [];
+		} catch {
+			return [];
+		}
+	});
+	const jsonArrayBlobs = $derived(
+		jsonArrayItems.filter((item): item is BlobRef => isBlobRef(item))
+	);
+
+	async function handleMultiFileChange(e: Event) {
+		const input = e.currentTarget as HTMLInputElement;
+		const files = Array.from(input.files ?? []);
+		if (files.length === 0) return;
+		multiUploading = true;
+		multiUploadError = null;
+		try {
+			const uploaded: BlobRef[] = [];
+			for (const file of files) {
+				uploaded.push(await core.uploadBlob(file));
+			}
+			if (isFileList) {
+				const existing = items.filter((item) => isBlobRef(item));
+				set([...existing, ...uploaded]);
+			} else if (isDocumentsJsonArray) {
+				const next = [...jsonArrayItems, ...uploaded];
+				set(JSON.stringify(next, null, 2));
+			}
+		} catch (err) {
+			multiUploadError =
+				err instanceof ApiRequestError
+					? err.message
+					: err instanceof Error
+						? err.message
+						: 'File upload failed.';
+		} finally {
+			multiUploading = false;
+			input.value = '';
+		}
+	}
+
+	function removeJsonBlobAt(blobId: string) {
+		const next = jsonArrayItems.filter(
+			(item) => !(isBlobRef(item) && item.$runtaraBlob === blobId)
+		);
+		set(next.length > 0 ? JSON.stringify(next, null, 2) : '');
+	}
 </script>
 
 {#snippet head()}
@@ -117,7 +228,7 @@
 	{/if}
 {/snippet}
 
-<div data-testid="run-input" data-kind={kind} data-path={path}>
+<div bind:this={rootEl} data-testid="run-input" data-kind={kind} data-path={path}>
 	{#if kind === 'group'}
 		<fieldset class="min-w-0 rounded-control border border-hairline px-3 pt-1 pb-3">
 			<legend class="px-1 text-support font-medium text-ink">
@@ -137,6 +248,7 @@
 						needed={isNeeded(sub, field.properties ?? {}, group)}
 						{errors}
 						{connections}
+						siblings={group}
 						{disabled}
 						{onedit}
 					/>
@@ -182,7 +294,7 @@
 						</button>
 					</div>
 				{/each}
-				<div>
+				<div class="flex flex-wrap items-center gap-2">
 					<button
 						type="button"
 						class="inline-flex h-8 items-center rounded-control border border-dashed border-hairline px-3 text-support text-secondary hover:bg-tint hover:text-ink disabled:text-muted"
@@ -194,7 +306,30 @@
 							? `another ${itemNoun}`
 							: `an ${itemNoun}`.replace(/^an ([^aeiou])/, 'a $1')}
 					</button>
+					{#if isFileList}
+						<input
+							bind:this={multiFileInputEl}
+							type="file"
+							multiple
+							disabled={disabled || multiUploading}
+							onchange={(e) => void handleMultiFileChange(e)}
+							class="sr-only"
+							data-testid="multi-blob-file-input"
+						/>
+						<button
+							type="button"
+							class="inline-flex h-8 items-center rounded-control border border-hairline bg-white px-3 text-support text-ink hover:bg-tint disabled:text-muted"
+							disabled={disabled || multiUploading}
+							onclick={() => multiFileInputEl?.click()}
+							data-testid="multi-blob-upload-btn"
+						>
+							{multiUploading ? 'Uploading…' : 'Upload multiple files…'}
+						</button>
+					{/if}
 				</div>
+				{#if multiUploadError}
+					<p class="text-meta text-failed-text" role="alert">{multiUploadError}</p>
+				{/if}
 			</div>
 			{@render problem()}
 		</fieldset>
@@ -286,6 +421,59 @@
 				describedBy={error ? errorId : undefined}
 			/>
 		{:else if kind === 'json'}
+			{#if isDocumentsJsonArray}
+				<div class="mb-2 flex flex-col gap-2" data-testid="documents-blob-helper">
+					<input
+						bind:this={multiFileInputEl}
+						type="file"
+						multiple
+						disabled={disabled || multiUploading}
+						onchange={(e) => void handleMultiFileChange(e)}
+						class="sr-only"
+						data-testid="multi-blob-file-input"
+					/>
+					<div class="flex flex-wrap items-center gap-2">
+						<button
+							type="button"
+							class="inline-flex h-8 items-center rounded-control border border-hairline bg-white px-3 text-support text-ink hover:bg-tint disabled:text-muted"
+							disabled={disabled || multiUploading}
+							onclick={() => multiFileInputEl?.click()}
+							data-testid="multi-blob-upload-btn"
+						>
+							{multiUploading ? 'Uploading files…' : 'Upload files to attach'}
+						</button>
+						{#if jsonArrayBlobs.length > 0}
+							<span class="text-meta text-muted">
+								{jsonArrayBlobs.length}
+								{jsonArrayBlobs.length === 1 ? 'file' : 'files'} attached
+							</span>
+						{/if}
+					</div>
+					{#if jsonArrayBlobs.length > 0}
+						<ul class="space-y-1 rounded-control bg-tint p-2">
+							{#each jsonArrayBlobs as blob (blob.$runtaraBlob)}
+								<li class="flex items-center justify-between gap-2 text-meta">
+									<span class="min-w-0 truncate text-ink">
+										{blob.filename || blob.$runtaraBlob}
+										<span class="text-muted">({formatBytes(blob.sizeBytes)})</span>
+									</span>
+									<button
+										type="button"
+										class="shrink-0 text-secondary hover:text-ink"
+										{disabled}
+										onclick={() => removeJsonBlobAt(blob.$runtaraBlob)}
+									>
+										Remove
+									</button>
+								</li>
+							{/each}
+						</ul>
+					{/if}
+					{#if multiUploadError}
+						<p class="text-meta text-failed-text" role="alert">{multiUploadError}</p>
+					{/if}
+				</div>
+			{/if}
 			<textarea
 				{id}
 				rows="4"
@@ -318,6 +506,20 @@
 				aria-describedby={error ? errorId : undefined}
 				value={value as string}
 				oninput={(e) => set(e.currentTarget.value)}></textarea>
+		{:else if siblingAiProvider}
+			<ModelPicker
+				{id}
+				label={null}
+				value={typeof value === 'string' ? value : ''}
+				provider={siblingAiProvider}
+				lispExpr={false}
+				{placeholder}
+				{disabled}
+				required={needed}
+				invalid={Boolean(error)}
+				describedBy={error ? errorId : undefined}
+				onchange={(nextVal) => set(nextVal)}
+			/>
 		{:else}
 			<input
 				{id}

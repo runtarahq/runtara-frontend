@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { ApiRequestError, core } from '#lib/api/client.js';
+	import type { RunPermissions } from '#lib/api/types.js';
 	import { spaceTree } from '#lib/app/app.svelte.js';
 	import { runLabelFromDraft } from '#lib/studio/inspector/records-words.js';
 	import Button from '#lib/ui/Button.svelte';
@@ -14,6 +15,7 @@
 	import { checkInputs, initialDrafts, isNeeded, payloadOf, type Drafts } from './run-inputs';
 	import { isUnbuiltWorkflowError, type RunPlan } from './run-plan';
 	import RunInputsForm from './RunInputsForm.svelte';
+	import RunPermissionsEditor from './RunPermissionsEditor.svelte';
 
 	// Run now, for a workflow that takes inputs (audit H1): a form from what it says it takes,
 	// checked before anything is sent. What it must have comes first; the rest waits under
@@ -38,6 +40,7 @@
 	let sending = $state(false);
 	let moreOpen = $state(false);
 	let connections = $state<ConnectionOption[]>([]);
+	let permissions = $state<RunPermissions | null>(null);
 
 	// A fresh form each time it opens: the defaults the workflow gives, nothing left over.
 	let lastPlan: RunPlan | null = null;
@@ -50,6 +53,7 @@
 		labelError = null;
 		serverError = null;
 		moreOpen = false;
+		permissions = null;
 	});
 	$effect(() => {
 		if (!open) lastPlan = null;
@@ -112,7 +116,8 @@
 				workflowId,
 				{
 					inputs: { data: payloadOf(plan.inputs, drafts), variables: {} },
-					...(plan.label.asks && label.runLabel ? { runLabel: label.runLabel } : {})
+					...(plan.label.asks && label.runLabel ? { runLabel: label.runLabel } : {}),
+					...(permissions ? { permissions } : {})
 				},
 				plan.version
 			);
@@ -180,6 +185,10 @@
 			bind:moreOpen
 			{onedit}
 		/>
+
+		<div class="border-t border-row pt-3">
+			<RunPermissionsEditor bind:value={permissions} disabled={sending} />
+		</div>
 
 		{#if serverError}
 			<p class="text-support text-failed-text" role="alert" data-testid="run-now-error">

@@ -3,6 +3,8 @@ import { ApiRequestError, core, sourceConflictOf } from '#lib/api/client.js';
 import type {
 	CompileWorkflowResult,
 	ExecuteWorkflowPayload,
+	PublishedWorkflowAgent,
+	RunPermissions,
 	SaveSourceResult,
 	SourceBase,
 	SourceConflict,
@@ -105,6 +107,8 @@ export class LispStudioState {
 	version = $state<number>(1);
 	/** The live (current) version new runs get, when known; below `version` while drafting. */
 	publishedVersion = $state<number | null>(null);
+	/** Published reusable agent metadata, if this workflow is published as an agent. */
+	publishedAgent = $state.raw<PublishedWorkflowAgent | null>(null);
 	lispSource = $state<string>('');
 	/** The stored version and checksum the source was read at; sent as `base` on save. */
 	sourceBase = $state.raw<SourceBase | null>(null);
@@ -349,6 +353,7 @@ export class LispStudioState {
 		this.spaceId = wf.spaceId ?? null;
 		this.version = Number.isFinite(parsedVer) && parsedVer > 0 ? parsedVer : 1;
 		this.publishedVersion = stored?.currentVersion ?? wf.currentVersionNumber ?? null;
+		this.publishedAgent = wf.publishedAgent ?? null;
 		this.lispSource = source;
 		this.sourceBase = stored ? { version: stored.version, checksum: stored.checksum } : null;
 		this.conflict = null;
@@ -429,6 +434,7 @@ export class LispStudioState {
 		this.spaceId = meta?.spaceId ?? null;
 		this.version = meta?.version ?? 1;
 		this.publishedVersion = null;
+		this.publishedAgent = null;
 		this.lispSource = source;
 		this.sourceBase = meta?.sourceBase ?? null;
 		this.conflict = null;
@@ -1276,6 +1282,7 @@ export class LispStudioState {
 		variables?: Record<string, unknown>;
 		debug?: boolean;
 		runLabel?: string;
+		permissions?: RunPermissions | null;
 	}): Promise<string | null> {
 		if (this.running || !this.workflowId || this.conflict !== null) return null;
 		this.running = true;
@@ -1299,7 +1306,8 @@ export class LispStudioState {
 					variables: inputs?.variables ?? {}
 				},
 				...(inputs?.debug !== undefined ? { debug: inputs.debug } : {}),
-				...(inputs?.runLabel !== undefined ? { runLabel: inputs.runLabel } : {})
+				...(inputs?.runLabel !== undefined ? { runLabel: inputs.runLabel } : {}),
+				...(inputs?.permissions ? { permissions: inputs.permissions } : {})
 			};
 			const res = await core.executeWorkflow(targetWorkflowId, payload, this.version);
 			if (runLoadSeq !== this.loadSeq || targetWorkflowId !== this.workflowId) {

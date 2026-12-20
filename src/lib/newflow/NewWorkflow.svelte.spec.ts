@@ -101,6 +101,7 @@ describe('NewWorkflow (M2)', () => {
 			data: { suggestions: [], aiTool: null },
 			cursor: '1'
 		});
+		vi.spyOn(core, 'templates').mockResolvedValue({ templates: [] });
 	});
 
 	afterEach(() => {
@@ -361,6 +362,102 @@ describe('NewWorkflow (M2)', () => {
 		await expect
 			.element(screen.getByTestId('workflow-name'))
 			.toHaveAttribute('placeholder', 'e.g. Route incoming orders');
+		await screen.unmount();
+	});
+
+	it('renders START FROM A PATTERN from core.templates(), creates workflow with slug and navigates to /workflows/{id}/edit', async () => {
+		vi.spyOn(core, 'templates').mockResolvedValue({
+			templates: [
+				{
+					id: 'ai-agent',
+					name: 'AI agent with tools',
+					description: 'Ask a model in turns; call MCP tools and workflows.',
+					category: 'ai-agent',
+					lispSource:
+						'(ns starter.ai-agent)\n(def config {:name "AI agent with tools"})\n(defn run [data] {:ok true})'
+				},
+				{
+					id: 'document-extraction-eval',
+					name: 'Document extraction eval',
+					description: 'Run extraction over labelled documents.',
+					category: 'eval',
+					lispSource: '(ns starter.eval)\n(def config {:name "Eval"})\n(defn run [data] {:ok true})'
+				},
+				{
+					id: 'approval-tool',
+					name: 'Approval-gated agent tool',
+					description: 'Pause for human approval.',
+					category: 'approvals',
+					lispSource:
+						'(ns starter.approval)\n(def config {:name "Approval"})\n(defn run [data] {:ok true})'
+				}
+			]
+		});
+		const createSpy = vi.spyOn(core, 'createWorkflow').mockResolvedValue({
+			id: 'wf_tpl_1',
+			name: 'Support Triage Agent',
+			description: 'Ask a model in turns; call MCP tools and workflows.',
+			created: '2026-12-01T00:00:00Z',
+			updated: '2026-12-01T00:00:00Z',
+			currentVersionNumber: 1,
+			lastVersionNumber: 1,
+			slug: 'support-triage'
+		});
+
+		const screen = await render(NewWorkflow, { spaceId: 'sp_mkt', cut: null });
+		await expect.element(screen.getByTestId('starter-patterns')).toBeVisible();
+		await expect.element(screen.getByTestId('starter-template-ai-agent')).toBeVisible();
+		await expect
+			.element(screen.getByTestId('starter-template-document-extraction-eval'))
+			.toMatchTextContent(/Extract documents & review/);
+		await expect.element(screen.getByTestId('starter-template-approval-tool')).toBeVisible();
+		await expect.element(screen.getByTestId('starter-template-blank')).toBeVisible();
+
+		await screen.getByTestId('starter-template-ai-agent').click();
+		await expect.element(screen.getByTestId('ai-agent-onboarding-hint')).toBeVisible();
+		await expect.element(screen.getByTestId('template-workflow-slug')).toHaveValue('');
+		await expect
+			.element(screen.getByTestId('template-workflow-slug'))
+			.toHaveAttribute('placeholder', 'ai-agent');
+		await screen.getByTestId('template-workflow-name').fill('Support Triage Agent');
+		await screen.getByTestId('template-workflow-slug').fill('support-triage');
+		await screen.getByTestId('create-from-template').click();
+
+		await expect.poll(() => createSpy.mock.calls.length).toBe(1);
+		expect(createSpy).toHaveBeenCalledWith({
+			name: 'Support Triage Agent',
+			description: 'Ask a model in turns; call MCP tools and workflows.',
+			spaceId: 'sp_mkt',
+			tags: undefined,
+			slug: 'support-triage',
+			lispSource:
+				'(ns starter.ai-agent)\n(def config {:name "AI agent with tools"})\n(defn run [data] {:ok true})'
+		});
+		expect(mockGoto).toHaveBeenCalledWith('/workflows/wf_tpl_1/edit');
+		await screen.unmount();
+	});
+
+	it('creates a blank callable workflow without a trigger', async () => {
+		vi.spyOn(core, 'templates').mockResolvedValue({ templates: [] });
+		const createSpy = vi.spyOn(core, 'createWorkflow').mockResolvedValue({
+			id: 'wf_blank_1',
+			name: 'Helper Tool',
+			description: '',
+			created: '2026-12-01T00:00:00Z',
+			updated: '2026-12-01T00:00:00Z',
+			currentVersionNumber: 1,
+			lastVersionNumber: 1
+		});
+
+		const screen = await render(NewWorkflow, { spaceId: 'sp_mkt', cut: null });
+		await screen.getByTestId('starter-template-blank').click();
+		await screen.getByTestId('template-workflow-name').fill('Helper Tool');
+		await screen.getByTestId('create-from-template').click();
+
+		await expect.poll(() => createSpy.mock.calls.length).toBe(1);
+		expect(createSpy.mock.calls[0][0].name).toBe('Helper Tool');
+		expect(createSpy.mock.calls[0][0].lispSource).toContain('(defn run [data]');
+		expect(mockGoto).toHaveBeenCalledWith('/workflows/wf_blank_1/edit');
 		await screen.unmount();
 	});
 

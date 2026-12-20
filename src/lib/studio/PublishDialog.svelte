@@ -13,6 +13,8 @@
 		errorCount = 0,
 		error = null,
 		publishing = false,
+		parkedRunsCount = null,
+		onUpgradeParkedRuns,
 		onconfirm
 	}: {
 		open: boolean;
@@ -26,6 +28,10 @@
 		/** Why the last attempt failed, shown in the dialog. */
 		error?: string | null;
 		publishing?: boolean;
+		/** Optional count of paused/waiting runs currently on older versions. */
+		parkedRunsCount?: number | null;
+		/** Optional handoff to open parked-run upgrade dialog. */
+		onUpgradeParkedRuns?: () => void;
 		onconfirm: () => void;
 	} = $props();
 </script>
@@ -51,11 +57,38 @@
 				{/each}
 			</ul>
 		{/if}
-		<p class="rounded-control border border-hairline bg-tint px-3 py-2 text-secondary">
-			Runs already going keep the version they started with{liveVersion !== null
-				? ` (version ${liveVersion})`
-				: ''}.
-		</p>
+		<div class="space-y-1.5 rounded-control bg-tint px-3 py-2.5 text-secondary">
+			<p>
+				Runs already going keep the version they started with{liveVersion !== null
+					? ` (version ${liveVersion})`
+					: ''}.
+			</p>
+			{#if (parkedRunsCount && parkedRunsCount > 0) || (onUpgradeParkedRuns && liveVersion !== null)}
+				<div class="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-meta">
+					{#if parkedRunsCount && parkedRunsCount > 0}
+						<span>
+							{parkedRunsCount}
+							{parkedRunsCount === 1 ? 'parked run is' : 'parked runs are'} on an older version.
+						</span>
+					{:else}
+						<span>Need existing paused runs on v{version}?</span>
+					{/if}
+					{#if onUpgradeParkedRuns}
+						<button
+							type="button"
+							class="font-medium text-link hover:text-link-hover"
+							onclick={() => {
+								open = false;
+								onUpgradeParkedRuns?.();
+							}}
+							data-testid="publish-upgrade-parked-runs"
+						>
+							Upgrade parked runs →
+						</button>
+					{/if}
+				</div>
+			{/if}
+		</div>
 		{#if errorCount > 0}
 			<p role="alert" class="text-failed-text">
 				Fix {errorCount === 1 ? 'the problem' : `the ${errorCount} problems`} before publishing.

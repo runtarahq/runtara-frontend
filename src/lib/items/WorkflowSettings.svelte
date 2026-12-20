@@ -13,6 +13,8 @@
 	import SectionHead from './SectionHead.svelte';
 	import StartDialog from './StartDialog.svelte';
 	import StartRow from './StartRow.svelte';
+	import UpgradeParkedRunsDialog from './UpgradeParkedRunsDialog.svelte';
+	import WorkflowAgentCard from './WorkflowAgentCard.svelte';
 	import { startTitle } from './starts.js';
 
 	// What starts a workflow and which version runs (08): each start shows what it listens on
@@ -57,6 +59,10 @@
 	const canChange = $derived(canOn('trigger:update', owner));
 	const canRemove = $derived(canOn('trigger:delete', owner));
 	const canAdd = $derived(can('trigger:create'));
+	const canUpdateWorkflow = $derived(canOn('workflow:update', owner));
+	const liveVersionInfo = $derived(versions?.find((v) => v.isActive) ?? null);
+	const liveVersion = $derived(liveVersionInfo?.versionNumber);
+	const liveBuildFailed = $derived(liveVersionInfo?.compilationStatus === 'failed');
 
 	function replace(old: string, t: InvocationTrigger) {
 		starts = (starts ?? []).map((x) => (x.id === old ? t : x));
@@ -101,6 +107,7 @@
 	}
 
 	let removing = $state<InvocationTrigger | null>(null);
+	let upgradeParkedOpen = $state(false);
 	let busy = $state(false);
 	async function removeStart() {
 		const t = removing;
@@ -203,7 +210,19 @@
 </section>
 
 <section aria-label="Versions" data-testid="workflow-versions">
-	<SectionHead title="VERSIONS · {versions?.length ?? '…'}" />
+	<div class="flex min-h-7 items-center justify-between gap-2">
+		<SectionHead title="VERSIONS · {versions?.length ?? '…'}" />
+		{#if versions && versions.length > 1 && can('workflow:execute')}
+			<Button
+				variant="text"
+				class="-my-0.5 -mr-1.5"
+				onclick={() => (upgradeParkedOpen = true)}
+				testid="upgrade-parked-runs-btn"
+			>
+				Upgrade paused runs…
+			</Button>
+		{/if}
+	</div>
 	{#if versionsError}
 		<LoadError what="Versions" onretry={() => void load(workflow.id)} />
 	{:else if versions && versions.length}
@@ -244,6 +263,14 @@
 			{versionError}
 		</p>{/if}
 </section>
+
+<WorkflowAgentCard
+	{workflow}
+	{liveVersion}
+	{liveBuildFailed}
+	canUpdate={canUpdateWorkflow}
+	{onchange}
+/>
 
 {#if removing}
 	<Dialog open={true} title="Remove this start?" onclose={() => (removing = null)}>
@@ -287,6 +314,17 @@
 	zone={tz}
 	onadded={(t) => {
 		starts = [...(starts ?? []), t];
+		onchange?.();
+	}}
+/>
+
+<UpgradeParkedRunsDialog
+	bind:open={upgradeParkedOpen}
+	workflowId={workflow.id}
+	workflowName={workflow.name}
+	liveVersion={liveVersion ?? versions?.[0]?.versionNumber ?? 1}
+	onupgraded={() => {
+		void load(workflow.id);
 		onchange?.();
 	}}
 />

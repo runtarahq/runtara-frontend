@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { ApiRequestError, core } from '#lib/api/client.js';
-	import type { InvocationTrigger } from '#lib/api/types.js';
+	import type { InvocationTrigger, RunPermissions } from '#lib/api/types.js';
+	import { isNarrowedPermissions } from '#lib/domain/run-permissions.js';
+	import RunPermissionsEditor from '#lib/run/RunPermissionsEditor.svelte';
 	import Button from '#lib/ui/Button.svelte';
 	import Dialog from '#lib/ui/Dialog.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
@@ -10,6 +12,7 @@
 		answersWithResult,
 		checkedBy,
 		KIND_LABEL,
+		permissionsOf,
 		runLabelTemplate,
 		scheduleOf,
 		startKind,
@@ -42,6 +45,7 @@
 	let oneAtATime = $state(false);
 	let expression = $state('');
 	let timezone = $state('');
+	let permissions = $state<RunPermissions | null>(null);
 	let error = $state<string | null>(null);
 	let busy = $state(false);
 	let copied = $state(false);
@@ -65,6 +69,10 @@
 		const s = scheduleOf(t, zone);
 		expression = s.expression || '0 6 * * *';
 		timezone = s.timezone;
+		const existingPerms = permissionsOf(t);
+		permissions = existingPerms
+			? (JSON.parse(JSON.stringify(existingPerms)) as RunPermissions)
+			: null;
 		error = null;
 		confirmingAddress = false;
 	});
@@ -79,18 +87,18 @@
 		if (trimmed !== (t.name ?? '')) req.name = trimmed;
 		if (oneAtATime !== t.single_instance) req.single_instance = oneAtATime;
 		const cfg = { ...((t.configuration ?? {}) as Record<string, unknown>) };
+		let nextCfg: Record<string, unknown> | null = null;
 		if (kind === 'request') {
 			const answerChanged = answersWithResult(t) !== (answer === 'result');
 			const trimmedLabel = labelTemplate.trim();
 			const labelChanged = trimmedLabel !== runLabelTemplate(t);
 			if (answerChanged || labelChanged) {
-				const nextCfg: Record<string, unknown> = { ...cfg };
+				nextCfg = { ...cfg };
 				if (answerChanged) nextCfg.synchronous = answer === 'result';
 				if (labelChanged) {
 					if (trimmedLabel) nextCfg.run_label_template = trimmedLabel;
 					else delete nextCfg.run_label_template;
 				}
-				req.configuration = nextCfg;
 			}
 		}
 		if (kind === 'schedule') {
@@ -101,9 +109,17 @@
 			}
 			const was = scheduleOf(t, zone);
 			if (expr !== was.expression || timezone !== was.timezone) {
-				req.configuration = { ...cfg, expression: expr, timezone };
+				nextCfg = { ...(nextCfg ?? cfg), expression: expr, timezone };
 			}
 		}
+		const prevPerms = permissionsOf(t);
+		const nextPerms = permissions && isNarrowedPermissions(permissions) ? permissions : null;
+		if (JSON.stringify(prevPerms) !== JSON.stringify(nextPerms)) {
+			nextCfg = { ...(nextCfg ?? cfg) };
+			if (nextPerms) nextCfg.permissions = nextPerms;
+			else delete nextCfg.permissions;
+		}
+		if (nextCfg) req.configuration = nextCfg;
 		if (!Object.keys(req).length) {
 			open = false;
 			return;
@@ -263,6 +279,10 @@
 						? 'A run is skipped while the last one is still going.'
 						: 'While a run is going, a new one is refused, not queued.'}
 				</p>
+			</div>
+
+			<div class="mt-5">
+				<RunPermissionsEditor bind:value={permissions} disabled={busy} />
 			</div>
 
 			{#if kind === 'request'}

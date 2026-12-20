@@ -32,4 +32,12 @@
 >
 	<span class="size-1.75 shrink-0 rounded-full {dot[label.tone]}" aria-hidden="true"></span>
 	<span>{stepTime(step)}</span>
+	{#if step.iterationStats && step.iterationStats.total > 1}
+		<span
+			class="rounded bg-row-2 px-1 text-2xs font-medium text-secondary"
+			data-testid="studio-node-run-iterations"
+		>
+			×{step.iterationStats.total}
+		</span>
+	{/if}
 </span>

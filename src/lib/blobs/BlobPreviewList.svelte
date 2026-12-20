@@ -13,10 +13,14 @@
 
 	let {
 		blobs,
-		heading = 'ATTACHMENTS'
+		heading = 'ATTACHMENTS',
+		selectedBlobId = null,
+		onselectpreview = null
 	}: {
 		blobs: BlobRef[];
 		heading?: string;
+		selectedBlobId?: string | null;
+		onselectpreview?: ((blob: BlobRef) => void) | null;
 	} = $props();
 
 	let loadingId = $state<string | null>(null);
@@ -35,6 +39,11 @@
 	}
 
 	async function openBlob(blob: BlobRef, preferInline: boolean) {
+		if (preferInline && onselectpreview) {
+			previewError = null;
+			onselectpreview(blob);
+			return;
+		}
 		loadingId = blob.$runtaraBlob;
 		previewError = null;
 		try {
@@ -72,9 +81,11 @@
 				{@const inlineOk =
 					!isActiveMimeType(blob.contentType) && isInlinePreviewableMime(blob.contentType)}
 				{@const busy = loadingId === blob.$runtaraBlob}
+				{@const isSelected = selectedBlobId === blob.$runtaraBlob}
 				<li
 					class="flex flex-wrap items-center justify-between gap-2 rounded-control border border-hairline bg-tint px-3 py-2 text-support"
 					data-testid="blob-preview-item"
+					data-selected={isSelected ? 'true' : undefined}
 				>
 					<div class="min-w-0 flex-1">
 						<div class="truncate font-medium text-ink">

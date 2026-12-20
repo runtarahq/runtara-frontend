@@ -1,9 +1,12 @@
 <script lang="ts">
 	// The panel in A run (spec 15, "A run on the canvas"): read-only. What the step got and what
 	// it returned in this run, its status and time, and Open run to the run's own page (10).
-	import type { RunDetail, RunStep } from '#lib/api/types.js';
+	import { core } from '#lib/api/client.js';
+	import type { RunDetail, RunPermissions, RunStep } from '#lib/api/types.js';
 	import { spaceTree } from '#lib/app/app.svelte.js';
-	import { aiStepView, formatAiTokens } from '#lib/domain/ai-step.js';
+	import { aiStepView, cacheHitPercentage, formatAiTokens } from '#lib/domain/ai-step.js';
+	import { streamTurns, type AiStreamState } from '#lib/domain/ai-stream.js';
+	import { num } from '#lib/domain/format.js';
 	import {
 		describeRunPermissions,
 		isNarrowedPermissions,
@@ -33,6 +36,7 @@
 		run = null,
 		runStep,
 		reached = true,
+		streamByTurn = null,
 		onReplay
 	}: {
 		flowGraph: FlowGraphView;
@@ -42,6 +46,7 @@
 		runStep?: RunStep;
 		/** False when the run did not reach this step. */
 		reached?: boolean;
+		streamByTurn?: AiStreamState | null;
 		onReplay?: () => void;
 	} = $props();
 
@@ -98,7 +103,43 @@
 				: ''
 	);
 	const ai = $derived(runStep ? aiStepView(runStep) : null);
+	const aiCachePct = $derived(ai ? cacheHitPercentage(ai.usage) : null);
 	const logOut = $derived(runStep ? logStepView(runStep) : null);
+
+	function referencedConnectionIds(perms: RunPermissions): string[] {
+		const c = perms.connections;
+		if (!c || c === 'any' || c === 'declared') return [];
+		const rules = Array.isArray(c) ? c : [c];
+		const ids: string[] = [];
+		for (const r of rules) {
+			for (const id of r.allow?.ids ?? []) if (!ids.includes(id)) ids.push(id);
+			for (const id of r.deny?.ids ?? []) if (!ids.includes(id)) ids.push(id);
+		}
+		return ids;
+	}
+
+	let connectionNames = $state<Record<string, string>>({});
+	let fetchedConnections = false;
+	$effect(() => {
+		const perms = run?.permissions;
+		if (!perms || !isNarrowedPermissions(perms)) return;
+		const ids = referencedConnectionIds(perms);
+		if (ids.length === 0 || fetchedConnections) return;
+		const missing = ids.some((id) => !connectionNames[id] && runStep?.connection?.id !== id);
+		if (!missing) return;
+		fetchedConnections = true;
+		void core
+			.connections({ size: 200 })
+			.then((res) => {
+				const next: Record<string, string> = { ...connectionNames };
+				for (const conn of res.data.content) {
+					next[conn.id] = conn.title;
+				}
+				connectionNames = next;
+			})
+			.catch(() => {});
+	});
+
 	const narrowedPermissionRows = $derived.by(() => {
 		if (!run?.permissions || !isNarrowedPermissions(run.permissions)) return [];
 		let resolveSpace: ((id: string) => string | undefined) | undefined;
@@ -108,10 +149,15 @@
 		} catch {
 			resolveSpace = undefined;
 		}
-		return describeRunPermissions(run.permissions, { spaceName: resolveSpace }).filter(
-			(row) => row.narrowed
-		);
+		const resolveConnection = (id: string) =>
+			runStep?.connection?.id === id ? runStep.connection.title : connectionNames[id];
+		return describeRunPermissions(run.permissions, {
+			spaceName: resolveSpace,
+			connectionName: resolveConnection
+		}).filter((row) => row.narrowed);
 	});
+
+	const activeStreamTurns = $derived(streamByTurn ? streamTurns(streamByTurn) : []);
 
 	function startInputs(r: RunDetail | null): unknown {
 		const inputs = r?.inputs;
@@ -204,7 +250,7 @@
 			</section>
 		{/if}
 
-		{#if ai && (ai.model || ai.usage)}
+		{#if ai && (ai.model || ai.usage || ai.stopReasonInfo || ai.validationErrors.length > 0)}
 			<section
 				class="border-b border-hairline px-4 py-3"
 				aria-label="AI call"
@@ -225,8 +271,44 @@
 								{formatAiTokens(ai.usage)}
 							</dd>
 						</div>
+						{#if ai.usage.cacheReadTokens !== null && ai.usage.cacheReadTokens > 0}
+							<div class="flex gap-3 text-support">
+								<dt class="w-28 shrink-0 text-secondary">Cached</dt>
+								<dd class="min-w-0 flex-1 mono text-meta break-words text-ink">
+									{num(ai.usage.cacheReadTokens)} read{#if aiCachePct !== null}
+										({aiCachePct}%){/if}
+								</dd>
+							</div>
+						{/if}
+					{/if}
+					{#if ai.stopReasonInfo}
+						<div class="flex gap-3 text-support">
+							<dt class="w-28 shrink-0 text-secondary">Stop reason</dt>
+							<dd class="min-w-0 flex-1 text-meta text-ink" data-testid="inspector-run-ai-stop">
+								<Status tone={ai.stopReasonInfo.tone} text={ai.stopReasonInfo.label} />
+							</dd>
+						</div>
+					{/if}
+					{#if ai.validationErrors.length > 0}
+						<div class="flex gap-3 text-support">
+							<dt class="w-28 shrink-0 text-failed-text">Validation</dt>
+							<dd
+								class="min-w-0 flex-1 text-meta text-failed-text"
+								data-testid="inspector-run-ai-validation"
+							>
+								{ai.validationErrors.length}
+								{ai.validationErrors.length === 1 ? 'validation error' : 'validation errors'}
+							</dd>
+						</div>
 					{/if}
 				</dl>
+				{#if activeStreamTurns.length > 0}
+					{@const latest = activeStreamTurns[activeStreamTurns.length - 1]}
+					<div class="mt-2 rounded-control bg-tint p-2.5 text-meta" aria-live="polite">
+						<div class="text-2xs font-semibold tracking-eyebrow text-muted">STREAMING</div>
+						<p class="mt-1 break-words whitespace-pre-wrap text-ink">{latest.text}</p>
+					</div>
+				{/if}
 			</section>
 		{/if}
 
