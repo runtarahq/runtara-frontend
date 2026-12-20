@@ -11,8 +11,7 @@ test.skip(!process.env.E2E_BASE_URL, 'Runs against a live instance via E2E_BASE_
 
 const API_BASE = (process.env.RUNTARA_API_BASE_URL ?? 'http://127.0.0.1:7001').replace(/\/$/, '');
 const SCREENSHOT_DIR =
-	process.env.E2E_SCREENSHOT_DIR ??
-	'/Users/volodymyr/.gemini/antigravity-cli/scratch/teamwork_tmp/bdd7276a-ab10-400b-a0c0-1e793e4a07a1/screenshots';
+	process.env.E2E_SCREENSHOT_DIR ?? path.join(process.cwd(), 'test-results', 'ai-agent-harness');
 
 function screenshotPath(name: string): string {
 	mkdirSync(SCREENSHOT_DIR, { recursive: true });
