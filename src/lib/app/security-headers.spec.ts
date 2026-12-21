@@ -101,6 +101,17 @@ describe('docker/render-config.sh', () => {
 		const csp = directives(r.read('security-headers.conf'));
 		expect(csp.get('frame-src')).toEqual(["'self'", 'https://blobs.example.com']);
 	});
+
+	it('includes RUNTARA_UI_LOGOUT_URL in config.js for trust_proxy deployments', () => {
+		const r = render({
+			RUNTARA_UI_AUTH_MODE: 'trust_proxy',
+			RUNTARA_UI_LOGOUT_URL: '/?gcp-iap-mode=CLEAR_LOGIN_COOKIE'
+		});
+		expect(r.status).toBe(0);
+		expect(r.read('config.js')).toContain(
+			'"authMode":"trust_proxy","logoutUrl":"/?gcp-iap-mode=CLEAR_LOGIN_COOKIE"'
+		);
+	});
 });
 
 describe('static/_headers', () => {

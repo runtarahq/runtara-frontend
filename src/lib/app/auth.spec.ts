@@ -165,6 +165,7 @@ describe('auth and OIDC hardening', () => {
 		const auth = await startAuth(config);
 		expect(auth).not.toBeNull();
 		expect(auth!.mode).toBe('trust_proxy');
+		expect(auth!.canSignOut).toBe(false);
 		expect(auth!.user()).toBeNull();
 		expect(await auth!.token()).toBeNull();
 		await expect(auth!.signOut()).resolves.toBeUndefined();
@@ -185,6 +186,35 @@ describe('auth and OIDC hardening', () => {
 		expect(await afterReload!.recoverUnauthorized()).toBe(false);
 		expect(reload).toHaveBeenCalledTimes(2);
 		vi.useRealTimers();
+	});
+
+	it('enables signOut in trust_proxy mode when logoutUrl is configured and rejects unsafe URLs', async () => {
+		const loc = { reload: vi.fn(), href: 'https://app.example/' };
+		vi.stubGlobal('location', loc);
+
+		// GCP IAP clear-cookie path
+		const iapAuth = await startAuth(
+			resolveConfig({ authMode: 'trust_proxy', logoutUrl: '/?gcp-iap-mode=CLEAR_LOGIN_COOKIE' }, {})
+		);
+		expect(iapAuth!.canSignOut).toBe(true);
+		await iapAuth!.signOut();
+		expect(loc.href).toBe('/?gcp-iap-mode=CLEAR_LOGIN_COOKIE');
+
+		// Cloudflare Access logout path
+		const cfAuth = await startAuth(
+			resolveConfig({ authMode: 'trust_proxy', logoutUrl: '/cdn-cgi/access/logout' }, {})
+		);
+		expect(cfAuth!.canSignOut).toBe(true);
+		await cfAuth!.signOut();
+		expect(loc.href).toBe('/cdn-cgi/access/logout');
+
+		// Unsafe scheme or protocol-relative URL is ignored (canSignOut stays false)
+		for (const bad of ['javascript:alert(1)', '//evil.example/out', 'data:text/html,hi']) {
+			const badAuth = await startAuth(
+				resolveConfig({ authMode: 'trust_proxy', logoutUrl: bad }, {})
+			);
+			expect(badAuth!.canSignOut).toBe(false);
+		}
 	});
 
 	it('throws when OIDC settings are missing or authority strips to empty', async () => {

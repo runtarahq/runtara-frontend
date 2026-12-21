@@ -32,7 +32,7 @@
 	const canSwitchWorkspace = $derived(
 		sessionAuth()?.mode !== 'local' && !sessionConfig()?.tenantId
 	);
-	const canSignOut = $derived(sessionAuth()?.mode === 'oidc');
+	const canSignOut = $derived(Boolean(sessionAuth()?.canSignOut));
 
 	// Stop the SSE stream cleanly on route unmount or document navigation/unload.
 	$effect(() => {

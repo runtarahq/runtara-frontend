@@ -59,6 +59,29 @@ export function safePath(value: string | null | undefined): string | null {
 }
 
 /**
+ * Validates an optional proxy sign-out URL (`RUNTARA_UI_LOGOUT_URL`): allows either a
+ * safe same-origin relative path (e.g. `/?gcp-iap-mode=CLEAR_LOGIN_COOKIE`,
+ * `/cdn-cgi/access/logout`) or an explicit `http(s)://` URL, rejecting `javascript:`,
+ * `data:`, protocol-relative `//…`, and control characters.
+ */
+export function safeLogoutUrl(value: string | null | undefined): string | null {
+	if (!value) return null;
+	for (let i = 0; i < value.length; i++) {
+		const code = value.charCodeAt(i);
+		if (code < 0x20 || code === 0x7f) return null;
+	}
+	const trimmed = value.trim();
+	if (!trimmed) return null;
+	if (trimmed.startsWith('/')) return safePath(trimmed);
+	try {
+		const u = new URL(trimmed);
+		return u.protocol === 'https:' || u.protocol === 'http:' ? trimmed : null;
+	} catch {
+		return null;
+	}
+}
+
+/**
  * True when the caller may do it. An empty permission map (enforcement off,
  * local modes, or /me not loaded yet) hides nothing; the server still enforces.
  * `user_management:access` is default-deny: only an explicit grant shows it.

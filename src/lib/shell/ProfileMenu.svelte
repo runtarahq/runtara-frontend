@@ -34,7 +34,7 @@
 	const canSwitch = $derived(
 		sessionAuth()?.mode !== 'local' && !sessionConfig()?.tenantId && session.tenants.length > 1
 	);
-	const canSignOut = $derived(sessionAuth()?.mode === 'oidc');
+	const canSignOut = $derived(Boolean(sessionAuth()?.canSignOut));
 
 	let lastPath = untrack(() => page.url.pathname);
 	$effect(() => {
