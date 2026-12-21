@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { access, requestContext } from '#lib/api/client.js';
+import { access, ApiRequestError, authHeaders, requestContext } from '#lib/api/client.js';
 import type { Me } from '#lib/api/types.js';
 import type { Auth } from './auth';
 import { resolveConfig } from './config';
@@ -81,7 +81,11 @@ describe('session lifecycle (13, Part 0)', () => {
 		});
 		vi.stubGlobal('addEventListener', vi.fn());
 		vi.stubGlobal('document', { addEventListener: vi.fn(), visibilityState: 'visible' });
-		vi.stubGlobal('location', { reload: reloadMock, href: 'https://app.example/' });
+		vi.stubGlobal('location', {
+			reload: reloadMock,
+			href: 'https://app.example/',
+			pathname: '/'
+		});
 
 		notices.length = 0;
 		session.phase = 'starting';
@@ -228,5 +232,55 @@ describe('session lifecycle (13, Part 0)', () => {
 		await chooseAgain();
 		expect(session.phase).toBe('lookup-failed');
 		expect(tenantsSpy).toHaveBeenCalledTimes(2);
+	});
+
+	it('trust_proxy mode discovers workspaces via /me/tenants, sets X-Requested-With, and avoids NOT_A_MEMBER loops', async () => {
+		vi.spyOn(access, 'health').mockResolvedValue({
+			status: 200,
+			body: { status: 'ok', version: '1.0.0' }
+		});
+		const tenantsSpy = vi.spyOn(access, 'myTenants').mockResolvedValueOnce({ tenants: [] });
+		const meSpy = vi.spyOn(access, 'me');
+
+		// 1. Non-member behind proxy (no tenantId pinned) lands cleanly on no-access without calling /me.
+		const cfg = resolveConfig({ authMode: 'trust_proxy', version: '1.0.0' }, {});
+		await startSession(makeAuth({ mode: 'trust_proxy', token: () => Promise.resolve(null) }), cfg);
+		expect(session.phase).toBe('no-access');
+		expect(tenantsSpy).toHaveBeenCalledTimes(1);
+		expect(meSpy).not.toHaveBeenCalled();
+		expect(await authHeaders()).toEqual({ 'X-Requested-With': 'XMLHttpRequest' });
+
+		// 2. Member with one workspace opens it; subsequent 403 NOT_A_MEMBER re-checks /me/tenants and settles on no-access.
+		tenantsSpy
+			.mockResolvedValueOnce({ tenants: [{ id: 'acme', name: 'Acme', role: 'owner' }] })
+			.mockResolvedValueOnce({ tenants: [] });
+		meSpy.mockResolvedValueOnce(makeMe('acme'));
+		await resolveWorkspace();
+		expect(session.phase).toBe('ready');
+		expect(session.tenant).toBe('acme');
+
+		// Simulate mid-session removal from the workspace.
+		requestContext().onNotMember?.();
+		await vi.waitFor(() => expect(session.phase).toBe('no-access'));
+		expect(tenantsSpy).toHaveBeenCalledTimes(3);
+
+		// 3. Member with multiple workspaces lands on workspace picker.
+		tenantsSpy.mockResolvedValueOnce({
+			tenants: [
+				{ id: 'acme', name: 'Acme', role: 'owner' },
+				{ id: 'beta', name: 'Beta', role: 'member' }
+			]
+		});
+		await resolveWorkspace();
+		expect(session.phase).toBe('pick');
+		expect(session.tenants).toHaveLength(2);
+
+		// 4. Local mode never sends X-Requested-With and skips /me/tenants even when NOT_A_MEMBER happens.
+		const localCfg = resolveConfig({ authMode: 'local', version: '1.0.0' }, {});
+		meSpy.mockRejectedValueOnce(new ApiRequestError(403, 'NOT_A_MEMBER', 'Not a member'));
+		await startSession(makeAuth({ mode: 'local', token: () => Promise.resolve(null) }), localCfg);
+		expect(await authHeaders()).toEqual({});
+		expect(session.phase).toBe('no-access');
+		expect(tenantsSpy).toHaveBeenCalledTimes(4);
 	});
 });

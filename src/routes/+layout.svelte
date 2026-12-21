@@ -29,6 +29,10 @@
 	const setupBlockedForMember = $derived(
 		loaded && Boolean(app.setup && !setupDone) && !canManageWorkspace()
 	);
+	const canSwitchWorkspace = $derived(
+		sessionAuth()?.mode !== 'local' && !sessionConfig()?.tenantId
+	);
+	const canSignOut = $derived(sessionAuth()?.mode === 'oidc');
 
 	// Stop the SSE stream cleanly on route unmount or document navigation/unload.
 	$effect(() => {
@@ -119,10 +123,10 @@
 			<p class="mt-2.5 text-secondary">Check your connection, then try again.</p>
 			<div class="mt-6 flex flex-wrap items-center gap-2">
 				<Button variant="primary" onclick={retryLoad}>Try again</Button>
-				{#if sessionAuth()?.mode === 'oidc'}
-					{#if !sessionConfig()?.tenantId}
-						<Button variant="secondary" onclick={() => void chooseAgain()}>Switch workspace</Button>
-					{/if}
+				{#if canSwitchWorkspace}
+					<Button variant="secondary" onclick={() => void chooseAgain()}>Switch workspace</Button>
+				{/if}
+				{#if canSignOut}
 					<Button variant="text" onclick={() => void signOut()}>Sign out</Button>
 				{/if}
 			</div>
@@ -139,12 +143,14 @@
 				An owner or admin needs to finish setting up {app.workspace?.name ?? 'this workspace'} before
 				you can open it.
 			</p>
-			{#if sessionAuth()?.mode === 'oidc'}
+			{#if canSwitchWorkspace || canSignOut}
 				<div class="mt-6 flex flex-wrap items-center gap-2">
-					{#if !sessionConfig()?.tenantId}
+					{#if canSwitchWorkspace}
 						<Button variant="secondary" onclick={() => void chooseAgain()}>Switch workspace</Button>
 					{/if}
-					<Button variant="text" onclick={() => void signOut()}>Sign out</Button>
+					{#if canSignOut}
+						<Button variant="text" onclick={() => void signOut()}>Sign out</Button>
+					{/if}
 				</div>
 			{/if}
 		</main>

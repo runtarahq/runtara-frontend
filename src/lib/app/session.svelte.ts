@@ -111,13 +111,16 @@ export async function startSession(a: Auth, c: ConsoleConfig): Promise<void> {
 		...(c.apiBaseUrl ? { base: c.apiBaseUrl } : {}),
 		strip: c.stripOrgId,
 		token: () => a.token(),
+		// GCP IAP returns 401 instead of a CORS-breaking 302 redirect on expired XHR/fetch
+		// sessions when requests carry X-Requested-With: XMLHttpRequest.
+		extraHeaders: a.mode === 'trust_proxy' ? { 'X-Requested-With': 'XMLHttpRequest' } : undefined,
 		onUnavailable: enterMaintenance,
 		onUnauthorized: () => a.recoverUnauthorized(),
 		// Removed while signed in: forget this workspace and look again at which are left.
 		onNotMember: () => {
 			if (session.phase !== 'ready') return;
-			if (c.tenantId) {
-				// A console pinned to one workspace has nowhere else to go.
+			if (c.tenantId || a.mode === 'local') {
+				// A console pinned to one workspace (or local mode) has nowhere else to go.
 				session.phase = 'no-access';
 				return;
 			}
@@ -175,7 +178,9 @@ export async function resolveWorkspace(): Promise<void> {
 		}
 	}
 	// Which workspaces someone belongs to is the server's to say, not the token's.
-	if (!tenant && a.mode === 'oidc') {
+	// Applies to both `oidc` and `trust_proxy` (e.g. GCP IAP / Cloudflare Access in front of
+	// an `AUTH_PROVIDER=oidc` server); only `local` single-user mode skips membership lookup.
+	if (!tenant && a.mode !== 'local') {
 		let tenants: MyTenants['tenants'];
 		try {
 			tenants = (await access.myTenants()).tenants;
@@ -208,7 +213,7 @@ async function openWorkspace(tenant: string | null) {
 		session.me = await access.me();
 	} catch (err) {
 		if (err instanceof ApiRequestError && err.code === 'NOT_A_MEMBER') {
-			if (config?.tenantId) {
+			if (config?.tenantId || auth?.mode === 'local') {
 				session.phase = 'no-access';
 				return;
 			}

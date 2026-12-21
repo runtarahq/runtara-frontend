@@ -32,7 +32,7 @@
 	);
 	// Switching needs somewhere to switch to.
 	const canSwitch = $derived(
-		sessionAuth()?.mode === 'oidc' && !sessionConfig()?.tenantId && session.tenants.length > 1
+		sessionAuth()?.mode !== 'local' && !sessionConfig()?.tenantId && session.tenants.length > 1
 	);
 	const canSignOut = $derived(sessionAuth()?.mode === 'oidc');
 

@@ -312,15 +312,27 @@
 		<section class="mt-8" aria-label="Invite" data-testid="invite">
 			<SectionHead title="INVITE" />
 			{#if !invitationsSupported}
-				<p
-					class="mt-2 rounded-container border border-waiting-border bg-waiting-surface px-4 py-3 text-body text-waiting-text"
-					role="status"
-					data-testid="invite-unavailable-local"
-				>
-					Email invitations aren't available in local single-user sign-in mode. Configure an
-					identity provider (<code>AUTH_PROVIDER=oidc</code>) to invite teammates and enforce
-					multi-user roles.
-				</p>
+				{#if isLocalAuth}
+					<p
+						class="mt-2 rounded-container border border-waiting-border bg-waiting-surface px-4 py-3 text-body text-waiting-text"
+						role="status"
+						data-testid="invite-unavailable-local"
+					>
+						Email invitations aren't available in local single-user sign-in mode. Configure an
+						identity provider (<code>AUTH_PROVIDER=oidc</code>) to invite teammates and enforce
+						multi-user roles.
+					</p>
+				{:else}
+					<p
+						class="mt-2 rounded-container border border-waiting-border bg-waiting-surface px-4 py-3 text-body text-waiting-text"
+						role="status"
+						data-testid="invite-unavailable"
+					>
+						Email invitations are disabled in this auth configuration. Enable
+						<code>OAUTH2_TRUST_JWT_EMAIL=true</code> if your proxy verifies email claims, or add
+						members with <code>runtara-server members add</code>.
+					</p>
+				{/if}
 			{:else}
 				<form
 					class="mt-2 flex flex-col gap-3 rounded-container border border-hairline p-4"

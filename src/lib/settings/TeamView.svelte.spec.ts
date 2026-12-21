@@ -381,4 +381,34 @@ describe('TeamView (M3.2)', () => {
 			.toMatchTextContent(/Local sign-in mode is active \(Local User\)/);
 		await screen.unmount();
 	});
+
+	it('shows non-local invitation-disabled guidance when OIDC proxy mode disables invitations', async () => {
+		session.me = {
+			...session.me!,
+			auth_provider: 'oidc',
+			invitations_supported: false
+		};
+		vi.spyOn(management, 'people').mockResolvedValue({
+			members: [
+				{
+					id: 'u1',
+					name: 'Lena',
+					email: 'lena@acme.example',
+					role: 'owner',
+					joinedAt: '2026-11-26T00:00:00Z',
+					you: true
+				}
+			],
+			invitations: [],
+			authMode: 'oidc',
+			invitationsSupported: false
+		});
+
+		const screen = await render(TeamView);
+		await expect
+			.element(screen.getByTestId('invite-unavailable'))
+			.toMatchTextContent(/OAUTH2_TRUST_JWT_EMAIL=true/);
+		expect(screen.getByTestId('invite-unavailable-local').elements()).toHaveLength(0);
+		await screen.unmount();
+	});
 });

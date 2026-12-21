@@ -16,6 +16,9 @@ export interface Auth {
 	signOut(): Promise<void>;
 }
 
+const PROXY_RELOAD_KEY = 'runtara.proxyReloadAt';
+const PROXY_RELOAD_COOLDOWN_MS = 10_000;
+
 const none = (mode: ConsoleConfig['authMode']): Auth => ({
 	mode,
 	user: () => null,
@@ -23,6 +26,37 @@ const none = (mode: ConsoleConfig['authMode']): Auth => ({
 	recoverUnauthorized: () => Promise.resolve(false),
 	signOut: () => Promise.resolve()
 });
+
+/**
+ * Upstream auth proxy (e.g. GCP IAP, Cloudflare Access): no browser-side OIDC flow,
+ * cookies authenticate same-origin requests. On 401 (expired proxy session), reload once
+ * (with a short sessionStorage cooldown to avoid reload loops if the proxy is misconfigured)
+ * so a top-level navigation lets the proxy re-authenticate the browser.
+ */
+function trustProxy(): Auth {
+	let reloading = false;
+	return {
+		mode: 'trust_proxy',
+		user: () => null,
+		token: () => Promise.resolve(null),
+		recoverUnauthorized: () => {
+			if (reloading) return Promise.resolve(false);
+			try {
+				const last = Number(window.sessionStorage.getItem(PROXY_RELOAD_KEY) ?? '0');
+				if (Number.isFinite(last) && last > 0 && Date.now() - last < PROXY_RELOAD_COOLDOWN_MS) {
+					return Promise.resolve(false);
+				}
+				window.sessionStorage.setItem(PROXY_RELOAD_KEY, String(Date.now()));
+			} catch {
+				// sessionStorage unavailable; still guard once per page load via `reloading`.
+			}
+			reloading = true;
+			location.reload();
+			return Promise.resolve(false);
+		},
+		signOut: () => Promise.resolve()
+	};
+}
 
 export function currentBackPath(href: string): string {
 	const u = new URL(href, 'https://runtara.invalid');
@@ -37,6 +71,7 @@ export function currentBackPath(href: string): string {
  * the IdP (nothing else should run).
  */
 export async function startAuth(config: ConsoleConfig): Promise<Auth | null> {
+	if (config.authMode === 'trust_proxy') return trustProxy();
 	if (config.authMode !== 'oidc') return none(config.authMode);
 	const rawAuthority = config.oidc.authority;
 	const { clientId, audience } = config.oidc;
