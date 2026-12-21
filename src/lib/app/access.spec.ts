@@ -6,6 +6,7 @@ import {
 	chooseWorkspace,
 	invitationIn,
 	isCompatibleServer,
+	safeLogoutUrl,
 	safePath,
 	withTenant
 } from './access';
@@ -138,6 +139,28 @@ describe('configuration (13, 0.1)', () => {
 		expect(invitationIn('https://app.example/invitations/accept?tenant=acme')).toBeNull();
 		expect(invitationIn('https://app.example/invitations/accept?tenant=a/b&token=x')).toBeNull();
 		expect(invitationIn('https://app.example/settings?tenant=acme&token=abc')).toBeNull();
+	});
+
+	it('validates proxy logoutUrl against unsafe schemes and protocol-relative redirects', () => {
+		expect(safeLogoutUrl('/?gcp-iap-mode=CLEAR_LOGIN_COOKIE')).toBe(
+			'/?gcp-iap-mode=CLEAR_LOGIN_COOKIE'
+		);
+		expect(safeLogoutUrl('/cdn-cgi/access/logout')).toBe('/cdn-cgi/access/logout');
+		expect(safeLogoutUrl('https://team.cloudflareaccess.com/cdn-cgi/access/logout')).toBe(
+			'https://team.cloudflareaccess.com/cdn-cgi/access/logout'
+		);
+		expect(safeLogoutUrl('javascript:alert(1)')).toBeNull();
+		expect(safeLogoutUrl('data:text/html,x')).toBeNull();
+		expect(safeLogoutUrl('//evil.example/logout')).toBeNull();
+		expect(safeLogoutUrl('/logout\r\n')).toBeNull();
+		expect(safeLogoutUrl('   ')).toBeNull();
+		expect(safeLogoutUrl(null)).toBeNull();
+
+		const c = resolveConfig(
+			{ authMode: 'trust_proxy', logoutUrl: '/cdn-cgi/access/logout' },
+			{ VITE_RUNTARA_LOGOUT_URL: '/ignored' }
+		);
+		expect(c.logoutUrl).toBe('/cdn-cgi/access/logout');
 	});
 });
 

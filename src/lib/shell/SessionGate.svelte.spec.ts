@@ -23,6 +23,7 @@ vi.mock('#lib/app/session.svelte.js', async (importOriginal) => {
 
 const oidcAuth: Auth = {
 	mode: 'oidc',
+	canSignOut: true,
 	user: () => ({ name: 'Lena', email: 'lena@acme.example' }),
 	token: () => Promise.resolve('tok'),
 	recoverUnauthorized: () => Promise.resolve(false),
@@ -31,6 +32,25 @@ const oidcAuth: Auth = {
 
 const localAuth: Auth = {
 	mode: 'local',
+	canSignOut: false,
+	user: () => null,
+	token: () => Promise.resolve(null),
+	recoverUnauthorized: () => Promise.resolve(false),
+	signOut: () => Promise.resolve()
+};
+
+const trustProxyLogoutAuth: Auth = {
+	mode: 'trust_proxy',
+	canSignOut: true,
+	user: () => null,
+	token: () => Promise.resolve(null),
+	recoverUnauthorized: () => Promise.resolve(false),
+	signOut: () => Promise.resolve()
+};
+
+const trustProxyNoLogoutAuth: Auth = {
+	mode: 'trust_proxy',
+	canSignOut: false,
 	user: () => null,
 	token: () => Promise.resolve(null),
 	recoverUnauthorized: () => Promise.resolve(false),
@@ -137,22 +157,24 @@ describe('the session gate (03)', () => {
 		await maintScreen.unmount();
 	});
 
-	it('shows Sign out for oidc mode across pick, no-access, and lookup-failed, and hides it otherwise', async () => {
+	it('shows Sign out whenever auth.canSignOut is true across pick, no-access, and lookup-failed, and hides it otherwise', async () => {
 		session.tenants = [{ id: 'org_acme', name: null, role: 'owner' }];
 
-		mockState.auth = oidcAuth;
-		for (const phase of ['pick', 'no-access', 'lookup-failed'] as const) {
-			session.phase = phase;
-			const screen = await render(SessionGate);
-			const btn = screen.getByRole('button', { name: 'Sign out' });
-			await expect.element(btn).toBeVisible();
-			await btn.click();
-			await screen.unmount();
+		for (const authWithLogout of [oidcAuth, trustProxyLogoutAuth]) {
+			mockState.auth = authWithLogout;
+			for (const phase of ['pick', 'no-access', 'lookup-failed'] as const) {
+				session.phase = phase;
+				const screen = await render(SessionGate);
+				const btn = screen.getByRole('button', { name: 'Sign out' });
+				await expect.element(btn).toBeVisible();
+				await btn.click();
+				await screen.unmount();
+			}
 		}
-		expect(mockState.signOut).toHaveBeenCalledTimes(3);
+		expect(mockState.signOut).toHaveBeenCalledTimes(6);
 
-		for (const nonOidc of [null, localAuth]) {
-			mockState.auth = nonOidc;
+		for (const withoutLogout of [null, localAuth, trustProxyNoLogoutAuth]) {
+			mockState.auth = withoutLogout;
 			for (const phase of ['pick', 'no-access', 'lookup-failed'] as const) {
 				session.phase = phase;
 				const screen = await render(SessionGate);

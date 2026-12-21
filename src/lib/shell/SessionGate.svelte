@@ -13,7 +13,7 @@
 
 	// What shows instead of the app while the session is not ready (03).
 	const auth = $derived(sessionAuth());
-	const canSignOut = $derived(auth?.mode === 'oidc');
+	const canSignOut = $derived(Boolean(auth?.canSignOut));
 	// Who is signed in: the first thing to check when a workspace or invitation is refused.
 	const who = $derived.by(() => {
 		const u = auth?.user?.();

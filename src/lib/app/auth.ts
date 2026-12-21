@@ -9,6 +9,8 @@ import type { ConsoleConfig } from './config';
 
 export interface Auth {
 	readonly mode: ConsoleConfig['authMode'];
+	/** Whether sign-out is available (OIDC IdP logout or a configured proxy `logoutUrl`). */
+	readonly canSignOut: boolean;
 	/** The signed-in person, if any. */
 	user(): { name: string | null; email: string | null } | null;
 	token(): Promise<string | null>;
@@ -21,6 +23,7 @@ const PROXY_RELOAD_COOLDOWN_MS = 10_000;
 
 const none = (mode: ConsoleConfig['authMode']): Auth => ({
 	mode,
+	canSignOut: false,
 	user: () => null,
 	token: () => Promise.resolve(null),
 	recoverUnauthorized: () => Promise.resolve(false),
@@ -33,10 +36,11 @@ const none = (mode: ConsoleConfig['authMode']): Auth => ({
  * (with a short sessionStorage cooldown to avoid reload loops if the proxy is misconfigured)
  * so a top-level navigation lets the proxy re-authenticate the browser.
  */
-function trustProxy(): Auth {
+function trustProxy(logoutUrl: string | null): Auth {
 	let reloading = false;
 	return {
 		mode: 'trust_proxy',
+		canSignOut: Boolean(logoutUrl),
 		user: () => null,
 		token: () => Promise.resolve(null),
 		recoverUnauthorized: () => {
@@ -54,7 +58,10 @@ function trustProxy(): Auth {
 			location.reload();
 			return Promise.resolve(false);
 		},
-		signOut: () => Promise.resolve()
+		signOut: () => {
+			if (logoutUrl) location.href = logoutUrl;
+			return Promise.resolve();
+		}
 	};
 }
 
@@ -71,7 +78,7 @@ export function currentBackPath(href: string): string {
  * the IdP (nothing else should run).
  */
 export async function startAuth(config: ConsoleConfig): Promise<Auth | null> {
-	if (config.authMode === 'trust_proxy') return trustProxy();
+	if (config.authMode === 'trust_proxy') return trustProxy(config.logoutUrl);
 	if (config.authMode !== 'oidc') return none(config.authMode);
 	const rawAuthority = config.oidc.authority;
 	const { clientId, audience } = config.oidc;
@@ -164,6 +171,7 @@ export async function startAuth(config: ConsoleConfig): Promise<Auth | null> {
 
 	return {
 		mode: 'oidc',
+		canSignOut: true,
 		user: () => ({
 			name: current.profile.name ?? null,
 			email: current.profile.email ?? null

@@ -97,6 +97,7 @@ belongs to is the server's to say.
 | ----------------------------------------------- | -------------------------------------------------------- | -------------------------------------------------- |
 | `authMode`                                      | `RUNTARA_UI_AUTH_MODE` (default `oidc`)                  | `VITE_RUNTARA_AUTH_MODE`                           |
 | `oidcAuthority`, `oidcClientId`, `oidcAudience` | `RUNTARA_UI_OIDC_AUTHORITY`, `…_CLIENT_ID`, `…_AUDIENCE` | `VITE_OIDC_AUTHORITY`, `…_CLIENT_ID`, `…_AUDIENCE` |
+| `logoutUrl`                                     | `RUNTARA_UI_LOGOUT_URL` (optional, for `trust_proxy`)    | `VITE_RUNTARA_LOGOUT_URL`                          |
 | `apiBaseUrl`                                    | `RUNTARA_UI_API_BASE_URL`                                | `VITE_API_BASE`                                    |
 | `tenantId`, `stripOrgId`                        | `RUNTARA_UI_TENANT_ID`, `RUNTARA_UI_STRIP_ORG_ID`        | `VITE_RUNTARA_TENANT_ID`, `VITE_STRIP_ORG_ID`      |
 | `version`                                       | `RUNTARA_UI_VERSION`                                     | `VITE_RUNTARA_VERSION`                             |

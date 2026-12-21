@@ -17,6 +17,8 @@
 #   RUNTARA_UI_OIDC_AUTHORITY     required with oidc
 #   RUNTARA_UI_OIDC_CLIENT_ID     required with oidc
 #   RUNTARA_UI_OIDC_AUDIENCE      where the provider needs one for an API token (Auth0)
+#   RUNTARA_UI_LOGOUT_URL         optional sign-out URL for trust_proxy mode
+#                                 (e.g. /?gcp-iap-mode=CLEAR_LOGIN_COOKIE or /cdn-cgi/access/logout)
 #   RUNTARA_UI_PLAUSIBLE_DOMAIN   turns analytics on
 #   RUNTARA_UI_PLAUSIBLE_HOST     default https://plausible.io
 #   RUNTARA_UI_MOUNT_PATH         where the console's pages are, default /ui/
@@ -79,6 +81,7 @@ add stripOrgId "${RUNTARA_UI_STRIP_ORG_ID:-}"
 add oidcAuthority "${RUNTARA_UI_OIDC_AUTHORITY:-}"
 add oidcClientId "${RUNTARA_UI_OIDC_CLIENT_ID:-}"
 add oidcAudience "${RUNTARA_UI_OIDC_AUDIENCE:-}"
+add logoutUrl "${RUNTARA_UI_LOGOUT_URL:-}"
 add plausibleDomain "${RUNTARA_UI_PLAUSIBLE_DOMAIN:-}"
 add plausibleHost "${RUNTARA_UI_PLAUSIBLE_HOST:-}"
 add mountPath "${RUNTARA_UI_MOUNT_PATH:-}"

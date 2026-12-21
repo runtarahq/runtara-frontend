@@ -8,8 +8,10 @@ import { limitNotice } from './limits';
 import { chooseAgain, resolveWorkspace, session, startSession } from './session.svelte';
 
 function makeAuth(overrides: Partial<Auth> = {}): Auth {
+	const mode = overrides.mode ?? 'oidc';
 	return {
-		mode: 'oidc',
+		mode,
+		canSignOut: mode === 'oidc',
 		user: () => ({ name: 'Lena', email: 'lena@acme.example' }),
 		token: () => Promise.resolve('tok'),
 		recoverUnauthorized: () => Promise.resolve(false),
