@@ -135,18 +135,56 @@ describe('auth and OIDC hardening', () => {
 		expect(await auth!.token()).toBe('fresh_tok');
 	});
 
-	it('returns the none() stub for local and trust_proxy modes without constructing UserManager', async () => {
-		for (const mode of ['local', 'trust_proxy'] as const) {
-			const config = resolveConfig({ authMode: mode }, {});
-			const auth = await startAuth(config);
-			expect(auth).not.toBeNull();
-			expect(auth!.mode).toBe(mode);
-			expect(auth!.user()).toBeNull();
-			expect(await auth!.token()).toBeNull();
-			expect(await auth!.recoverUnauthorized()).toBe(false);
-			await expect(auth!.signOut()).resolves.toBeUndefined();
-		}
+	it('returns the none() stub for local mode without constructing UserManager', async () => {
+		const config = resolveConfig({ authMode: 'local' }, {});
+		const auth = await startAuth(config);
+		expect(auth).not.toBeNull();
+		expect(auth!.mode).toBe('local');
+		expect(auth!.user()).toBeNull();
+		expect(await auth!.token()).toBeNull();
+		expect(await auth!.recoverUnauthorized()).toBe(false);
+		await expect(auth!.signOut()).resolves.toBeUndefined();
 		expect(hoisted.instances).toHaveLength(0);
+	});
+
+	it('reloads once with a cooldown on 401 in trust_proxy mode without constructing UserManager', async () => {
+		vi.useFakeTimers();
+		vi.setSystemTime(new Date('2026-12-21T20:00:00Z'));
+		const store = new Map<string, string>();
+		const reload = vi.fn();
+		vi.stubGlobal('window', {
+			sessionStorage: {
+				getItem: (k: string) => store.get(k) ?? null,
+				setItem: (k: string, v: string) => void store.set(k, v),
+				removeItem: (k: string) => void store.delete(k)
+			}
+		});
+		vi.stubGlobal('location', { reload, href: 'https://app.example/' });
+
+		const config = resolveConfig({ authMode: 'trust_proxy' }, {});
+		const auth = await startAuth(config);
+		expect(auth).not.toBeNull();
+		expect(auth!.mode).toBe('trust_proxy');
+		expect(auth!.user()).toBeNull();
+		expect(await auth!.token()).toBeNull();
+		await expect(auth!.signOut()).resolves.toBeUndefined();
+		expect(hoisted.instances).toHaveLength(0);
+
+		// Concurrent 401s trigger only one reload.
+		const [r1, r2] = await Promise.all([auth!.recoverUnauthorized(), auth!.recoverUnauthorized()]);
+		expect([r1, r2]).toEqual([false, false]);
+		expect(reload).toHaveBeenCalledTimes(1);
+
+		// A fresh page load inside the 10s cooldown does NOT reload-loop if the proxy keeps returning 401.
+		const afterReload = await startAuth(config);
+		expect(await afterReload!.recoverUnauthorized()).toBe(false);
+		expect(reload).toHaveBeenCalledTimes(1);
+
+		// Once the cooldown elapses (real session expiry later), a reload fires again.
+		vi.advanceTimersByTime(10_001);
+		expect(await afterReload!.recoverUnauthorized()).toBe(false);
+		expect(reload).toHaveBeenCalledTimes(2);
+		vi.useRealTimers();
 	});
 
 	it('throws when OIDC settings are missing or authority strips to empty', async () => {

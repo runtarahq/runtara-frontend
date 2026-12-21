@@ -62,6 +62,8 @@ export interface RequestContext {
 	tenant: string | null;
 	strip: boolean;
 	token: () => Promise<string | null>;
+	/** Static headers attached to every API and live-stream request (e.g. X-Requested-With in trust_proxy mode). */
+	extraHeaders?: Record<string, string>;
 	/** A 503: the server is in maintenance. */
 	onUnavailable?: () => void;
 	/** A 401: try silent refresh; return true to retry the request once. */
@@ -117,7 +119,10 @@ export function url(path: string, query?: Query, noTenant = false): string {
 
 export async function authHeaders(): Promise<Record<string, string>> {
 	const token = await ctx.token();
-	return token ? { Authorization: `Bearer ${token}` } : {};
+	return {
+		...ctx.extraHeaders,
+		...(token ? { Authorization: `Bearer ${token}` } : {})
+	};
 }
 
 const NO_TENANT_PATHS = new Set(['/api/runtime/me/tenants', '/health']);

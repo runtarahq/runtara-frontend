@@ -14,7 +14,7 @@
 		Structure
 	} from '#lib/api/types.js';
 	import { app, hasTree, reloadSpaces, spaceTree } from '#lib/app/app.svelte.js';
-	import { session } from '#lib/app/session.svelte.js';
+	import { session, sessionConfig } from '#lib/app/session.svelte.js';
 	import { topics } from '#lib/domain/topics.js';
 	import { useLive } from '#lib/live/use-live.svelte.js';
 	import Button from '#lib/ui/Button.svelte';
@@ -62,8 +62,15 @@
 	// The workspace's open invitations: each is sent at once, as Your team sends them.
 	let invitations = $state<Invitation[]>([]);
 	let peopleInvitationsSupported = $state<boolean | null>(null);
+	let peopleAuthMode = $state<string | null>(null);
+	const isLocalAuth = $derived(
+		peopleAuthMode === 'local' ||
+			session.me?.auth_provider === 'local' ||
+			sessionConfig()?.authMode === 'local' ||
+			session.me?.user_id === 'local'
+	);
 	const invitationsSupported = $derived(
-		peopleInvitationsSupported ?? session.me?.invitations_supported ?? true
+		peopleInvitationsSupported ?? session.me?.invitations_supported ?? !isLocalAuth
 	);
 	let invitationsLoaded = false;
 	$effect(() => {
@@ -73,6 +80,9 @@
 			(p) => {
 				if (typeof p.invitationsSupported === 'boolean') {
 					peopleInvitationsSupported = p.invitationsSupported;
+				}
+				if (typeof p.authMode === 'string') {
+					peopleAuthMode = p.authMode;
 				}
 				invitations = [
 					...invitations.filter((i) => i.link),
@@ -875,15 +885,27 @@
 				Invite your team.
 			</h1>
 			{#if !invitationsSupported}
-				<p
-					class="mt-6 rounded-container border border-waiting-border bg-waiting-surface px-4 py-3 text-body text-waiting-text"
-					role="status"
-					data-testid="setup-invite-unavailable-local"
-				>
-					This workspace is running in local single-user sign-in mode, so email invitations aren't
-					available here. Configure an identity provider (<code>AUTH_PROVIDER=oidc</code>) whenever
-					you're ready to invite teammates.
-				</p>
+				{#if isLocalAuth}
+					<p
+						class="mt-6 rounded-container border border-waiting-border bg-waiting-surface px-4 py-3 text-body text-waiting-text"
+						role="status"
+						data-testid="setup-invite-unavailable-local"
+					>
+						This workspace is running in local single-user sign-in mode, so email invitations aren't
+						available here. Configure an identity provider (<code>AUTH_PROVIDER=oidc</code>)
+						whenever you're ready to invite teammates.
+					</p>
+				{:else}
+					<p
+						class="mt-6 rounded-container border border-waiting-border bg-waiting-surface px-4 py-3 text-body text-waiting-text"
+						role="status"
+						data-testid="setup-invite-unavailable"
+					>
+						Email invitations are disabled in this auth configuration. Enable
+						<code>OAUTH2_TRUST_JWT_EMAIL=true</code> if your proxy verifies email claims, or add
+						members with <code>runtara-server members add</code>.
+					</p>
+				{/if}
 				<div class="sticky bottom-0 -mx-6 mt-8 flex items-center gap-2 bg-white px-6 py-4">
 					<Button
 						size="lg"
