@@ -21,7 +21,9 @@
 	import { RunOverlayController } from './repl/run-overlay.svelte';
 	import { can, session } from '#lib/app/session.svelte.js';
 	import { changeCountWords } from './draft-diff';
-	import { diagnosticHeadline, quickFixFor } from './diagnostic-words';
+	import { applySourceSpanEdit, diagnosticHeadline, quickFixFor } from './diagnostic-words';
+	import HorizonDrawer from './horizon/HorizonDrawer.svelte';
+	import { indexHorizonByStep } from './horizon/horizon-words';
 	import PublishDialog from './PublishDialog.svelte';
 	import DuplicateWorkflowDialog from '#lib/items/DuplicateWorkflowDialog.svelte';
 	import UpgradeParkedRunsDialog from '#lib/items/UpgradeParkedRunsDialog.svelte';
@@ -185,6 +187,32 @@
 	let discardOpen = $state(false);
 	let discardError = $state<string | null>(null);
 	let problemsOpen = $state(false);
+	let horizonOpen = $state(false);
+
+	// Keep typed lexical scope synchronized with the selected node.
+	$effect(() => {
+		const nodeId = activeStore.selectedNodeId;
+		void activeStore.sourceSeq;
+		void activeStore.refreshSelectedScope(nodeId);
+	});
+
+	// Refresh HorizonPlan whenever the Snapshots drawer or canvas weights overlay is open.
+	$effect(() => {
+		const needsHorizon = horizonOpen || activeStore.showSnapshotWeights;
+		void activeStore.sourceSeq;
+		if (!needsHorizon) return;
+		const timer = setTimeout(() => {
+			void activeStore.refreshHorizonPlan();
+		}, 180);
+		return () => clearTimeout(timer);
+	});
+
+	const horizonByStep = $derived(indexHorizonByStep(activeStore.horizonPlan));
+	const selectedHorizonSummary = $derived.by(() => {
+		const node = activeStore.selectedNode;
+		if (!node) return null;
+		return horizonByStep.get(node.runtimeStepId ?? node.id) ?? horizonByStep.get(node.id) ?? null;
+	});
 
 	let contextMenuOpen = $state(false);
 	let contextMenuX = $state(0);
@@ -259,11 +287,14 @@
 		!readonly && (activeStore.dirty || (activeStore.isDraft && activeStore.changeCount !== 0))
 	);
 	const problemCount = $derived(
-		activeStore.diagnostics.length || (activeStore.hasSyntaxError ? 1 : 0)
+		activeStore.allDiagnostics.length || (activeStore.hasSyntaxError ? 1 : 0)
 	);
 	const errorCount = $derived(
-		activeStore.diagnostics.filter((d) => d.severity === 'error').length ||
+		activeStore.allDiagnostics.filter((d) => d.severity === 'error').length ||
 			(activeStore.hasSyntaxError ? 1 : 0)
+	);
+	const warningCount = $derived(
+		activeStore.allDiagnostics.filter((d) => d.severity === 'warning').length
 	);
 	const saveState = $derived(
 		activeStore.publishing
@@ -468,10 +499,16 @@
 	}
 
 	async function applyDiagnosticFix(diag: DiagnosticView) {
-		const fix = quickFixFor(diag, activeStore.flowGraph);
+		const fix = quickFixFor(diag, activeStore.flowGraph, activeStore.lispSource);
 		if (!fix) return;
 		problemsOpen = false;
-		if (fix.edit && !editLocked) {
+		if (fix.sourceEdit && !editLocked) {
+			const nextSource = applySourceSpanEdit(activeStore.lispSource, fix.sourceEdit);
+			if (nextSource !== null && nextSource !== activeStore.lispSource) {
+				await activeStore.setSource(nextSource);
+			}
+			if (diag.nodeId) activeStore.selectedNodeId = diag.nodeId;
+		} else if (fix.edit && !editLocked) {
 			await activeStore.applyEdit(fix.edit);
 			if (diag.nodeId) activeStore.selectedNodeId = diag.nodeId;
 		} else if (fix.focusNodeId) {
@@ -495,6 +532,7 @@
 		statusBanner = null;
 		activeStore.lastError = null;
 		publishOpen = true;
+		void activeStore.computeUpgradeDiff();
 	}
 
 	async function handlePublish() {
@@ -761,9 +799,11 @@
 		viewMode={activeStore.viewMode}
 		showBindings={activeStore.showBindings}
 		showNotes={activeStore.showNotes}
+		showSnapshotWeights={activeStore.showSnapshotWeights}
 		onViewChange={setView}
 		onToggleBindings={() => void activeStore.toggleShowBindings()}
 		onToggleNotes={() => activeStore.toggleNotes()}
+		onToggleSnapshotWeights={() => activeStore.toggleSnapshotWeights()}
 		onFormat={() => void activeStore.format()}
 		onValidate={() => void handleValidate()}
 		onHelpers={() => (helpersOpen = !helpersOpen)}
@@ -832,13 +872,21 @@
 							></button>
 							<div
 								data-testid="studio-validation-errors"
-								class="absolute top-8 left-0 z-50 flex w-96 max-w-screen flex-col gap-1 rounded-container border border-hairline bg-white p-1.5 text-support shadow-popover"
+								class="absolute top-8 left-0 z-50 flex max-h-96 w-96 max-w-screen flex-col gap-1 overflow-y-auto rounded-container border border-hairline bg-white p-1.5 text-support shadow-popover"
 							>
-								{#if activeStore.diagnostics.length === 0}
+								{#if activeStore.allDiagnostics.length === 0}
 									<p class="px-2 py-1.5 text-failed-text">The code does not parse.</p>
+								{:else if errorCount > 0 && warningCount > 0}
+									<p class="px-2 pt-1 text-2xs font-medium text-muted">
+										{errorCount}
+										{errorCount === 1 ? 'error' : 'errors'} · {warningCount}
+										{warningCount === 1 ? 'warning' : 'warnings'}
+									</p>
 								{/if}
-								{#each activeStore.diagnostics as diag, i (`${diag.code}-${diag.span.start}-${i}`)}
-									{@const fix = !editLocked ? quickFixFor(diag, activeStore.flowGraph) : null}
+								{#each activeStore.allDiagnostics as diag, i (`${diag.code}-${diag.span.start}-${i}`)}
+									{@const fix = !editLocked
+										? quickFixFor(diag, activeStore.flowGraph, activeStore.lispSource)
+										: null}
 									{@const relatedNodeId = diag.related?.find((r) => r.nodeId)?.nodeId ?? null}
 									<div class="flex flex-col gap-1 rounded-control px-2 py-1.5 hover:bg-tint">
 										<button
@@ -1091,6 +1139,9 @@
 						hoveredNodeId={activeStore.hoveredNodeId}
 						showBindings={activeStore.showBindings}
 						showNotes={activeStore.showNotes}
+						showSnapshotWeights={activeStore.showSnapshotWeights}
+						diagnostics={activeStore.allDiagnostics}
+						{horizonByStep}
 						hasSyntaxError={activeStore.hasSyntaxError}
 						readonly={editLocked}
 						initialViewport={activeStore.layoutSidecar.viewport}
@@ -1111,8 +1162,9 @@
 					<LispCodePane
 						bind:this={codePaneRef}
 						source={activeStore.lispSource}
-						diagnostics={activeStore.diagnostics}
+						diagnostics={activeStore.allDiagnostics}
 						flowGraph={activeFlowGraph}
+						scope={activeStore.selectedScope}
 						selectedNodeId={activeStore.selectedNodeId}
 						showBindings={activeStore.showBindings}
 						readonly={editLocked}
@@ -1120,6 +1172,7 @@
 						onChange={(next: string) => void activeStore.setSource(next)}
 						onCursorNodeSelect={handleCursorNodeSelect}
 						onFormat={() => void activeStore.format()}
+						onApplyQuickFix={(d: DiagnosticView) => void applyDiagnosticFix(d)}
 					/>
 				</div>
 			{:else}
@@ -1132,6 +1185,9 @@
 							hoveredNodeId={activeStore.hoveredNodeId}
 							showBindings={activeStore.showBindings}
 							showNotes={activeStore.showNotes}
+							showSnapshotWeights={activeStore.showSnapshotWeights}
+							diagnostics={activeStore.allDiagnostics}
+							{horizonByStep}
 							hasSyntaxError={activeStore.hasSyntaxError}
 							readonly={editLocked}
 							initialViewport={undefined}
@@ -1170,8 +1226,9 @@
 						<LispCodePane
 							bind:this={codePaneRef}
 							source={activeStore.lispSource}
-							diagnostics={activeStore.diagnostics}
+							diagnostics={activeStore.allDiagnostics}
 							flowGraph={activeFlowGraph}
+							scope={activeStore.selectedScope}
 							selectedNodeId={activeStore.selectedNodeId}
 							showBindings={activeStore.showBindings}
 							readonly={editLocked}
@@ -1179,6 +1236,7 @@
 							onChange={(next: string) => void activeStore.setSource(next)}
 							onCursorNodeSelect={handleCursorNodeSelect}
 							onFormat={() => void activeStore.format()}
+							onApplyQuickFix={(d: DiagnosticView) => void applyDiagnosticFix(d)}
 						/>
 					</div>
 				</div>
@@ -1211,8 +1269,32 @@
 							>
 								Dry run
 							</button>
+							<button
+								type="button"
+								aria-expanded={horizonOpen}
+								data-testid="studio-horizon-toggle"
+								onclick={() => {
+									horizonOpen = !horizonOpen;
+									if (horizonOpen) {
+										replSession.open = false;
+										void activeStore.refreshHorizonPlan();
+									}
+								}}
+								class="inline-flex items-center gap-1.5 rounded-control border border-hairline px-2.5 py-1 text-micro font-medium transition-colors {horizonOpen
+									? 'bg-selected text-ink'
+									: 'bg-tint text-secondary hover:text-ink'}"
+							>
+								<span>Snapshots</span>
+								{#if activeStore.horizonDiagnostics.length > 0}
+									<span
+										class="rounded-full bg-waiting-surface px-1.5 text-2xs font-semibold text-waiting-strong"
+									>
+										{activeStore.horizonDiagnostics.length}
+									</span>
+								{/if}
+							</button>
 						</div>
-						{#if replSession.stdlibMode && !replSession.open}
+						{#if replSession.stdlibMode && !replSession.open && !horizonOpen}
 							<span class="mono text-2xs text-muted">{replSession.stdlibMode}</span>
 						{/if}
 					</div>
@@ -1221,6 +1303,16 @@
 							session={replSession}
 							flowGraph={activeFlowGraph}
 							onClose={() => (replSession.open = false)}
+						/>
+					{:else if horizonOpen}
+						<HorizonDrawer
+							plan={activeStore.horizonPlan}
+							diagnostics={activeStore.horizonDiagnostics}
+							loading={activeStore.horizonLoading}
+							error={activeStore.horizonError}
+							onJumpToDiagnostic={(d: DiagnosticView) => void jumpToDiagnostic(d)}
+							onSelectStep={(stepId: string) => handleSelectNode(stepId)}
+							onClose={() => (horizonOpen = false)}
 						/>
 					{/if}
 				</div>
@@ -1232,12 +1324,16 @@
 				flowGraph={activeFlowGraph}
 				lispSource={activeStore.lispSource}
 				selectedNode={activeStore.selectedNode}
+				diagnostics={activeStore.allDiagnostics}
+				scope={activeStore.selectedScope}
+				horizonSummary={selectedHorizonSummary}
 				readonly={editLocked}
 				runSteps={effectiveRunSteps}
 				runId={inRunMode ? activeOverlayRunId : null}
 				runDetail={runOverlay.runDetail}
 				runReach={currentRunReach}
 				onApplyEdit={(edit: UiEdit) => activeStore.applyEdit(edit)}
+				onApplyQuickFix={(d: DiagnosticView) => void applyDiagnosticFix(d)}
 				onSelectNode={(id: string) => handleSelectNode(id)}
 				onOpenHelpers={() => (helpersOpen = true)}
 				onTestStepInRepl={effectiveTestStepInRepl}
@@ -1401,6 +1497,8 @@
 		version={publishVersion}
 		liveVersion={activeStore.publishedVersion}
 		changes={activeStore.draftChanges}
+		upgradeReport={activeStore.upgradeReport}
+		upgradeDiffLoading={activeStore.upgradeDiffLoading}
 		{errorCount}
 		error={activeStore.lastError}
 		publishing={activeStore.publishing}
@@ -1415,6 +1513,7 @@
 		workflowId={activeStore.workflowId}
 		workflowName={activeStore.workflowName}
 		liveVersion={activeStore.publishedVersion ?? activeStore.version}
+		upgradeReport={activeStore.upgradeReport}
 	/>
 
 	<Dialog

@@ -1,5 +1,6 @@
 import type { RunStep } from '#lib/api/types.js';
-import type { CollapsedBindingSummary, InsertAnchor } from '../types';
+import type { NodeHorizonSummary } from '../horizon/horizon-words';
+import type { CollapsedBindingSummary, DiagnosticView, InsertAnchor } from '../types';
 
 export const STUDIO_CANVAS_ACTIONS_KEY = Symbol('runtara-studio-canvas-actions');
 
@@ -15,6 +16,10 @@ export interface StudioCanvasActionsContext {
 	getRunReach: (nodeId: string) => boolean | null;
 	/** A run on the canvas: whether it went along this control line. Null outside a run. */
 	getEdgeRunTaken: (edgeId: string) => boolean | null;
+	/** Diagnostics linked to a specific canvas node (for error/warning badges on cards). */
+	getNodeDiagnostics?: (nodeId: string) => DiagnosticView[];
+	/** Optional snapshot-weight / wave-overlap summary when "Show snapshot weights" is on. */
+	getNodeHorizon?: (nodeId: string) => NodeHorizonSummary | null;
 	onSelectNode: (nodeId: string | null) => void;
 	onNodeContextMenu: (nodeId: string, event: MouseEvent) => void;
 	/** `at`: the clicked control's centre, in viewport (client) coordinates. */

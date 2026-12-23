@@ -1,8 +1,10 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { WasmAgentInfo } from './types';
 import {
+	analyzeLispHorizon,
 	applyLispUiEdit,
 	buildReplStepContext,
+	diffLispWorkflows,
 	ensureWasmLoaded,
 	evaluateLispExpression,
 	extractLispWorkflowMetadata,
@@ -11,11 +13,13 @@ import {
 	getAgentFromWasm,
 	getAgentsFromWasm,
 	getCapabilitySchemaFromWasm,
+	inspectLispHorizonPlan,
 	isAgentCatalogLoaded,
 	isWasmLoaded,
 	normalizeLayoutSidecar,
 	projectLispFlowGraph,
 	pruneLispLayoutSidecar,
+	scopeAtLispNode,
 	setAgentCatalog,
 	validateLispWorkflow
 } from './wasm';
@@ -323,5 +327,43 @@ describe('runtara-validation-wasm bridge (Node)', () => {
 		if (!off.success) return;
 		expect(off.source).not.toMatch(/label-concurrency|label-required|carry-state|keep-latest/);
 		expect(off.flowGraph.config.labelConcurrency).toBeUndefined();
+	});
+
+	it('queries typed scope_at, inspects HorizonPlan + SnapshotBudget, and diffs workflow upgrades in browser WASM', async () => {
+		const scoped = await scopeAtLispNode(SAMPLE_WORKFLOW, 'log-order');
+		expect(scoped.success).toBe(true);
+		if (scoped.success) {
+			expect(scoped.scope.found).toBe(true);
+			expect(scoped.scope.bindings.some((b) => b.name === 'tag' && b.type.type === 'string')).toBe(
+				true
+			);
+			expect(scoped.scope.variables.taxRate?.type).toBe('number');
+		}
+
+		const nestedSource = `(ns workflow.nested
+  (:require [runtara.core :as wf]))
+(def config {:name "Nested"})
+(defn run [data]
+  ^{:id "outer"}
+  (mapv (fn [x]
+          ^{:id "inner"}
+          (mapv (fn [y] (wf/log :info "item")) (:ys data)))
+        (:xs data)))`;
+		const planRes = await inspectLispHorizonPlan(nestedSource);
+		expect(planRes.success).toBe(true);
+		if (planRes.success) {
+			expect(planRes.plan.budget.maxLiveBuffers).toBe(2);
+			expect(planRes.plan.diagnostics.some((d) => d.code === 'W108')).toBe(true);
+		}
+
+		const horizonLint = await analyzeLispHorizon(nestedSource);
+		expect(horizonLint.success).toBe(true);
+
+		const v2PureChange = SAMPLE_WORKFLOW.replace(':tag tag', ':tag tag :extra 1');
+		const diffRes = await diffLispWorkflows(SAMPLE_WORKFLOW, v2PureChange);
+		expect(diffRes.success).toBe(true);
+		if (diffRes.success) {
+			expect(['fast-restore', 'safe-replay']).toContain(diffRes.report.compatibility);
+		}
 	});
 });

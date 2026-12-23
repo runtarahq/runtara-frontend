@@ -1596,7 +1596,8 @@ describe('StudioWorkspace.svelte (Chromium browser)', () => {
 				'Split',
 				'Code',
 				'Show bindings',
-				'Notes'
+				'Notes',
+				'Snapshot weights'
 			]);
 			await expect
 				.element(menu.getByRole('menuitemradio', { name: 'Flow' }))

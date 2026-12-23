@@ -16,7 +16,13 @@
 		indentUnit,
 		syntaxHighlighting
 	} from '@codemirror/language';
-	import { lintGutter, linter, setDiagnostics, type Diagnostic } from '@codemirror/lint';
+	import {
+		lintGutter,
+		linter,
+		setDiagnostics,
+		type Action,
+		type Diagnostic
+	} from '@codemirror/lint';
 	import {
 		Annotation,
 		Compartment,
@@ -33,11 +39,18 @@
 		drawSelection,
 		highlightActiveLine,
 		highlightActiveLineGutter,
+		hoverTooltip,
 		keymap,
 		lineNumbers
 	} from '@codemirror/view';
 	import { clojure } from '@nextjournal/lang-clojure';
-	import type { DiagnosticView, FlowGraphView, SourceSpanView } from '../types';
+	import { diagnosticHeadline, quickFixFor } from '../diagnostic-words';
+	import {
+		formatBindingOrigin,
+		formatEffectType,
+		resolveEffectTypePath
+	} from '../horizon/horizon-words';
+	import type { DiagnosticView, FlowGraphView, ScopeInfo, SourceSpanView } from '../types';
 	import { findLispNodeAtOffset } from '../wasm';
 	import { buildClojureCompletionSource } from './completions';
 	import './lisp-code-pane.css';
@@ -47,17 +60,20 @@
 		source,
 		diagnostics = [],
 		flowGraph = null,
+		scope = null,
 		selectedNodeId = null,
 		showBindings = true,
 		readonly = false,
 		hasSyntaxError = false,
 		onChange,
 		onCursorNodeSelect,
-		onFormat
+		onFormat,
+		onApplyQuickFix
 	}: {
 		source: string;
 		diagnostics?: DiagnosticView[];
 		flowGraph?: FlowGraphView | null;
+		scope?: ScopeInfo | null;
 		selectedNodeId?: string | null;
 		showBindings?: boolean;
 		readonly?: boolean;
@@ -65,6 +81,7 @@
 		onChange?: (nextSource: string) => void;
 		onCursorNodeSelect?: (nodeId: string | null) => void;
 		onFormat?: () => void;
+		onApplyQuickFix?: (diag: DiagnosticView) => void;
 	} = $props();
 
 	let hostEl = $state<HTMLDivElement | undefined>(undefined);
@@ -191,7 +208,74 @@
 	onMount(() => {
 		if (!hostEl) return;
 
-		const completionSource = buildClojureCompletionSource(() => ({ flowGraph }));
+		const completionSource = buildClojureCompletionSource(() => ({ flowGraph, scope }));
+
+		const typeHover = hoverTooltip((editorView, pos) => {
+			const currentScope = scope;
+			if (!currentScope) return null;
+			const line = editorView.state.doc.lineAt(pos);
+			const rel = pos - line.from;
+			let start = rel;
+			let end = rel;
+			const isWord = (ch: string) => /[:a-zA-Z0-9_*+!?'<>.-]/.test(ch);
+			while (start > 0 && isWord(line.text[start - 1])) start--;
+			while (end < line.text.length && isWord(line.text[end])) end++;
+			if (start === end) return null;
+			const token = line.text.slice(start, end);
+
+			let title = token;
+			let typeText: string | null = null;
+			let metaText: string | null = null;
+
+			if (token.startsWith(':')) {
+				const fieldName = token.slice(1);
+				// Try `(:field binding)` on the same line.
+				const rest = line.text.slice(end);
+				const targetMatch = /^\s+([a-zA-Z_*+!?<>-][a-zA-Z0-9_*+!?'<>.-]*)\b/.exec(rest);
+				if (targetMatch) {
+					const b = currentScope.bindings.find((item) => item.name === targetMatch[1]);
+					const ft = resolveEffectTypePath(b?.type, [fieldName]);
+					if (ft) {
+						title = `(:${fieldName} ${targetMatch[1]})`;
+						typeText = formatEffectType(ft);
+						metaText = b ? `field of ${b.name} (${formatBindingOrigin(b.origin)})` : null;
+					}
+				}
+				if (!typeText && currentScope.variables[fieldName]) {
+					typeText = formatEffectType(currentScope.variables[fieldName]);
+					metaText = 'workflow variable';
+				}
+			} else {
+				const b = currentScope.bindings.find((item) => item.name === token);
+				if (b) {
+					typeText = formatEffectType(b.type);
+					metaText = formatBindingOrigin(b.origin);
+				}
+			}
+
+			if (!typeText) return null;
+			return {
+				pos: line.from + start,
+				end: line.from + end,
+				above: true,
+				create() {
+					const dom = document.createElement('div');
+					dom.className =
+						'cm-type-hover rounded-control border border-hairline bg-white px-2.5 py-1.5 text-micro shadow-popover';
+					const header = document.createElement('div');
+					header.className = 'mono font-medium text-ink';
+					header.textContent = `${title}: ${typeText}`;
+					dom.appendChild(header);
+					if (metaText) {
+						const sub = document.createElement('div');
+						sub.className = 'mt-0.5 text-2xs text-secondary';
+						sub.textContent = metaText;
+						dom.appendChild(sub);
+					}
+					return { dom };
+				}
+			};
+		});
 
 		let tabReleased = false;
 		const formatKeymap = Prec.high(
@@ -227,6 +311,7 @@
 				history(),
 				linter(null),
 				lintGutter(),
+				typeHover,
 				autocompletion({
 					override: [completionSource],
 					activateOnTyping: true
@@ -414,12 +499,39 @@
 					to = Math.min(view!.state.doc.length, from + 1);
 				}
 			}
+			const actions: Action[] = [];
+			if (!readonly) {
+				const fix = quickFixFor(d, flowGraph, currentSource);
+				if (fix?.sourceEdit) {
+					const mappedFix = clampSpanToDoc(view!.state.doc, fix.sourceEdit.span);
+					const replacement = fix.sourceEdit.replacement;
+					if (mappedFix) {
+						actions.push({
+							name: fix.label,
+							apply(editorView) {
+								editorView.dispatch({
+									changes: { from: mappedFix.from, to: mappedFix.to, insert: replacement }
+								});
+							}
+						});
+					}
+				} else if (fix && onApplyQuickFix) {
+					actions.push({
+						name: fix.label,
+						apply() {
+							onApplyQuickFix?.(d);
+						}
+					});
+				}
+			}
+			const headline = diagnosticHeadline(d);
 			return {
 				from,
 				to,
 				severity: d.severity === 'warning' ? 'warning' : 'error',
 				source: d.code,
-				message: d.hint ? `${d.code}: ${d.message} (${d.hint})` : `${d.code}: ${d.message}`
+				message: d.hint ? `${d.code}: ${headline} (${d.hint})` : `${d.code}: ${headline}`,
+				...(actions.length > 0 ? { actions } : {})
 			};
 		});
 

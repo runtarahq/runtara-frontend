@@ -15,21 +15,28 @@ import type {
 	FlowGraphView,
 	FlowNode,
 	FlowProjectionOptions,
+	HorizonPlan,
 	LayoutSidecar,
+	ScopeInfo,
 	UiEdit,
+	UpgradeReport,
 	Viewport
 } from './types';
 import { diffDraft, type DraftChange } from './draft-diff';
 import { serverDiagnosticsOf } from './server-errors';
 import { loadCapabilities, missingCapabilities, workflowCapabilities } from './catalog';
 import {
+	analyzeLispHorizon,
 	applyLispUiEdit,
+	diffLispWorkflows,
 	ensureWasmLoaded,
 	formatLispWorkflow,
+	inspectLispHorizonPlan,
 	isWasmLoaded,
 	normalizeLayoutSidecar,
 	projectLispFlowGraphSync,
 	pruneLispLayoutSidecar,
+	scopeAtLispNode,
 	validateLispWorkflow
 } from './wasm';
 
@@ -125,6 +132,20 @@ export class LispStudioState {
 	showBindings = $state<boolean>(true);
 	/** Note cards beside their nodes on the canvas (a view preference, not saved). */
 	showNotes = $state<boolean>(true);
+	/** Optional canvas pill overlay showing live snapshot slot counts and wave overlap. */
+	showSnapshotWeights = $state<boolean>(false);
+	/** Typed lexical scope at the currently selected node (cached per sourceSeq + nodeId). */
+	selectedScope = $state.raw<ScopeInfo | null>(null);
+	/** Exact post-sm Event-Horizon & snapshot plan (computed lazily when requested). */
+	horizonPlan = $state.raw<HorizonPlan | null>(null);
+	/** Horizon advisories (from `horizonPlan.diagnostics` or AST-level fallback). */
+	horizonDiagnostics = $state.raw<DiagnosticView[]>([]);
+	horizonLoading = $state<boolean>(false);
+	horizonError = $state<string | null>(null);
+	/** Static upgrade compatibility diff between `liveSource` and `lispSource`. */
+	upgradeReport = $state.raw<UpgradeReport | null>(null);
+	upgradeDiffLoading = $state<boolean>(false);
+	upgradeDiffError = $state<string | null>(null);
 	undoStack = $state.raw<UndoSnapshot[]>([]);
 	redoStack = $state.raw<UndoSnapshot[]>([]);
 	dirty = $state<boolean>(false);
@@ -194,6 +215,13 @@ export class LispStudioState {
 	private loadSeq = 0;
 	private fetchSeq = 0;
 	private hasViewportBaseline = false;
+	private scopeCache: Record<string, ScopeInfo> = {};
+	private scopeCacheKeys: string[] = [];
+	private scopeSeq = 0;
+	private horizonSeq = 0;
+	private lastHorizonKey = '';
+	private upgradeDiffSeq = 0;
+	private lastUpgradeKey = '';
 
 	private collectLiveNodeIds(flowGraph: FlowGraphView): Record<string, true> {
 		const liveNodeIds: Record<string, true> = {};
@@ -264,6 +292,12 @@ export class LispStudioState {
 		if (seq !== this.validateSeq || source !== this.lispSource) return false;
 
 		this.diagnostics = res.diagnostics;
+		this.scopeCache = {};
+		this.scopeCacheKeys = [];
+		this.lastHorizonKey = '';
+		this.lastUpgradeKey = '';
+		this.upgradeReport = null;
+		this.upgradeDiffError = null;
 		if (res.success && res.flowGraph) {
 			this.loadMissingCapabilities(res.flowGraph, source);
 			const syncedFlowGraph =
@@ -276,6 +310,7 @@ export class LispStudioState {
 			if (syncedFlowGraph.workflowName) {
 				this.workflowName = syncedFlowGraph.workflowName;
 			}
+			void this.refreshSelectedScope(this.selectedNodeId);
 			return true;
 		}
 
@@ -1273,6 +1308,136 @@ export class LispStudioState {
 		} finally {
 			if (compileLoadSeq === this.loadSeq && targetWorkflowId === this.workflowId) {
 				this.compiling = false;
+			}
+		}
+	}
+
+	/** Query and cache the typed lexical scope at `nodeId` (null = top-level `run` scope). */
+	async queryScopeAt(nodeId: string | null): Promise<ScopeInfo | null> {
+		if (!this.lispSource || this.hasSyntaxError) return this.selectedScope;
+		const key = `${this.sourceSeq}::${nodeId ?? ''}`;
+		const cached = this.scopeCache[key];
+		if (cached) return cached;
+		try {
+			const res = await scopeAtLispNode(this.lispSource, nodeId);
+			if (!res.success) return null;
+			this.scopeCache[key] = res.scope;
+			this.scopeCacheKeys.push(key);
+			if (this.scopeCacheKeys.length > 64) {
+				const oldest = this.scopeCacheKeys.shift();
+				if (oldest !== undefined) delete this.scopeCache[oldest];
+			}
+			return res.scope;
+		} catch {
+			return null;
+		}
+	}
+
+	/** Refresh `selectedScope` for the currently selected node (guarded against stale races). */
+	async refreshSelectedScope(nodeId: string | null): Promise<void> {
+		const seq = ++this.scopeSeq;
+		const scope = await this.queryScopeAt(nodeId);
+		if (seq === this.scopeSeq && nodeId === this.selectedNodeId) {
+			this.selectedScope = scope;
+		}
+	}
+
+	/** Toggle the optional canvas snapshot-weight / wave-overlap pill overlay. */
+	toggleSnapshotWeights(): void {
+		this.showSnapshotWeights = !this.showSnapshotWeights;
+		if (this.showSnapshotWeights) {
+			void this.refreshHorizonPlan();
+		}
+	}
+
+	/**
+	 * Compute the exact post-`sm` Event-Horizon & snapshot plan (waves, elided buffers,
+	 * auto-narrowed slots, `SnapshotBudget`, and `W101`–`W109`). Falls back to AST-level
+	 * `analyzeLispHorizon` when lowering cannot run (e.g. embedded child workflow not loaded).
+	 */
+	async refreshHorizonPlan(force = false): Promise<HorizonPlan | null> {
+		const source = this.lispSource;
+		if (!source) return null;
+		const key = `${this.sourceSeq}::${source.length}`;
+		if (
+			!force &&
+			key === this.lastHorizonKey &&
+			(this.horizonPlan || this.horizonDiagnostics.length > 0)
+		) {
+			return this.horizonPlan;
+		}
+		const seq = ++this.horizonSeq;
+		this.horizonLoading = true;
+		this.horizonError = null;
+		try {
+			const res = await inspectLispHorizonPlan(source);
+			if (seq !== this.horizonSeq || source !== this.lispSource) return this.horizonPlan;
+			if (res.success) {
+				this.horizonPlan = res.plan;
+				this.horizonDiagnostics = res.plan.diagnostics;
+				this.lastHorizonKey = key;
+				return res.plan;
+			}
+			// Fallback to AST-level horizon lints when full lowering cannot complete (e.g. syntax or child workflow).
+			const fallback = await analyzeLispHorizon(source);
+			if (seq !== this.horizonSeq || source !== this.lispSource) return this.horizonPlan;
+			this.horizonPlan = null;
+			this.horizonDiagnostics = fallback.success
+				? fallback.diagnostics.filter((d) => /^W(084|099|10\d)$/.test(d.code))
+				: [];
+			this.horizonError = res.error;
+			this.lastHorizonKey = key;
+			return null;
+		} catch (err) {
+			if (seq === this.horizonSeq) {
+				this.horizonError = errorMessage(err);
+			}
+			return null;
+		} finally {
+			if (seq === this.horizonSeq) {
+				this.horizonLoading = false;
+			}
+		}
+	}
+
+	/**
+	 * Statically diff `liveSource -> lispSource` to classify parked-run upgrade compatibility
+	 * (`fast-restore`, `safe-replay`, `needs-attention`, `incompatible`).
+	 */
+	async computeUpgradeDiff(force = false): Promise<UpgradeReport | null> {
+		const live = this.liveSource;
+		const draft = this.lispSource;
+		if (!live || !draft || this.hasErrorDiagnostics) {
+			this.upgradeReport = null;
+			this.upgradeDiffError = null;
+			return null;
+		}
+		const key = `${live.length}:${draft.length}:${this.sourceSeq}`;
+		if (!force && key === this.lastUpgradeKey && this.upgradeReport) {
+			return this.upgradeReport;
+		}
+		const seq = ++this.upgradeDiffSeq;
+		this.upgradeDiffLoading = true;
+		this.upgradeDiffError = null;
+		try {
+			const res = await diffLispWorkflows(live, draft);
+			if (seq !== this.upgradeDiffSeq || draft !== this.lispSource) return this.upgradeReport;
+			if (res.success) {
+				this.upgradeReport = res.report;
+				this.lastUpgradeKey = key;
+				return res.report;
+			}
+			this.upgradeReport = null;
+			this.upgradeDiffError = res.error;
+			return null;
+		} catch (err) {
+			if (seq === this.upgradeDiffSeq) {
+				this.upgradeDiffError = errorMessage(err);
+			}
+			return null;
+		} finally {
+			if (seq === this.upgradeDiffSeq) {
+				this.upgradeDiffLoading = false;
 			}
 		}
 	}

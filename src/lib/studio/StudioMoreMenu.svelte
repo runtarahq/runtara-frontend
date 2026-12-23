@@ -7,6 +7,7 @@
 	import Copy from '@lucide/svelte/icons/copy';
 	import Columns2 from '@lucide/svelte/icons/columns-2';
 	import Ellipsis from '@lucide/svelte/icons/ellipsis';
+	import Gauge from '@lucide/svelte/icons/gauge';
 	import Link from '@lucide/svelte/icons/link';
 	import StickyNote from '@lucide/svelte/icons/sticky-note';
 	import TextAlignStart from '@lucide/svelte/icons/text-align-start';
@@ -21,10 +22,12 @@
 		viewMode,
 		showBindings,
 		showNotes,
+		showSnapshotWeights = false,
 		readonly = false,
 		onViewChange,
 		onToggleBindings,
 		onToggleNotes,
+		onToggleSnapshotWeights,
 		onFormat,
 		onValidate,
 		onHelpers,
@@ -35,10 +38,12 @@
 		viewMode: StudioViewMode;
 		showBindings: boolean;
 		showNotes: boolean;
+		showSnapshotWeights?: boolean;
 		readonly?: boolean;
 		onViewChange: (mode: StudioViewMode) => void;
 		onToggleBindings: () => void;
 		onToggleNotes: () => void;
+		onToggleSnapshotWeights?: () => void;
 		onFormat: () => void;
 		onValidate: () => void;
 		onHelpers: () => void;
@@ -240,6 +245,25 @@
 							aria-hidden="true"
 						/>{/if}
 				</button>
+				{#if onToggleSnapshotWeights}
+					<button
+						type="button"
+						role="menuitemcheckbox"
+						aria-checked={showSnapshotWeights}
+						class={itemClass}
+						data-testid="studio-toggle-snapshot-weights"
+						onclick={() => pick(onToggleSnapshotWeights, true)}
+					>
+						<span class="flex items-center gap-2">
+							<Gauge class={iconClass} strokeWidth={1.5} aria-hidden="true" />Snapshot weights
+						</span>
+						{#if showSnapshotWeights}<Check
+								class="size-4 text-secondary"
+								strokeWidth={1.5}
+								aria-hidden="true"
+							/>{/if}
+					</button>
+				{/if}
 			{/if}
 
 			{#if onDiscard}

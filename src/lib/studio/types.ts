@@ -28,6 +28,8 @@ export type FixKind =
 	| 'close-form'
 	| 'remove-delimiter'
 	| 'complete-map'
+	| 'rename-reference'
+	| 'move-to-metadata'
 	| (string & {});
 
 export interface DiagnosticView {
@@ -932,3 +934,207 @@ export type InitAgentCatalogResult =
 export type AddAgentCapabilitiesResult =
 	| { success: true; agentCount: number; capabilityCount: number; complete: boolean }
 	| { success: false; error: string };
+
+// ---------------------------------------------------------------------------
+// Typed Lexical Scope (crates/runtara-lisp-analysis/src/types.rs)
+// ---------------------------------------------------------------------------
+
+export type EffectTypeKind =
+	'any' | 'null' | 'boolean' | 'integer' | 'number' | 'string' | 'array' | 'object';
+
+export interface EffectType {
+	type: EffectTypeKind;
+	nullable?: boolean;
+	fields?: Record<string, EffectType>;
+	items?: EffectType;
+	enumValues?: string[];
+}
+
+export type BindingOrigin =
+	| 'data-param'
+	| 'ctx-param'
+	| 'let-binding'
+	| 'step-output'
+	| 'loop-binding'
+	| 'split-item'
+	| 'split-index'
+	| 'handler-error'
+	| 'fn-param'
+	| (string & {});
+
+export interface ScopeBinding {
+	name: string;
+	origin: BindingOrigin;
+	type: EffectType;
+}
+
+export interface ScopeHelperSummary {
+	name: string;
+	arity: number;
+}
+
+export interface ScopeInfo {
+	found: boolean;
+	inLoop: boolean;
+	mustBePure: boolean;
+	bindings: ScopeBinding[];
+	variables: Record<string, EffectType>;
+	helpers: ScopeHelperSummary[];
+}
+
+export type ScopeAtLispNodeResult =
+	{ success: true; scope: ScopeInfo } | { success: false; error: string };
+
+// ---------------------------------------------------------------------------
+// Event-Horizon Plan & Snapshot Budget (crates/runtara-compiler/src/horizon.rs)
+// ---------------------------------------------------------------------------
+
+export interface SuspensionPointPlan {
+	pc: number;
+	kind: string;
+	effect?: string;
+	stepId?: string;
+	liveSlots: string[];
+	liveSlotCount: number;
+	liveBufferCount: number;
+	openGroups: string[];
+	deadlineDepth: number;
+}
+
+export interface BranchPlan {
+	id: number;
+	stepId?: string;
+	isEachItem: boolean;
+	deferError: boolean;
+	numStates: number;
+	numSlots: number;
+	numBuffers: number;
+	maxLocalPathDepth: number;
+	suspensionPoints: SuspensionPointPlan[];
+}
+
+export interface WaveGroupPlan {
+	branch: number;
+	pc: number;
+	kind: string;
+	stepId?: string;
+	childBranches: number[];
+	concurrencyLimit?: number;
+	overlaps: boolean;
+	blockingEffects: string[];
+}
+
+export interface EachBufferPlan {
+	branch: number;
+	pc: number;
+	stepId?: string;
+	elided: boolean;
+}
+
+export interface NarrowedBindingPlan {
+	branch: number;
+	binding: string;
+	fields: string[];
+	eliminatedSites: number;
+}
+
+export interface NestedBufferSite {
+	branch: number;
+	pc: number;
+	stepId?: string;
+	depth: number;
+	bufferCount: number;
+}
+
+export interface HighLiveSlotSite {
+	branch: number;
+	pc: number;
+	stepId?: string;
+	liveSlots: number;
+}
+
+export interface SnapshotBudget {
+	maxLiveSlots: number;
+	maxLiveBuffers: number;
+	highLiveSlotThreshold: number;
+	nestedBufferSites: NestedBufferSite[];
+	highLiveSlotSites: HighLiveSlotSite[];
+}
+
+export interface HorizonPlan {
+	aheadEnabled: boolean;
+	maxPathDepth: number;
+	branches: BranchPlan[];
+	waves: WaveGroupPlan[];
+	eachBuffers: EachBufferPlan[];
+	narrowedBindings: NarrowedBindingPlan[];
+	budget: SnapshotBudget;
+	diagnostics: DiagnosticView[];
+}
+
+export type AnalyzeLispHorizonResult =
+	| { success: true; valid: boolean; diagnostics: DiagnosticView[] }
+	| { success: false; error: string };
+
+export type InspectLispHorizonPlanResult =
+	{ success: true; plan: HorizonPlan } | { success: false; error: string };
+
+// ---------------------------------------------------------------------------
+// Static Upgrade Compatibility Diff (crates/runtara-compiler/src/upgrade.rs)
+// ---------------------------------------------------------------------------
+
+export type UpgradeCompatibility =
+	'fast-restore' | 'safe-replay' | 'needs-attention' | 'incompatible';
+
+export type UpgradeBuildStatus = 'identical' | 'changed' | 'unknown';
+
+export type UpgradeFindingSeverity = 'info' | 'warning' | 'breaking';
+
+export type UpgradeFindingKind =
+	| 'group-provenance-changed'
+	| 'site-effect-changed'
+	| 'site-ordinal-shifted'
+	| 'step-path-depth-changed'
+	| 'step-added'
+	| 'step-removed'
+	| 'step-possible-rename'
+	| 'step-parent-changed'
+	| 'pass-mode-changed'
+	| 'sequential-order-changed'
+	| 'each-result-now-used'
+	| 'required-input-added'
+	| 'derived-id-fragile'
+	| 'parallel-branches-reordered'
+	| 'pairs-invalidated'
+	| (string & {});
+
+export interface UpgradeFinding {
+	severity: UpgradeFindingSeverity;
+	kind: UpgradeFindingKind;
+	stepId?: string;
+	keyTemplate?: string;
+	oldDetail?: string;
+	newDetail?: string;
+	renameCandidates?: string[];
+	message: string;
+	hint?: string;
+}
+
+export interface UpgradeSummary {
+	matchedSteps: number;
+	addedSteps: number;
+	removedSteps: number;
+	breakingFindings: number;
+	warningFindings: number;
+	infoFindings: number;
+}
+
+export interface UpgradeReport {
+	compatibility: UpgradeCompatibility;
+	buildStatus: UpgradeBuildStatus;
+	findings: UpgradeFinding[];
+	summary: UpgradeSummary;
+}
+
+export type DiffLispWorkflowsResult =
+	{ success: true; report: UpgradeReport } | { success: false; error: string };
