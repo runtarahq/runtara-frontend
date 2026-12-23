@@ -2,9 +2,11 @@ import initWasm, {
 	addAgentCapabilities,
 	agentCatalogComplete,
 	agentCatalogLoaded,
+	analyzeLispHorizonJson,
 	applyLispUiEditJson,
 	buildReplStepContextJson,
 	compileExpression,
+	diffLispWorkflowsJson,
 	extractLispWorkflowMetadataJson,
 	findLispNodeAtOffsetJson,
 	formatLispWorkflowJson,
@@ -13,8 +15,10 @@ import initWasm, {
 	getCapabilitySchemaJson,
 	initAgentCatalog,
 	initSync,
+	inspectLispHorizonPlanJson,
 	projectLispFlowGraphJson,
 	pruneLispLayoutSidecarJson,
+	scopeAtLispNodeJson,
 	validateLispExprJson,
 	validateLispWorkflowJson
 } from 'runtara-validation-wasm';
@@ -23,8 +27,10 @@ import runtimeUrl from 'runtara-validation-wasm/runtara_rt_plain.wasm?url';
 import { runCompiledExpression, type ExpressionRun } from './expression-run';
 import type {
 	AddAgentCapabilitiesResult,
+	AnalyzeLispHorizonResult,
 	ApplyLispUiEditResult,
 	DiagnosticView,
+	DiffLispWorkflowsResult,
 	BuildReplStepContextResult,
 	EvalExpressionContext,
 	EvaluateLispExpressionResult,
@@ -33,11 +39,14 @@ import type {
 	FlowGraphView,
 	FlowProjectionOptions,
 	FormatLispWorkflowResult,
+	HorizonPlan,
 	InitAgentCatalogResult,
+	InspectLispHorizonPlanResult,
 	LayoutSidecar,
 	NodeLayout,
 	ProjectLispFlowGraphResult,
 	PruneLispLayoutSidecarResult,
+	ScopeAtLispNodeResult,
 	UiEdit,
 	ValidateLispExprResult,
 	ValidateLispWorkflowResult,
@@ -57,10 +66,11 @@ function parseJson<T>(raw: string): T {
 }
 
 /**
- * Names the compiler makes for itself (a group of futures binds `__futures_<offset>`): not the
- * author's, so they are never shown or read as a step's values.
+ * Names the compiler makes for itself (a group of futures binds `__futures_<offset>`,
+ * synthetic temps start with `#`): not the author's, so they are never shown or read as a step's
+ * values.
  */
-const INTERNAL_NAME = /^__futures_/;
+const INTERNAL_NAME = /^(?:__futures_|#)/;
 
 /** Drops compiler-internal names from a projected graph's writes and reads, in place. */
 function withoutInternalNames<T>(result: T): T {
@@ -70,6 +80,15 @@ function withoutInternalNames<T>(result: T): T {
 		if (node.reads) node.reads = node.reads.filter((r) => !INTERNAL_NAME.test(r.binding));
 	}
 	return result;
+}
+
+function cleanHorizonPlan(plan: HorizonPlan): HorizonPlan {
+	for (const branch of plan.branches) {
+		for (const sp of branch.suspensionPoints) {
+			sp.liveSlots = sp.liveSlots.filter((name) => !INTERNAL_NAME.test(name));
+		}
+	}
+	return plan;
 }
 
 function loadWasmBytesInNode(): Uint8Array {
@@ -533,4 +552,52 @@ export async function extractLispWorkflowMetadata(
 ): Promise<ExtractLispWorkflowMetadataResult> {
 	await ensureWasmLoaded();
 	return parseJson<ExtractLispWorkflowMetadataResult>(extractLispWorkflowMetadataJson(source));
+}
+
+export async function scopeAtLispNode(
+	source: string,
+	atNodeId?: string | null
+): Promise<ScopeAtLispNodeResult> {
+	await ensureWasmLoaded();
+	const parsed = parseJson<ScopeAtLispNodeResult>(
+		scopeAtLispNodeJson(source, atNodeId ?? undefined)
+	);
+	if (parsed.success) {
+		parsed.scope.bindings = parsed.scope.bindings.filter((b) => !INTERNAL_NAME.test(b.name));
+	}
+	return parsed;
+}
+
+export async function analyzeLispHorizon(source: string): Promise<AnalyzeLispHorizonResult> {
+	await ensureWasmLoaded();
+	return parseJson<AnalyzeLispHorizonResult>(analyzeLispHorizonJson(source));
+}
+
+export async function inspectLispHorizonPlan(
+	source: string,
+	children?: Record<string, string> | null
+): Promise<InspectLispHorizonPlanResult> {
+	await ensureWasmLoaded();
+	const childrenJson =
+		children && Object.keys(children).length > 0 ? JSON.stringify(children) : undefined;
+	const parsed = parseJson<InspectLispHorizonPlanResult>(
+		inspectLispHorizonPlanJson(source, childrenJson)
+	);
+	if (parsed.success) {
+		cleanHorizonPlan(parsed.plan);
+	}
+	return parsed;
+}
+
+export async function diffLispWorkflows(
+	v1Source: string,
+	v2Source: string,
+	children?: Record<string, string> | null
+): Promise<DiffLispWorkflowsResult> {
+	await ensureWasmLoaded();
+	const childrenJson =
+		children && Object.keys(children).length > 0 ? JSON.stringify(children) : undefined;
+	return parseJson<DiffLispWorkflowsResult>(
+		diffLispWorkflowsJson(v1Source, v2Source, childrenJson)
+	);
 }

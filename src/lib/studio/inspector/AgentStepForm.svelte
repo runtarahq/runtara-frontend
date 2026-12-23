@@ -186,9 +186,12 @@
 	import Button from '#lib/ui/Button.svelte';
 	import Dialog from '#lib/ui/Dialog.svelte';
 	import { capabilityInfo, loadCapabilities } from '../catalog';
+	import { diagnosticFieldName, diagnosticHeadline, quickFixFor } from '../diagnostic-words';
 	import type {
+		DiagnosticView,
 		FlowGraphView,
 		FlowNode,
+		ScopeInfo,
 		UiEdit,
 		WasmCapabilityField,
 		WasmCapabilityInfo
@@ -232,8 +235,11 @@
 	let {
 		node,
 		flowGraph,
+		diagnostics = [],
+		scope = null,
 		readonly = false,
 		onApplyEdit,
+		onApplyQuickFix,
 		onTestStep,
 		scopeEditor,
 		next,
@@ -241,8 +247,11 @@
 	}: {
 		node: FlowNode;
 		flowGraph: FlowGraphView;
+		diagnostics?: DiagnosticView[];
+		scope?: ScopeInfo | null;
 		readonly?: boolean;
 		onApplyEdit: (edit: UiEdit) => Promise<boolean>;
+		onApplyQuickFix?: (diag: DiagnosticView) => void;
 		onTestStep?: (ctx: {
 			agentId: string;
 			capabilityId: string;
@@ -361,7 +370,21 @@
 		testDialogOpen = true;
 	}
 
-	const suggestions = $derived(buildExpressionSuggestions(flowGraph, node));
+	const suggestions = $derived(buildExpressionSuggestions(flowGraph, node, scope));
+
+	const fieldDiagnosticsByName = $derived.by(() => {
+		const map: Record<string, DiagnosticView[]> = {};
+		for (const d of diagnostics) {
+			const fieldName = diagnosticFieldName(d);
+			if (!fieldName) continue;
+			(map[fieldName] ??= []).push(d);
+		}
+		return map;
+	});
+
+	function fieldDiagnosticsFor(fieldName: string): DiagnosticView[] {
+		return fieldDiagnosticsByName[fieldName] ?? [];
+	}
 
 	/** The loaded schema when it is the chosen action's. */
 	const currentCapability = $derived(
@@ -885,6 +908,9 @@
 					{#each currentCapability.inputs as field (field.name)}
 						{@const rawVal = schemaInputsDraft[field.name] ?? ''}
 						{@const missingRequired = !readonly && field.required && !rawVal.trim()}
+						{@const fieldDiags = fieldDiagnosticsFor(field.name)}
+						{@const hasFieldError =
+							missingRequired || fieldDiags.some((d) => d.severity === 'error')}
 						{@const help = fieldHelp(field)}
 						{@const kind = editorKind(field)}
 						{@const forcedCode = Boolean(codeModeFields[field.name])}
@@ -1249,11 +1275,11 @@
 									list="agent-expr-suggestions"
 									disabled={readonly}
 									aria-describedby={help ? `cap-input-hint-${field.name}` : undefined}
-									aria-invalid={missingRequired ? true : undefined}
+									aria-invalid={hasFieldError ? true : undefined}
 									value={rawVal}
 									oninput={(e) => setSchemaField(field.name, e.currentTarget.value)}
 									onblur={settle}
-									class={missingRequired
+									class={hasFieldError
 										? `${CODE_FIELD_CLASS} border-failed focus:border-failed`
 										: CODE_FIELD_CLASS}
 								/>
@@ -1269,6 +1295,31 @@
 										Required
 									</p>
 								{/if}
+							</div>
+						{/if}
+						{#if fieldDiags.length > 0}
+							<div class="mt-1 space-y-1" data-testid={`cap-input-diagnostics-${field.name}`}>
+								{#each fieldDiags as diag, di (`${diag.code}-${di}`)}
+									{@const fix = !readonly ? quickFixFor(diag, flowGraph) : null}
+									<div
+										role={diag.severity === 'error' ? 'alert' : 'status'}
+										class="flex flex-wrap items-center justify-between gap-1.5 rounded-control px-2 py-1 text-micro {diag.severity ===
+										'error'
+											? 'bg-failed-surface text-failed-text'
+											: 'bg-waiting-surface text-waiting-strong'}"
+									>
+										<span class="min-w-0 break-words">{diagnosticHeadline(diag)}</span>
+										{#if fix && onApplyQuickFix && (fix.sourceEdit || fix.edit)}
+											<button
+												type="button"
+												class="shrink-0 rounded-control border border-hairline bg-white px-1.5 py-0.5 text-2xs font-medium text-ink hover:border-border-strong"
+												onclick={() => onApplyQuickFix?.(diag)}
+											>
+												{fix.label}
+											</button>
+										{/if}
+									</div>
+								{/each}
 							</div>
 						{/if}
 					{/each}

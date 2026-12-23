@@ -7,10 +7,13 @@ import {
 	findAgent,
 	searchCapabilities
 } from '../test-helpers/catalog-fixture';
-import type { FlowGraphView } from '../types';
+import type { FlowGraphView, ScopeInfo } from '../types';
 import {
 	appCompletions,
 	buildClojureCompletionSource,
+	collectClojureCompletions,
+	collectScopedEnumCompletions,
+	collectScopedFieldCompletions,
 	inCommentOrString,
 	type CapabilityLookup
 } from './completions';
@@ -129,5 +132,48 @@ describe('app completions from the agent catalog', () => {
 		expect(res?.options.map((o) => o.label)).toContain('xero/create-invoice');
 		// The language's words are offered with them.
 		expect(res?.options.map((o) => o.label)).toContain('wf/log');
+	});
+});
+
+describe('scope-aware field, enum, and purity completions', () => {
+	const SCOPE: ScopeInfo = {
+		found: true,
+		inLoop: true,
+		mustBePure: true,
+		bindings: [
+			{
+				name: 'order',
+				origin: 'step-output',
+				type: {
+					type: 'object',
+					fields: {
+						status: { type: 'string', enumValues: ['paid', 'pending'] },
+						customer: {
+							type: 'object',
+							fields: { id: { type: 'string' }, email: { type: 'string' } }
+						}
+					}
+				}
+			}
+		],
+		variables: { apiKey: { type: 'string' } },
+		helpers: [{ name: 'fmt', arity: 1 }]
+	};
+
+	it('suggests exact nested fields for get and get-in and suppresses effects in pure scope', () => {
+		const opts = collectClojureCompletions({ flowGraph: GRAPH, scope: SCOPE });
+		expect(opts.some((o) => o.label === 'order' && o.detail?.includes(':status'))).toBe(true);
+		expect(opts.some((o) => o.label === 'wf/log')).toBe(false);
+
+		const getFields = collectScopedFieldCompletions('(get order :', ')', SCOPE);
+		expect(getFields.map((c) => c.label)).toEqual([':status', ':customer']);
+
+		const nestedFields = collectScopedFieldCompletions('(get-in order [:customer :', '])', SCOPE);
+		expect(nestedFields.map((c) => c.label)).toEqual([':id', ':email']);
+	});
+
+	it('suggests allowed enum string values inside equality comparisons', () => {
+		const enums = collectScopedEnumCompletions('(= (:status order) "p', SCOPE);
+		expect(enums.map((c) => c.label)).toEqual(['paid', 'pending']);
 	});
 });

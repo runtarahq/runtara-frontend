@@ -5,7 +5,16 @@
 	// can use. Edits apply as they are made; there is no Apply.
 	import type { RunDetail, RunStep } from '#lib/api/types.js';
 	import Button from '#lib/ui/Button.svelte';
-	import type { FlowGraphView, FlowNode, MoveDirection, UiEdit } from '../types';
+	import { diagnosticFieldName, diagnosticHeadline, quickFixFor } from '../diagnostic-words';
+	import type { NodeHorizonSummary } from '../horizon/horizon-words';
+	import type {
+		DiagnosticView,
+		FlowGraphView,
+		FlowNode,
+		MoveDirection,
+		ScopeInfo,
+		UiEdit
+	} from '../types';
 	import { durationWords, kindWords } from '../words';
 	import { getLexicalSiblingNeighbors, wouldInvertDataFlow } from './inspector-helpers';
 	import AgentStepForm from './AgentStepForm.svelte';
@@ -22,12 +31,16 @@
 		flowGraph = null,
 		lispSource = '',
 		selectedNode = null,
+		diagnostics = [],
+		scope = null,
+		horizonSummary = null,
 		readonly = false,
 		runSteps = null,
 		runId = null,
 		runDetail = null,
 		runReach = null,
 		onApplyEdit,
+		onApplyQuickFix,
 		onSelectNode,
 		onOpenHelpers,
 		onTestStepInRepl,
@@ -37,6 +50,9 @@
 		flowGraph: FlowGraphView | null;
 		lispSource: string;
 		selectedNode: FlowNode | null;
+		diagnostics?: DiagnosticView[];
+		scope?: ScopeInfo | null;
+		horizonSummary?: NodeHorizonSummary | null;
 		readonly?: boolean;
 		runSteps?: Record<string, RunStep> | Map<string, RunStep> | null;
 		/** A run is on the canvas (A run): the panel is read-only and shows that run. */
@@ -45,12 +61,23 @@
 		/** Node id → whether the run reached it. */
 		runReach?: Record<string, boolean> | null;
 		onApplyEdit: (edit: UiEdit) => Promise<boolean>;
+		onApplyQuickFix?: (diag: DiagnosticView) => void;
 		onSelectNode: (nodeId: string) => void;
 		onOpenHelpers?: () => void;
 		onTestStepInRepl?: (nodeId: string) => void;
 		onReplayFromStepInRepl?: (nodeId: string, runtimeStepId?: string) => void;
 		onRequestConfirmWarning?: (title: string, message: string, edit: UiEdit) => void;
 	} = $props();
+
+	const nodeDiagnostics = $derived(
+		selectedNode ? diagnostics.filter((d) => d.nodeId === selectedNode.id) : []
+	);
+	/** Diagnostics not already rendered inline under a specific AgentStepForm input field. */
+	const stepBannerDiagnostics = $derived.by(() => {
+		if (!selectedNode) return [];
+		if (selectedNode.detail.kind !== 'agent') return nodeDiagnostics;
+		return nodeDiagnostics.filter((d) => !diagnosticFieldName(d));
+	});
 
 	const activeRunStep = $derived.by<RunStep | undefined>(() => {
 		if (!selectedNode || !runSteps) return undefined;
@@ -245,6 +272,43 @@
 				<p class="mt-0.5 text-meta break-words text-ink">{valueWords(activeRunStep.inputs, 400)}</p>
 			</div>
 		{/if}
+		{#if horizonSummary}
+			<div class="space-y-1 text-micro text-secondary" data-testid="inspector-horizon-summary">
+				{#if horizonSummary.liveSlots !== undefined}
+					<p>
+						Captured at this pause:
+						<span
+							class="font-medium {horizonSummary.highLiveSlots
+								? 'text-waiting-strong'
+								: 'text-ink'}"
+						>
+							{horizonSummary.liveSlots}
+							{horizonSummary.liveSlots === 1 ? 'value' : 'values'}
+						</span>
+					</p>
+				{/if}
+				{#if horizonSummary.narrowedFields && horizonSummary.narrowedFields.length > 0}
+					<p>
+						Auto-narrowed to
+						<span class="mono text-ink">
+							{horizonSummary.narrowedFields.map((f) => `:${f}`).join(', ')}
+						</span>
+						across {horizonSummary.narrowedEliminatedSites ?? 1} later
+						{(horizonSummary.narrowedEliminatedSites ?? 1) === 1 ? 'pause' : 'pauses'}
+					</p>
+				{/if}
+				{#if horizonSummary.eachBufferElided === true}
+					<p>Unused list result elided (O(1) snapshot).</p>
+				{/if}
+				{#if horizonSummary.waveOverlaps !== undefined}
+					<p>
+						{horizonSummary.waveOverlaps
+							? 'Overlaps in parallel waves.'
+							: `Runs sequentially${horizonSummary.waveBlockingEffects?.length ? ` (${horizonSummary.waveBlockingEffects.join(', ')})` : ''}.`}
+					</p>
+				{/if}
+			</div>
+		{/if}
 	{/if}
 {/snippet}
 
@@ -310,6 +374,37 @@
 		</header>
 
 		<div class="min-h-0 flex-1 overflow-y-auto">
+			{#if stepBannerDiagnostics.length > 0}
+				<div
+					class="space-y-1.5 border-b border-hairline px-4 py-2.5"
+					data-testid="inspector-step-diagnostics"
+				>
+					{#each stepBannerDiagnostics as diag, i (`${diag.code}-${i}`)}
+						{@const fix = !readonly ? quickFixFor(diag, flowGraph, lispSource) : null}
+						<div
+							role={diag.severity === 'error' ? 'alert' : 'status'}
+							class="flex flex-col gap-1 rounded-control px-2.5 py-1.5 text-micro {diag.severity ===
+							'error'
+								? 'bg-failed-surface text-failed-text'
+								: 'bg-waiting-surface text-waiting-strong'}"
+						>
+							<span class="break-words">{diagnosticHeadline(diag)}</span>
+							{#if diag.hint}<span class="text-2xs text-secondary">{diag.hint}</span>{/if}
+							{#if fix && onApplyQuickFix && (fix.sourceEdit || fix.edit)}
+								<div>
+									<button
+										type="button"
+										class="rounded-control border border-hairline bg-white px-2 py-0.5 text-2xs font-medium text-ink hover:border-border-strong"
+										onclick={() => onApplyQuickFix?.(diag)}
+									>
+										{fix.label}
+									</button>
+								</div>
+							{/if}
+						</div>
+					{/each}
+				</div>
+			{/if}
 			{#key selectedNode.detail.kind}
 				{#if selectedNode.detail.kind === 'start' || selectedNode.detail.kind === 'finish'}
 					<WorkflowConfigForm
@@ -331,7 +426,17 @@
 						{more}
 					/>
 				{:else if selectedNode.detail.kind === 'agent'}
-					<AgentStepForm node={selectedNode} {flowGraph} {readonly} {onApplyEdit} {next} {more} />
+					<AgentStepForm
+						node={selectedNode}
+						{flowGraph}
+						diagnostics={nodeDiagnostics}
+						{scope}
+						{readonly}
+						{onApplyEdit}
+						{onApplyQuickFix}
+						{next}
+						{more}
+					/>
 				{:else if selectedNode.detail.kind === 'merge'}
 					<section class="border-b border-hairline px-4 py-3">
 						<p class="text-support text-secondary">

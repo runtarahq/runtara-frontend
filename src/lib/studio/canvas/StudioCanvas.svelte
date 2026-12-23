@@ -15,7 +15,14 @@
 		type StudioFlowNode
 	} from '../layout';
 	import { runReach } from '../run-words';
-	import type { CollapsedBindingSummary, FlowGraphView, InsertAnchor, Viewport } from '../types';
+	import type { NodeHorizonSummary } from '../horizon/horizon-words';
+	import type {
+		CollapsedBindingSummary,
+		DiagnosticView,
+		FlowGraphView,
+		InsertAnchor,
+		Viewport
+	} from '../types';
 	import CanvasViewport from './CanvasViewport.svelte';
 	import { STUDIO_CANVAS_ACTIONS_KEY, centreOf, type StudioCanvasActionsContext } from './context';
 	import { fitViewport, graphExtent } from './viewport';
@@ -36,6 +43,9 @@
 		hoveredNodeId = undefined,
 		showBindings = true,
 		showNotes = true,
+		showSnapshotWeights = false,
+		diagnostics = [],
+		horizonByStep = null,
 		hasSyntaxError = false,
 		readonly = false,
 		height = '100%',
@@ -58,6 +68,12 @@
 		showBindings?: boolean;
 		/** Note cards beside their nodes; off leaves a glyph on each node with a note. */
 		showNotes?: boolean;
+		/** Optional snapshot-weight and wave-overlap pill overlay on cards/containers. */
+		showSnapshotWeights?: boolean;
+		/** Diagnostics to show as compact error/warning dots on canvas cards. */
+		diagnostics?: DiagnosticView[];
+		/** Indexed HorizonPlan summaries by step id. */
+		horizonByStep?: Map<string, NodeHorizonSummary> | null;
 		hasSyntaxError?: boolean;
 		readonly?: boolean;
 		height?: number | string;
@@ -217,6 +233,15 @@
 			: null
 	);
 
+	const diagnosticsByNode = $derived.by(() => {
+		const map: Record<string, DiagnosticView[]> = {};
+		for (const d of diagnostics) {
+			if (!d.nodeId) continue;
+			(map[d.nodeId] ??= []).push(d);
+		}
+		return map;
+	});
+
 	const actionsCtx: StudioCanvasActionsContext = {
 		getReadonly: () => readonly,
 		getSelectedNodeId: () => effectiveSelectedId,
@@ -228,6 +253,9 @@
 		getRunStep: lookupRunStep,
 		getRunReach: (nodeId) => (reach ? (reach.nodes[nodeId] ?? false) : null),
 		getEdgeRunTaken: (edgeId) => (reach ? (reach.edges[edgeId] ?? false) : null),
+		getNodeDiagnostics: (nodeId) => diagnosticsByNode[nodeId] ?? [],
+		getNodeHorizon: (nodeId) =>
+			showSnapshotWeights && horizonByStep ? (horizonByStep.get(nodeId) ?? null) : null,
 		onSelectNode: (nodeId) => {
 			internalSelectedId = nodeId;
 			onSelectNode?.(nodeId);

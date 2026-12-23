@@ -25,9 +25,11 @@
 		viewMode,
 		showBindings,
 		showNotes,
+		showSnapshotWeights = false,
 		onViewChange,
 		onToggleBindings,
 		onToggleNotes,
+		onToggleSnapshotWeights,
 		onFormat,
 		onValidate,
 		onHelpers,
@@ -59,9 +61,11 @@
 		viewMode: StudioViewMode;
 		showBindings: boolean;
 		showNotes: boolean;
+		showSnapshotWeights?: boolean;
 		onViewChange: (mode: StudioViewMode) => void;
 		onToggleBindings: () => void;
 		onToggleNotes: () => void;
+		onToggleSnapshotWeights?: () => void;
 		onFormat: () => void;
 		onValidate: () => void;
 		onHelpers: () => void;
@@ -132,10 +136,12 @@
 			{viewMode}
 			{showBindings}
 			{showNotes}
+			{showSnapshotWeights}
 			readonly={editLocked}
 			{onViewChange}
 			{onToggleBindings}
 			{onToggleNotes}
+			{onToggleSnapshotWeights}
 			{onFormat}
 			{onValidate}
 			{onHelpers}

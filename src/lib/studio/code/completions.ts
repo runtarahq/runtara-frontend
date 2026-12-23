@@ -12,7 +12,12 @@ import type {
 	CapabilitySummary,
 	CatalogAgentSummary
 } from '#lib/api/types.js';
-import type { FlowGraphView } from '../types';
+import type { EffectType, FlowGraphView, ScopeInfo } from '../types';
+import {
+	formatBindingOrigin,
+	formatEffectType,
+	resolveEffectTypePath
+} from '../horizon/horizon-words';
 
 const WF_STDLIB_COMPLETIONS: Completion[] = [
 	{
@@ -146,6 +151,7 @@ const BUILTIN_SCOPE_COMPLETIONS: Completion[] = [
 
 export interface ClojureCompletionContextData {
 	flowGraph: FlowGraphView | null;
+	scope?: ScopeInfo | null;
 }
 
 /** Where app actions come from: the catalog's search and one app's list (summaries only). */
@@ -181,11 +187,50 @@ export function collectClojureCompletions(data: ClojureCompletionContextData): C
 		options.push(item);
 	};
 
-	for (const item of WF_STDLIB_COMPLETIONS) pushUnique(item);
+	const scope = data.scope;
+
+	for (const item of WF_STDLIB_COMPLETIONS) {
+		if (scope?.mustBePure && item.label.startsWith('wf/')) continue;
+		pushUnique(item);
+	}
 	for (const item of STR_STDLIB_COMPLETIONS) pushUnique(item);
 	for (const item of BUILTIN_SCOPE_COMPLETIONS) pushUnique(item);
 
-	if (data.flowGraph) {
+	if (scope) {
+		if (scope.inLoop) {
+			pushUnique({
+				label: 'recur',
+				type: 'keyword',
+				detail: 'loop recur',
+				boost: 2
+			});
+		}
+		for (const binding of scope.bindings) {
+			if (!binding.name || binding.name === '_') continue;
+			pushUnique({
+				label: binding.name,
+				type: 'variable',
+				detail: formatEffectType(binding.type),
+				info: formatBindingOrigin(binding.origin),
+				boost: 1
+			});
+		}
+		for (const [varName, varType] of Object.entries(scope.variables ?? {})) {
+			pushUnique({
+				label: `:${varName}`,
+				type: 'keyword',
+				detail: `:variables (${formatEffectType(varType)})`
+			});
+		}
+		for (const helper of scope.helpers ?? []) {
+			pushUnique({
+				label: helper.name,
+				type: 'function',
+				detail: `${helper.arity} arg${helper.arity === 1 ? '' : 's'}`,
+				info: 'defn- workflow helper'
+			});
+		}
+	} else if (data.flowGraph) {
 		for (const node of data.flowGraph.nodes) {
 			for (const binding of node.writes ?? []) {
 				if (binding && binding !== '_') {
@@ -206,7 +251,9 @@ export function collectClojureCompletions(data: ClojureCompletionContextData): C
 				info: 'defn- workflow helper'
 			});
 		}
+	}
 
+	if (data.flowGraph) {
 		const config = data.flowGraph.config;
 		for (const key of Object.keys(config.inputs ?? {})) {
 			pushUnique({ label: `:${key}`, type: 'keyword', detail: ':inputs' });
@@ -223,6 +270,100 @@ export function collectClojureCompletions(data: ClojureCompletionContextData): C
 	}
 
 	return options;
+}
+
+/**
+ * Extract typed field-keyword completions when the cursor is typing a keyword key against a
+ * known in-scope binding, e.g. `(get order :`, `(get-in order [:customer :`, or `(:` before
+ * `order)` on the same line.
+ */
+export function collectScopedFieldCompletions(
+	lineBefore: string,
+	lineAfter: string,
+	scope: ScopeInfo | null | undefined
+): Completion[] {
+	if (!scope) return [];
+	const bindingMap = new Map<string, EffectType>();
+	for (const b of scope.bindings) {
+		bindingMap.set(b.name, b.type);
+	}
+
+	let targetType: EffectType | null = null;
+	// Pattern 1: `(get-in <binding> [:k1 :k2 :<prefix>`
+	const getInMatch = /\(\s*get-in\s+([a-zA-Z_*+!?<>-][a-zA-Z0-9_*+!?'<>.-]*)\s+\[([^\]]*)$/.exec(
+		lineBefore
+	);
+	if (getInMatch) {
+		const root = bindingMap.get(getInMatch[1]);
+		if (root) {
+			const keys: string[] = [];
+			const segRe = /:([a-zA-Z0-9_-]+)/g;
+			const prefixPart = getInMatch[2].replace(/:[a-zA-Z0-9_-]*$/, '');
+			let m: RegExpExecArray | null;
+			while ((m = segRe.exec(prefixPart)) !== null) keys.push(m[1]);
+			targetType = resolveEffectTypePath(root, keys);
+		}
+	}
+
+	// Pattern 2: `(get <binding> :<prefix>`
+	if (!targetType) {
+		const getMatch = /\(\s*get\s+([a-zA-Z_*+!?<>-][a-zA-Z0-9_*+!?'<>.-]*)\s+:[a-zA-Z0-9_-]*$/.exec(
+			lineBefore
+		);
+		if (getMatch) {
+			targetType = bindingMap.get(getMatch[1]) ?? null;
+		}
+	}
+
+	// Pattern 3: `(:<prefix> <binding>)` where `<binding>` is already written right after cursor
+	if (!targetType && /\(\s*:[a-zA-Z0-9_-]*$/.test(lineBefore)) {
+		const afterTarget = /^\s+([a-zA-Z_*+!?<>-][a-zA-Z0-9_*+!?'<>.-]*)\b/.exec(lineAfter);
+		if (afterTarget) {
+			targetType = bindingMap.get(afterTarget[1]) ?? null;
+		}
+	}
+
+	// Pattern 4: inside `(:<prefix> (:k1 <binding>))`
+	if (!targetType && /\(\s*:[a-zA-Z0-9_-]*$/.test(lineBefore)) {
+		const nestedAfter =
+			/^\s+\(\s*:([a-zA-Z0-9_-]+)\s+([a-zA-Z_*+!?<>-][a-zA-Z0-9_*+!?'<>.-]*)\s*\)/.exec(lineAfter);
+		if (nestedAfter) {
+			const root = bindingMap.get(nestedAfter[2]);
+			if (root) targetType = resolveEffectTypePath(root, [nestedAfter[1]]);
+		}
+	}
+
+	if (!targetType || targetType.type !== 'object' || !targetType.fields) return [];
+	return Object.entries(targetType.fields).map(([fieldName, fieldType]) => ({
+		label: `:${fieldName}`,
+		type: 'property',
+		detail: formatEffectType(fieldType),
+		boost: 4
+	}));
+}
+
+/**
+ * Suggest allowed string enum values inside `(= (:field binding) "` or `(not= (:field binding) "`.
+ */
+export function collectScopedEnumCompletions(
+	lineBefore: string,
+	scope: ScopeInfo | null | undefined
+): Completion[] {
+	if (!scope) return [];
+	const eqMatch =
+		/\(\s*(?:=|not=)\s+\(\s*:([a-zA-Z0-9_-]+)\s+([a-zA-Z_*+!?<>-][a-zA-Z0-9_*+!?'<>.-]*)\s*\)\s+"([^"]*)$/.exec(
+			lineBefore
+		);
+	if (!eqMatch) return [];
+	const binding = scope.bindings.find((b) => b.name === eqMatch[2]);
+	const fieldType = resolveEffectTypePath(binding?.type, [eqMatch[1]]);
+	if (!fieldType || fieldType.type !== 'string' || !fieldType.enumValues?.length) return [];
+	return fieldType.enumValues.map((val) => ({
+		label: val,
+		type: 'enum',
+		detail: `allowed :${eqMatch[1]} value`,
+		boost: 5
+	}));
 }
 
 /** The alias each required namespace is called by in this workflow. */
@@ -328,24 +469,42 @@ export function buildClojureCompletionSource(
 	debounceMs = COMPLETION_DEBOUNCE_MS
 ): (context: CompletionContext) => Promise<CompletionResult | null> {
 	return async (context: CompletionContext): Promise<CompletionResult | null> => {
-		// Words in a comment or a string are prose, not code: nothing to complete there.
 		const line = context.state.doc.lineAt(context.pos);
-		if (inCommentOrString(line.text.slice(0, context.pos - line.from))) return null;
+		const lineBefore = line.text.slice(0, context.pos - line.from);
+		const lineAfter = line.text.slice(context.pos - line.from);
+		const data = getContextData();
+
+		// Inside a string literal: offer enum literal completions for `(= (:field binding) "...")`.
+		if (inCommentOrString(lineBefore)) {
+			const enumOpts = collectScopedEnumCompletions(lineBefore, data.scope);
+			if (enumOpts.length === 0) return null;
+			const strMatch = context.matchBefore(/[a-zA-Z0-9_.-]*/);
+			return { from: strMatch ? strMatch.from : context.pos, options: enumOpts };
+		}
+
 		const match = context.matchBefore(/[:a-zA-Z_*+!?'<>=/-][a-zA-Z0-9_*+!?'<>=$/.-]*/);
 		if (!match && !context.explicit) return null;
 		const from = match ? match.from : context.pos;
-		const data = getContextData();
+
+		const scopedFields = collectScopedFieldCompletions(lineBefore, lineAfter, data.scope);
 		const options = collectClojureCompletions(data);
 		const token = match?.text ?? '';
 		let apps: Completion[] = [];
-		if (wantsApps(token)) {
+		if (wantsApps(token) && !data.scope?.mustBePure) {
 			if (debounceMs > 0) await wait(debounceMs);
 			if (context.aborted) return null;
 			apps = await appCompletions(token, data.flowGraph, lookup).catch(() => []);
 			if (context.aborted) return null;
 		}
-		const all = [...options, ...apps.filter((a) => !options.some((o) => o.label === a.label))];
-		if (all.length === 0) return null;
-		return { from, options: all };
+		const merged: Completion[] = [...scopedFields];
+		const seen = new Set(merged.map((c) => c.label));
+		for (const item of [...options, ...apps]) {
+			if (!seen.has(item.label)) {
+				seen.add(item.label);
+				merged.push(item);
+			}
+		}
+		if (merged.length === 0) return null;
+		return { from, options: merged };
 	};
 }

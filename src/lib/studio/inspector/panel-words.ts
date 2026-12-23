@@ -2,8 +2,9 @@ import type { ConnectionTypeRef } from '#lib/api/types.js';
 // The panel's own words and small mechanics (spec 15, "Selecting and the panel"): durations in
 // human units, fixed text shown without code quotes, the step's outputs with a run's values,
 // where the step goes next, and edits that apply as the person makes them.
+import { capabilityInfo } from '../catalog';
 import { branchWords, sentenceCase, stepName } from '../words';
-import type { FlowGraphView, FlowNode, UiEdit } from '../types';
+import type { FlowGraphView, FlowNode, UiEdit, WasmOutputField } from '../types';
 
 // ---------------------------------------------------------------------------
 // Durations
@@ -156,19 +157,64 @@ function schemaKeys(schema: Record<string, unknown> | undefined): string[] {
 export interface StepOutput {
 	name: string;
 	path: string[];
+	typeLabel?: string;
+	nullable?: boolean;
+	description?: string;
+}
+
+function outputsFromCapabilityFields(fields: readonly WasmOutputField[]): StepOutput[] {
+	const out: StepOutput[] = [];
+	for (const f of fields) {
+		if (!f.name) continue;
+		out.push({
+			name: f.name,
+			path: [f.name],
+			typeLabel: dataTypeWords(f.type),
+			nullable: Boolean(f.nullable),
+			description: f.description || undefined
+		});
+		if (f.fields && f.fields.length > 0 && f.fields.length <= 6) {
+			for (const nested of f.fields) {
+				if (!nested.name) continue;
+				out.push({
+					name: `${f.name}.${nested.name}`,
+					path: [f.name, nested.name],
+					typeLabel: dataTypeWords(nested.type),
+					nullable: Boolean(f.nullable || nested.nullable),
+					description: nested.description || undefined
+				});
+			}
+		}
+	}
+	return out;
 }
 
 export function stepOutputs(node: FlowNode, flowGraph: FlowGraphView | null): StepOutput[] {
 	const d = node.detail;
 	if (d.kind === 'finish' || d.kind === 'merge') return [];
 	if (d.kind === 'start') {
-		return schemaKeys(flowGraph?.config.inputs).map((k) => ({ name: k, path: [k] }));
+		return schemaKeys(flowGraph?.config.inputs).map((k) => {
+			const raw = flowGraph?.config.inputs?.[k];
+			const rawType =
+				raw && typeof raw === 'object' && 'type' in raw
+					? (raw as { type?: unknown }).type
+					: undefined;
+			const typeStr = typeof rawType === 'string' && rawType ? rawType : undefined;
+			return { name: k, path: [k], typeLabel: typeStr ? dataTypeWords(typeStr) : undefined };
+		});
 	}
 	if (d.kind === 'waitForSignal' && schemaKeys(d.responseSchema).length > 0) {
 		return schemaKeys(d.responseSchema).map((k) => ({ name: k, path: [k] }));
 	}
 	if (d.kind === 'binding' && (d.boundNames?.length ?? 0) > 1) {
 		return (d.boundNames ?? []).map((k) => ({ name: k, path: [k] }));
+	}
+	if (d.kind === 'agent') {
+		const cap = capabilityInfo(d.agentId, d.capabilityId);
+		const fields = (cap?.output as { fields?: WasmOutputField[] } | undefined)?.fields;
+		if (fields && fields.length > 0) {
+			return outputsFromCapabilityFields(fields);
+		}
 	}
 	// What later steps actually read from it, by field.
 	const fields: string[] = [];

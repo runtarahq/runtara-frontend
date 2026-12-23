@@ -3,6 +3,12 @@
 	import { ApiRequestError, core } from '#lib/api/client.js';
 	import type { UpgradeJob, UpgradeJobView } from '#lib/api/types.js';
 	import { ago } from '#lib/domain/format.js';
+	import type { UpgradeReport } from '#lib/studio/types.js';
+	import {
+		notableUpgradeFindings,
+		upgradeCompatibilityMeta,
+		upgradeFindingSummary
+	} from '#lib/studio/upgrade-words.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Dialog from '#lib/ui/Dialog.svelte';
 	import Status from '#lib/ui/Status.svelte';
@@ -12,14 +18,27 @@
 		workflowId,
 		workflowName,
 		liveVersion,
+		upgradeReport = null,
 		onupgraded
 	}: {
 		open: boolean;
 		workflowId: string;
 		workflowName: string;
 		liveVersion: number;
+		/** Optional static compatibility preview from the compiler for v{liveVersion}. */
+		upgradeReport?: UpgradeReport | null;
 		onupgraded?: () => void;
 	} = $props();
+
+	const staticCompat = $derived(
+		upgradeReport
+			? upgradeCompatibilityMeta(
+					upgradeReport.compatibility,
+					liveVersion > 1 ? liveVersion - 1 : null
+				)
+			: null
+	);
+	const staticFindings = $derived(upgradeReport ? notableUpgradeFindings(upgradeReport) : []);
 
 	let loading = $state(false);
 	let starting = $state(false);
@@ -174,6 +193,35 @@
 			from earlier versions onto live <span class="font-medium text-ink">v{liveVersion}</span>.
 			Compatible runs advance automatically; incompatible runs stay on their current version.
 		</p>
+
+		{#if staticCompat && upgradeReport}
+			<div
+				class="space-y-1.5 rounded-control border border-hairline bg-tint px-3.5 py-2.5 text-meta"
+				data-testid="upgrade-static-preview"
+				data-compatibility={upgradeReport.compatibility}
+			>
+				<div class="flex items-center justify-between gap-2">
+					<Status tone={staticCompat.tone} text={staticCompat.badge} emphasis="medium" />
+					<span class="text-2xs text-muted">Static check</span>
+				</div>
+				<p class="text-secondary">{staticCompat.headline}</p>
+				{#if staticFindings.length > 0 && upgradeReport.compatibility !== 'fast-restore'}
+					<ul class="space-y-0.5 pt-0.5 text-micro">
+						{#each staticFindings.slice(0, 4) as finding, fi (`${finding.kind}-${finding.stepId ?? fi}`)}
+							<li
+								class={finding.severity === 'breaking'
+									? 'text-failed-text'
+									: finding.severity === 'warning'
+										? 'text-waiting-strong'
+										: 'text-secondary'}
+							>
+								· {upgradeFindingSummary(finding)}
+							</li>
+						{/each}
+					</ul>
+				{/if}
+			</div>
+		{/if}
 
 		{#if loading && !activeView}
 			<div class="rounded-control bg-tint px-3.5 py-3 text-secondary" role="status">

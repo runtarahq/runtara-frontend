@@ -7,6 +7,7 @@
 	import RunBadge from '../RunBadge.svelte';
 	import StudioNodeIcon from '../StudioNodeIcon.svelte';
 	import NoteGlyph from './NoteGlyph.svelte';
+	import { diagnosticHeadline } from '../../diagnostic-words';
 	import { kindWords } from '../../words';
 	import { cardName, cardSettings } from '../card-words';
 	import { returnedLine } from '../../run-words';
@@ -35,6 +36,19 @@
 	});
 
 	const isErrorStep = $derived(flowNode?.kind === 'Error');
+	const nodeDiagnostics = $derived(
+		flowNode ? (actions?.getNodeDiagnostics?.(flowNode.id) ?? []) : []
+	);
+	const nodeErrorCount = $derived(nodeDiagnostics.filter((d) => d.severity === 'error').length);
+	const nodeWarnCount = $derived(nodeDiagnostics.filter((d) => d.severity === 'warning').length);
+	const nodeDiagTooltip = $derived(nodeDiagnostics.map((d) => diagnosticHeadline(d)).join('\n'));
+	const nodeHorizon = $derived(
+		flowNode
+			? (actions?.getNodeHorizon?.(flowNode.runtimeStepId ?? flowNode.id) ??
+					actions?.getNodeHorizon?.(flowNode.id) ??
+					null)
+			: null
+	);
 
 	const nameText = $derived(flowNode ? cardName(flowNode) : '');
 	const kindText = $derived(flowNode ? kindWords(flowNode.kind) : '');
@@ -46,6 +60,7 @@
 		if (isSelected) return 'border-brand ring-2 ring-brand/15';
 		const runBorder = getRunStatusBorderClass(runStep?.status);
 		if (runBorder) return runBorder;
+		if (nodeErrorCount > 0) return 'border-failed';
 		if (isHighlighted) return 'border-secondary/60';
 		if (isErrorStep) return 'border-failed/60';
 		return 'border-line';
@@ -78,6 +93,37 @@
 			</div>
 
 			<div class="flex shrink-0 items-center gap-1">
+				{#if nodeErrorCount > 0 && !runStep}
+					<span
+						data-testid="studio-node-error-badge"
+						title={nodeDiagTooltip}
+						aria-label="{nodeErrorCount} {nodeErrorCount === 1 ? 'error' : 'errors'}"
+						class="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-failed px-1 text-2xs font-semibold text-white"
+					>
+						{nodeErrorCount}
+					</span>
+				{:else if nodeWarnCount > 0 && !runStep}
+					<span
+						data-testid="studio-node-warning-badge"
+						title={nodeDiagTooltip}
+						aria-label="{nodeWarnCount} {nodeWarnCount === 1 ? 'warning' : 'warnings'}"
+						class="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-waiting-surface px-1 text-2xs font-semibold text-waiting-strong"
+					>
+						{nodeWarnCount}
+					</span>
+				{/if}
+				{#if nodeHorizon && nodeHorizon.liveSlots !== undefined && !runStep}
+					<span
+						data-testid="studio-node-snapshot-weight"
+						title="Live values captured if paused here"
+						class="rounded-full border px-1.5 py-0 text-2xs font-medium {nodeHorizon.highLiveSlots ||
+						nodeHorizon.hasNestedBuffer
+							? 'border-waiting-border bg-waiting-surface text-waiting-strong'
+							: 'border-hairline bg-tint text-secondary'}"
+					>
+						{nodeHorizon.liveSlots}s
+					</span>
+				{/if}
 				{#if hasBreakpoint}
 					<span
 						title="Breakpoint"

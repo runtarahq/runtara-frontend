@@ -1,5 +1,12 @@
 import { utf8ByteOffsetToUtf16 } from '../code/utf8';
-import type { FlowGraphView, FlowNode, MoveDirection, WorkflowConfigSummary } from '../types';
+import type {
+	EffectType,
+	FlowGraphView,
+	FlowNode,
+	MoveDirection,
+	ScopeInfo,
+	WorkflowConfigSummary
+} from '../types';
 import { buildReplStepContext, evaluateLispExpression } from '../wasm';
 
 export function toPatchString(
@@ -929,14 +936,49 @@ export async function evaluateBindingChainPreview(
 	}
 }
 
-export function buildExpressionSuggestions(flowGraph: FlowGraphView, node: FlowNode): string[] {
+function isTypeCompatible(actual: EffectType | undefined, expected: string | undefined): boolean {
+	if (!actual || !expected || actual.type === 'any') return false;
+	if (actual.type === expected) return true;
+	if (expected === 'number' && actual.type === 'integer') return true;
+	if (expected === 'connection' && actual.type === 'string') return true;
+	return false;
+}
+
+export function buildExpressionSuggestions(
+	flowGraph: FlowGraphView,
+	node: FlowNode,
+	scope?: ScopeInfo | null,
+	expectedType?: string
+): string[] {
 	const seen = new Set<string>();
-	const suggestions: string[] = [];
-	const push = (val: string) => {
+	const prioritized: string[] = [];
+	const rest: string[] = [];
+	const push = (val: string, priority = false) => {
 		if (!val || val === '_' || seen.has(val)) return;
 		seen.add(val);
-		suggestions.push(val);
+		if (priority) prioritized.push(val);
+		else rest.push(val);
 	};
+
+	if (scope) {
+		for (const binding of scope.bindings) {
+			if (!binding.name || binding.name === '_') continue;
+			push(binding.name, isTypeCompatible(binding.type, expectedType));
+			if (binding.type.type === 'object' && binding.type.fields) {
+				for (const [k, ft] of Object.entries(binding.type.fields)) {
+					push(`(:${k} ${binding.name})`, isTypeCompatible(ft, expectedType));
+					if (ft.type === 'object' && ft.fields) {
+						for (const [nk, nft] of Object.entries(ft.fields)) {
+							push(`(:${nk} (:${k} ${binding.name}))`, isTypeCompatible(nft, expectedType));
+						}
+					}
+				}
+			}
+		}
+		for (const [k, vt] of Object.entries(scope.variables ?? {})) {
+			push(`(:${k} variables)`, isTypeCompatible(vt, expectedType));
+		}
+	}
 
 	push('data');
 	push('variables');
@@ -951,13 +993,15 @@ export function buildExpressionSuggestions(flowGraph: FlowGraphView, node: FlowN
 	for (const read of node.reads ?? []) {
 		push(read.binding);
 	}
-	for (const n of flowGraph.nodes) {
-		if (n.id === node.id) break;
-		for (const w of n.writes ?? []) {
-			push(w);
+	if (!scope) {
+		for (const n of flowGraph.nodes) {
+			if (n.id === node.id) break;
+			for (const w of n.writes ?? []) {
+				push(w);
+			}
 		}
 	}
-	return suggestions;
+	return [...prioritized, ...rest];
 }
 
 export function getLexicalSiblingNeighbors(

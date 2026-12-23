@@ -34,6 +34,13 @@
 
 	const headerTitle = $derived(flowNode ? cardName(flowNode) : '');
 	const headerSubtitle = $derived(flowNode ? cardSettings(flowNode) : '');
+	const containerHorizon = $derived(
+		flowNode
+			? (actions?.getNodeHorizon?.(flowNode.runtimeStepId ?? flowNode.id) ??
+					actions?.getNodeHorizon?.(flowNode.id) ??
+					null)
+			: null
+	);
 
 	// Selected: the same solid brand outline as a card. Otherwise a repeat box is dashed (spec 15).
 	const borderClass = $derived.by(() => {
@@ -89,6 +96,32 @@
 				</button>
 
 				<div class="flex shrink-0 items-center gap-1.5">
+					{#if containerHorizon && !runStep}
+						{#if containerHorizon.waveOverlaps !== undefined}
+							<span
+								data-testid="studio-container-wave-badge"
+								class="rounded-full border px-1.5 py-0 text-2xs font-medium {containerHorizon.waveOverlaps
+									? 'border-ok-border bg-ok-surface text-ok'
+									: 'border-waiting-border bg-waiting-surface text-waiting-strong'}"
+							>
+								{containerHorizon.waveOverlaps ? 'Overlaps' : 'Sequential'}
+							</span>
+						{:else if containerHorizon.hasNestedBuffer}
+							<span
+								data-testid="studio-container-nested-buffer-badge"
+								class="rounded-full border border-waiting-border bg-waiting-surface px-1.5 py-0 text-2xs font-medium text-waiting-strong"
+							>
+								Nested list
+							</span>
+						{:else if containerHorizon.eachBufferElided}
+							<span
+								data-testid="studio-container-elided-badge"
+								class="rounded-full border border-hairline bg-tint px-1.5 py-0 text-2xs text-secondary"
+							>
+								O(1) snapshot
+							</span>
+						{/if}
+					{/if}
 					{#if runStep}
 						<RunBadge step={runStep} />
 					{/if}
@@ -209,6 +242,32 @@
 				</button>
 
 				<div class="flex shrink-0 items-center gap-1.5">
+					{#if containerHorizon && !runStep}
+						{#if containerHorizon.waveOverlaps !== undefined}
+							<span
+								data-testid="studio-container-wave-badge"
+								class="rounded-full border px-1.5 py-0 text-2xs font-medium {containerHorizon.waveOverlaps
+									? 'border-ok-border bg-ok-surface text-ok'
+									: 'border-waiting-border bg-waiting-surface text-waiting-strong'}"
+							>
+								{containerHorizon.waveOverlaps ? 'Overlaps' : 'Sequential'}
+							</span>
+						{:else if containerHorizon.hasNestedBuffer}
+							<span
+								data-testid="studio-container-nested-buffer-badge"
+								class="rounded-full border border-waiting-border bg-waiting-surface px-1.5 py-0 text-2xs font-medium text-waiting-strong"
+							>
+								Nested list
+							</span>
+						{:else if containerHorizon.eachBufferElided}
+							<span
+								data-testid="studio-container-elided-badge"
+								class="rounded-full border border-hairline bg-tint px-1.5 py-0 text-2xs text-secondary"
+							>
+								O(1) snapshot
+							</span>
+						{/if}
+					{/if}
 					{#if runStep}
 						<RunBadge step={runStep} />
 					{/if}

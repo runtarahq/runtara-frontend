@@ -51,6 +51,7 @@ export default defineConfig({
 				'**/studio-catalog.e2e.ts',
 				'**/studio-canvas.e2e.ts',
 				'**/studio-authoring.e2e.ts',
+				'**/studio-compiler-features.e2e.ts',
 				'**/studio-e2e-flows.e2e.ts',
 				'**/studio-repl.e2e.ts'
 			],
